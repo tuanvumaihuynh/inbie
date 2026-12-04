@@ -111,7 +111,7 @@ END;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
-CREATE TRIGGER messages_bu BEFORE UPDATE OF rowid ON messages WHEN new.rowid <> old.rowid BEGIN
+CREATE TRIGGER messages_bu BEFORE UPDATE ON messages WHEN old.rowid IS NOT new.rowid BEGIN
     SELECT RAISE(ABORT, 'a message id never changes');
 END;
 -- +goose StatementEnd

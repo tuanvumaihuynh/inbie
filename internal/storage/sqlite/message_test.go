@@ -596,10 +596,20 @@ func TestMessageIDNeverChanges(t *testing.T) {
 
 	for _, query := range []string{
 		`UPDATE messages SET rowid = rowid + 1 WHERE rowid = ?`,
+		`UPDATE messages SET _rowid_ = _rowid_ + 1 WHERE rowid = ?`,
+		`UPDATE messages SET oid = oid + 1 WHERE rowid = ?`,
 		`UPDATE OR REPLACE messages SET rowid = rowid + 1, subject = 'moved' WHERE rowid = ?`,
+		`UPDATE OR REPLACE messages SET _rowid_ = _rowid_ + 1, subject = 'moved' WHERE rowid = ?`,
+		`UPDATE OR REPLACE messages SET oid = oid + 1, subject = 'moved' WHERE rowid = ?`,
+		`INSERT INTO messages (rowid, account_id, thread_id, reference_ids, subject, from_text, to_text, received_at, size, seen, flagged, has_attachments)
+SELECT rowid, account_id, thread_id, reference_ids, subject, from_text, to_text, received_at, size, seen, flagged, has_attachments FROM messages WHERE rowid = ?1
+ON CONFLICT (rowid) DO UPDATE SET oid = excluded.rowid + 1`,
 	} {
 		require.ErrorContains(t, exec(ctx, f, query, id), "a message id never changes", query)
 	}
+
+	_, err := f.messages.GetMessageByID(ctx, id+1)
+	require.ErrorIs(t, err, domain.ErrMessageNotFound)
 
 	require.Equal(t, []domain.MessageID{id}, ftsMatches(t, f.db, `"license"`))
 	requireIndexIntact(t, f.db)
