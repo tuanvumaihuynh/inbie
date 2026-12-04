@@ -137,6 +137,11 @@ func TestLoadReportsProblemsWithLines(t *testing.T) {
 			want: []config.Problem{{Severity: config.SeverityError, Line: 3, Column: 1, Message: `split "feeds": from is set twice`}},
 		},
 		{
+			name: "wrong type before a key set twice",
+			data: "[spaces.work]\ncolor = false\naliases = [\"a@x.com\"]\n\n[splits.feeds]\nfrom = [\"a@b.com\"]\nfrom = [\"b@b.com\"]\n",
+			want: []config.Problem{{Severity: config.SeverityError, Line: 2, Column: 9, Message: `space "work": color must be a string`}},
+		},
+		{
 			name: "section set as a value and a table",
 			data: "splits = { feeds = { from = [\"a@b.com\"] } }\n[splits.news]\nfrom = [\"b@b.com\"]\n",
 			want: []config.Problem{{Severity: config.SeverityError, Line: 2, Column: 2, Message: "key splits already exists as a value"}},

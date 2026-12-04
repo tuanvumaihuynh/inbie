@@ -188,6 +188,10 @@ func (s *Service) put(ctx context.Context, section, id string, values []KeyValue
 			return nil, err
 		}
 
+		if line, ok := doc.inlineSections[section]; ok {
+			return nil, fmt.Errorf("%s is %w at line %d; edit it in the file", section, ErrNotEditable, line)
+		}
+
 		if doc.table(section, id) == nil {
 			return []Edit{AddTable{Section: section, ID: id, Values: slices.DeleteFunc(slices.Clone(values), func(kv KeyValue) bool {
 				return isEmpty(kv.Value)
@@ -224,15 +228,12 @@ func (s *Service) remove(ctx context.Context, section, id string) error {
 	})
 }
 
-// editable refuses a rule written as dotted keys or an inline table, and any rule of a
-// section written as an inline table, where a new table cannot go.
+// editable refuses a rule written as dotted keys or an inline table. A put also refuses
+// any rule of a section written as an inline table, where a new table cannot go; a delete
+// of a rule that is not there stays not found.
 func editable(doc *document, section, id string) error {
 	if line, ok := doc.inlineRule(section, id); ok {
 		return fmt.Errorf("%s %q is %w at line %d; edit it in the file", ruleNames[section], id, ErrNotEditable, line)
-	}
-
-	if line, ok := doc.inlineSections[section]; ok {
-		return fmt.Errorf("%s is %w at line %d; edit it in the file", section, ErrNotEditable, line)
 	}
 
 	return nil

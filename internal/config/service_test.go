@@ -314,8 +314,7 @@ func TestServicePutAndDeleteFailures(t *testing.T) {
 			write: func(s *config.Service) error {
 				return s.DeleteSplit(context.Background(), "news")
 			},
-			want:    config.ErrNotEditable,
-			message: "splits is written as dotted keys or an inline table at line 1; edit it in the file",
+			want: config.ErrTableNotFound,
 		},
 		{
 			name: "put a grant written as dotted keys under its section",

@@ -28,7 +28,7 @@ func Load(data []byte) (Config, []Problem) {
 	var cfg Config
 	decoder := toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields()
 	if err := decoder.Decode(&cfg); err != nil {
-		if parseErr == nil {
+		if parseErr == nil && isDuplicate(err) {
 			if duplicates := checkDuplicates(doc); len(duplicates) > 0 {
 				return Config{}, append(keyProblems, duplicates...)
 			}
@@ -80,6 +80,24 @@ func checkKeyNames(doc *document) []Problem {
 	return problems
 }
 
+// isDuplicate reports whether the decoder failed on a key or table header written a
+// second time. go-toml has no error type for it, so its message is matched: "key x is
+// already defined" and "table x already exists". A table reopened after an inline table
+// ("already exists as a value") is left to the decoder's message, which points at it.
+func isDuplicate(err error) bool {
+	var decodeErr *toml.DecodeError
+	if !errors.As(err, &decodeErr) {
+		return false
+	}
+
+	message := decodeErr.Error()
+	if strings.Contains(message, "as a value") {
+		return false
+	}
+
+	return strings.HasSuffix(message, "is already defined") || strings.HasSuffix(message, "already exists")
+}
+
 // checkDuplicates reports each table header and each key written a second time, at the
 // second one. The decoder stops at the first of them with a message in its own terms.
 func checkDuplicates(doc *document) []Problem {
@@ -112,7 +130,7 @@ func checkDuplicates(doc *document) []Problem {
 			continue
 		}
 
-		name := strings.Join(key.path, "\x00")
+		name := fmt.Sprintf("%q", key.path)
 		if key.header {
 			if headers[name] {
 				report(key.ranges[len(key.ranges)-1], fmt.Sprintf("[%s] is defined twice", joinKey(key.path)))
