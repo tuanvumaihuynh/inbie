@@ -120,7 +120,7 @@ func newFixture() *fixture {
 		now:      time.Date(2026, 12, 4, 9, 30, 0, 0, time.UTC),
 	}
 	f.service = New(f.store, f.keychain, f.dialer)
-	f.service.now = func() time.Time { return f.now }
+	f.service.now = func() time.Time { return f.now.Add(123456 * time.Nanosecond) }
 
 	return f
 }

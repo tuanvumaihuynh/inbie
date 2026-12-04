@@ -90,7 +90,8 @@ func (s *Service) AddAccount(ctx context.Context, params AddAccountParams) (doma
 		return domain.Account{}, err
 	}
 
-	account.CreatedAt = s.now()
+	// The store keeps milliseconds, so the account returned here matches a later read.
+	account.CreatedAt = s.now().UTC().Truncate(time.Millisecond)
 	account.ID, err = s.accountStore.CreateAccount(ctx, account)
 	if err != nil {
 		if errors.Is(err, domain.ErrAccountExists) {
