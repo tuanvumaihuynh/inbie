@@ -84,7 +84,15 @@ public struct UnixSocketHTTPClient: HTTPClientInterface {
                     responseCallbacks.receiveResponseData(chunk)
                 }
 
-                responseCallbacks.receiveClose(code, trailers, nil)
+                if code == .ok {
+                    // Connect ends a call with a message of its own, and ignores this close
+                    // once it has read that message. Otherwise the answer was cut short.
+                    let failure = ConnectError(
+                        code: .internalError, message: "The response ended before the call completed")
+                    responseCallbacks.receiveClose(failure.code, trailers, failure)
+                } else {
+                    responseCallbacks.receiveClose(code, trailers, nil)
+                }
             } catch {
                 let failure = connectError(from: error)
                 responseCallbacks.receiveClose(failure.code, [:], failure)

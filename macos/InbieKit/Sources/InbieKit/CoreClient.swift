@@ -89,6 +89,8 @@ public struct CoreClient: Sendable {
     /// Reads one event stream to its end and returns why it failed, if it did.
     private func readEvents(_ receive: (CoreEvent) -> Void) async -> String? {
         let stream = eventService.streamEvents()
+        // Connect can complete a stream it rejects while the response is still open.
+        defer { stream.cancel() }
 
         return await withTaskCancellationHandler {
             do {

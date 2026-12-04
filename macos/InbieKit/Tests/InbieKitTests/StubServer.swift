@@ -17,24 +17,38 @@ final class StubServer: Sendable {
         var contentType: String
         /// Each chunk is written and flushed on its own.
         var chunks: [Data]
+        /// Whether the body is ended after the chunks, or left open.
+        var ends = true
+    }
+
+    private struct Log: Sendable {
+        var requests: [Request] = []
+        /// The indexes in `requests` of those whose connection has closed.
+        var closed: Set<Int> = []
     }
 
     private let channel: any Channel
-    private let received: NIOLockedValueBox<[Request]>
+    private let log: NIOLockedValueBox<Log>
 
     var requests: [Request] {
-        received.withLockedValue { $0 }
+        log.withLockedValue { $0.requests }
+    }
+
+    var closedConnections: Set<Int> {
+        log.withLockedValue { $0.closed }
     }
 
     init(socketPath: String, response: Response) async throws {
-        let received = NIOLockedValueBox<[Request]>([])
-        self.received = received
+        let log = NIOLockedValueBox(Log())
+        self.log = log
 
         channel = try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
             .childChannelInitializer { channel in
                 channel.eventLoop.makeCompletedFuture {
-                    try channel.pipeline.syncOperations.configureHTTPServerPipeline()
-                    try channel.pipeline.syncOperations.addHandler(Handler(response: response, received: received))
+                    // The pipelining assistance stops reading while an answer is open, so the
+                    // server would not see the client close the connection.
+                    try channel.pipeline.syncOperations.configureHTTPServerPipeline(withPipeliningAssistance: false)
+                    try channel.pipeline.syncOperations.addHandler(Handler(response: response, log: log))
                 }
             }
             .bind(unixDomainSocketPath: socketPath)
@@ -50,12 +64,20 @@ final class StubServer: Sendable {
         typealias OutboundOut = HTTPServerResponsePart
 
         private let response: Response
-        private let received: NIOLockedValueBox<[Request]>
+        private let log: NIOLockedValueBox<Log>
         private var request = Request()
+        private var index: Int?
 
-        init(response: Response, received: NIOLockedValueBox<[Request]>) {
+        init(response: Response, log: NIOLockedValueBox<Log>) {
             self.response = response
-            self.received = received
+            self.log = log
+        }
+
+        func channelInactive(context: ChannelHandlerContext) {
+            if let index {
+                log.withLockedValue { _ = $0.closed.insert(index) }
+            }
+            context.fireChannelInactive()
         }
 
         func channelRead(context: ChannelHandlerContext, data: NIOAny) {
@@ -66,7 +88,10 @@ final class StubServer: Sendable {
                 request.body.append(contentsOf: buffer.readableBytesView)
             case .end:
                 let request = request
-                received.withLockedValue { $0.append(request) }
+                index = log.withLockedValue { log in
+                    log.requests.append(request)
+                    return log.requests.count - 1
+                }
 
                 let headers: HTTPHeaders = ["Content-Type": response.contentType, "Connection": "close"]
                 let head = HTTPResponseHead(version: .http1_1, status: response.status, headers: headers)
@@ -74,7 +99,9 @@ final class StubServer: Sendable {
                 for chunk in response.chunks {
                     context.writeAndFlush(wrapOutboundOut(.body(.byteBuffer(ByteBuffer(bytes: chunk)))), promise: nil)
                 }
-                context.writeAndFlush(wrapOutboundOut(.end(nil)), promise: nil)
+                if response.ends {
+                    context.writeAndFlush(wrapOutboundOut(.end(nil)), promise: nil)
+                }
             }
         }
     }
