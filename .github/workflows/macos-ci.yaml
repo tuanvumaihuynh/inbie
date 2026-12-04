@@ -2,7 +2,7 @@ name: macOS CI
 
 on:
   pull_request:
-    branches: [main, feat/config-api]
+    branches: [main]
     paths:
       - 'macos/**'
       - 'proto/**'
