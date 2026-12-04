@@ -2,9 +2,9 @@ import InbieMail
 import SwiftUI
 
 struct ThreadReader: View {
+    let model: MailModel
     let thread: MailThread
     let space: Space?
-    let labels: [MailLabel]
     let identities: [Identity]
     @State private var expandedIDs: Set<Message.ID> = []
 
@@ -13,9 +13,11 @@ struct ThreadReader: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 SubjectHeader(
+                    model: model,
+                    threadID: thread.id,
                     subject: thread.messages.first?.subject ?? "",
                     space: space,
-                    chips: labels.chips(among: thread.messages.flatMap(\.labelIDs))
+                    labelIDs: Set(thread.messages.flatMap(\.labelIDs))
                 )
                 .padding(.bottom, 4)
 

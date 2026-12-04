@@ -5,6 +5,7 @@ import SwiftUI
 struct InbieApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var mail = MailModel(store: MockMailStore())
+    @ObservedObject private var menu = MenuState.shared
 
     var body: some Scene {
         Window("Inbie", id: "main") {
@@ -14,6 +15,7 @@ struct InbieApp: App {
         .commands {
             SidebarCommands()
             ToolbarCommands()
+            MailCommands(model: mail, content: menu.content)
         }
 
         Settings {

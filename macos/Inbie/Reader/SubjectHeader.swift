@@ -2,9 +2,11 @@ import InbieMail
 import SwiftUI
 
 struct SubjectHeader: View {
+    let model: MailModel
+    let threadID: MailThread.ID
     let subject: String
     let space: Space?
-    let chips: [MailLabel]
+    let labelIDs: Set<MailLabel.ID>
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
@@ -18,9 +20,14 @@ struct SubjectHeader: View {
                 if let space {
                     SpacePill(space: space)
                 }
-                ForEach(chips) { label in
-                    Text(label.name)
-                        .modifier(ChipStyle(color: label.color))
+                // Every label has its place, so a chip with an open popover keeps its identity.
+                ForEach(model.labels.filter { !$0.isTab }) { label in
+                    LabelChip(
+                        model: model,
+                        threadID: threadID,
+                        title: labelIDs.contains(label.id) ? label.name : nil,
+                        color: label.color
+                    )
                 }
             }
         }

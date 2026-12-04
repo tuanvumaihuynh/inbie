@@ -3,6 +3,7 @@ import SwiftUI
 struct MainView: View {
     @Bindable var model: MailModel
     @FocusState private var isSidebarFocused: Bool
+    @Environment(\.undoManager) private var undoManager
 
     var body: some View {
         NavigationSplitView {
@@ -19,6 +20,15 @@ struct MainView: View {
         .searchable(text: $model.searchText, placement: .toolbar, prompt: "Search")
         .defaultFocus($isSidebarFocused, true)
         .frame(minWidth: 900, minHeight: 520)
+        .overlay(alignment: .bottom) {
+            ToastView(model: model)
+        }
+        .onChange(of: undoManager, initial: true) {
+            model.undoManager = undoManager
+        }
+        .onChange(of: model.menuContent, initial: true) {
+            MenuState.shared.update(model.menuContent)
+        }
         .task {
             await model.followChanges()
         }

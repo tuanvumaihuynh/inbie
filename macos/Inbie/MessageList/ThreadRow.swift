@@ -1,6 +1,9 @@
+import InbieMail
 import SwiftUI
 
 struct ThreadRow: View {
+    let model: MailModel
+    let threadID: MailThread.ID
     let content: ThreadRowContent
     @Environment(\.backgroundProminence) private var backgroundProminence
 
@@ -53,10 +56,7 @@ struct ThreadRow: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(2, reservesSpace: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if let chipTitle = content.chipTitle {
-                        Text(chipTitle)
-                            .modifier(ChipStyle(color: content.chipColor))
-                    }
+                    LabelChip(model: model, threadID: threadID, title: content.chipTitle, color: content.chipColor)
                 }
             }
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
