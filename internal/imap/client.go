@@ -442,6 +442,136 @@ func (c *Client) SearchUIDs(ctx context.Context, from uint32) ([]uint32, error) 
 	return uids, nil
 }
 
+// SearchQuery is a search the server runs in the open mailbox. Gmail gets Raw as
+// X-GM-RAW, so Gmail's own operators work. Other servers get Filter: each word or phrase
+// must be in From, To, Cc, the subject or the body, never searched with TEXT, which
+// also matches Received headers and Message-IDs.
+type SearchQuery struct {
+	Raw    string
+	Filter domain.SearchFilter
+}
+
+// SearchMessages returns the UIDs of the messages in the open mailbox that query
+// matches, in ascending order.
+func (c *Client) SearchMessages(ctx context.Context, query SearchQuery) ([]uint32, error) {
+	criteria := searchCriteria(query.Filter)
+	if c.SupportsGmail() {
+		criteria = goimap.SearchCriteria{GmailRaw: []string{query.Raw}}
+	}
+
+	var data *goimap.SearchData
+	err := c.run(ctx, func() error {
+		var options *goimap.SearchOptions
+		if caps := c.client.Caps(); caps.Has(goimap.CapESearch) || caps.Has(goimap.CapIMAP4rev2) {
+			options = &goimap.SearchOptions{ReturnAll: true}
+		}
+
+		var err error
+		data, err = c.client.UIDSearch(&criteria, options).Wait()
+
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("search messages: %w", err)
+	}
+
+	all := data.AllUIDs()
+	uids := make([]uint32, len(all))
+	for i, uid := range all {
+		uids[i] = uint32(uid)
+	}
+
+	slices.Sort(uids)
+
+	return uids, nil
+}
+
+// searchCriteria turns the parts of filter a server can check into search keys. The
+// attachment and mailbox parts are left to the local search.
+func searchCriteria(filter domain.SearchFilter) goimap.SearchCriteria {
+	var criteria goimap.SearchCriteria
+	for _, text := range slices.Concat(filter.Words, filter.Phrases) {
+		criteria.And(new(anyField(text)))
+	}
+
+	for _, cw := range filter.ColumnWords {
+		if c, ok := columnCriteria(cw); ok {
+			criteria.And(&c)
+		}
+	}
+
+	for _, email := range filter.From {
+		criteria.Header = append(criteria.Header, goimap.SearchCriteriaHeaderField{Key: "From", Value: email})
+	}
+
+	for _, email := range filter.To {
+		criteria.And(new(eitherHeader(email, "To", "Cc")))
+	}
+
+	for _, text := range filter.NotWords {
+		criteria.Not = append(criteria.Not, anyField(text))
+	}
+
+	for _, cw := range filter.NotColumnWords {
+		if c, ok := columnCriteria(cw); ok {
+			criteria.Not = append(criteria.Not, c)
+		}
+	}
+
+	switch {
+	case filter.Seen == nil:
+	case *filter.Seen:
+		criteria.Flag = append(criteria.Flag, goimap.FlagSeen)
+	default:
+		criteria.NotFlag = append(criteria.NotFlag, goimap.FlagSeen)
+	}
+
+	if filter.Flagged {
+		criteria.Flag = append(criteria.Flag, goimap.FlagFlagged)
+	}
+
+	if filter.After != nil {
+		criteria.Since = *filter.After
+	}
+
+	if filter.Before != nil {
+		criteria.Before = *filter.Before
+	}
+
+	return criteria
+}
+
+// anyField matches text in From, To, Cc, the subject or the body.
+func anyField(text string) goimap.SearchCriteria {
+	return goimap.SearchCriteria{Or: [][2]goimap.SearchCriteria{{
+		eitherHeader(text, "From", "To"),
+		{Or: [][2]goimap.SearchCriteria{{
+			eitherHeader(text, "Cc", "Subject"),
+			{Body: []string{text}},
+		}}},
+	}}}
+}
+
+func eitherHeader(text, a, b string) goimap.SearchCriteria {
+	return goimap.SearchCriteria{Or: [][2]goimap.SearchCriteria{{
+		{Header: []goimap.SearchCriteriaHeaderField{{Key: a, Value: text}}},
+		{Header: []goimap.SearchCriteriaHeaderField{{Key: b, Value: text}}},
+	}}}
+}
+
+func columnCriteria(cw domain.ColumnWord) (goimap.SearchCriteria, bool) {
+	switch cw.Column {
+	case domain.SearchColumnSubject:
+		return goimap.SearchCriteria{Header: []goimap.SearchCriteriaHeaderField{{Key: "Subject", Value: cw.Word}}}, true
+	case domain.SearchColumnFrom:
+		return goimap.SearchCriteria{Header: []goimap.SearchCriteriaHeaderField{{Key: "From", Value: cw.Word}}}, true
+	case domain.SearchColumnTo:
+		return eitherHeader(cw.Word, "To", "Cc"), true
+	default:
+		return goimap.SearchCriteria{}, false
+	}
+}
+
 // MessageHeader is what the core keeps of a message before its body: its flags,
 // envelope, size and structure.
 type MessageHeader struct {

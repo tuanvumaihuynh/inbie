@@ -3,6 +3,7 @@ package imap_test
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"net"
 	"strings"
 	"sync"
@@ -53,7 +54,33 @@ func (s *gmailScript) serve(conn net.Conn) {
 			return
 		}
 
+		// A literal is written into the recorded command as a quoted string.
 		line = strings.TrimRight(line, "\r\n")
+		full := ""
+		for strings.HasSuffix(line, "}") {
+			open := strings.LastIndexByte(line, '{')
+			var n int
+			if _, err := fmt.Sscanf(line[open:], "{%d}", &n); err != nil {
+				return
+			}
+
+			send("+ go ahead")
+			literal := make([]byte, n)
+			if _, err := io.ReadFull(r, literal); err != nil {
+				return
+			}
+
+			rest, err := r.ReadString('\n')
+			if err != nil {
+				return
+			}
+
+			full += line[:open] + `"` + string(literal) + `"`
+			line = strings.TrimRight(rest, "\r\n")
+		}
+
+		line = full + line
+
 		tag, command, _ := strings.Cut(line, " ")
 
 		s.mu.Lock()
@@ -87,6 +114,8 @@ func (s *gmailScript) serve(conn net.Conn) {
 			)
 			_, _ = w.WriteString(gmailHeaderFields)
 			send(")", tag+" OK Success")
+		case strings.Contains(command, "X-GM-RAW"):
+			send("* SEARCH 12 10", tag+" OK SEARCH completed")
 		case name == "LOGOUT":
 			send("* BYE LOGOUT Requested", tag+" OK 73 good day")
 			return
@@ -154,4 +183,28 @@ func TestGmailLabelRoles(t *testing.T) {
 	for _, tt := range tests {
 		assert.Equal(t, tt.want, imap.GmailLabelRoles(tt.labels), tt.labels)
 	}
+}
+
+func TestGmailSearchSendsTheRawQuery(t *testing.T) {
+	script := &gmailScript{}
+	server, tlsConfig := imaptest.Listen(t, script.serve)
+	client := dialAndLogin(t, server, tlsConfig)
+
+	_, err := client.ExamineMailbox(t.Context(), "[Gmail]/All Mail")
+	require.NoError(t, err)
+
+	uids, err := client.SearchMessages(t.Context(), imap.SearchQuery{
+		Raw:    "from:lena invoice",
+		Filter: domain.SearchFilter{Words: []string{"ignored"}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []uint32{10, 12}, uids)
+
+	_, err = client.SearchMessages(t.Context(), imap.SearchQuery{Raw: "hóa đơn"})
+	require.NoError(t, err)
+
+	commands := script.received()
+	require.Len(t, commands, 4)
+	assert.Equal(t, `UID SEARCH X-GM-RAW "from:lena invoice"`, commands[2])
+	assert.Equal(t, `UID SEARCH CHARSET UTF-8 X-GM-RAW "hóa đơn"`, commands[3], "a query beyond ASCII names its charset")
 }

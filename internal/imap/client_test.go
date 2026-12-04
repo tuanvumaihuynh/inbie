@@ -447,3 +447,46 @@ func TestIdleStopsWhenContextEnds(t *testing.T) {
 	err = client.Idle(ctx, time.Minute)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 }
+
+func TestSearchMessages(t *testing.T) {
+	server := imaptest.Start(t, imaptest.Options{})
+	received := time.Date(2026, 12, 3, 9, 42, 0, 0, time.UTC)
+	message := func(headers, body string) []byte {
+		return []byte(headers + "Content-Type: text/plain; charset=utf-8\r\n\r\n" + body + "\r\n")
+	}
+	server.Append(t, "INBOX", message("From: Lena <lena@nordicstudio.co>\r\nTo: ana@stint.dev\r\nSubject: Invoice\r\n", "The license key."), received, goimap.FlagSeen)
+	server.Append(t, "INBOX", message("From: ops@stint.dev\r\nTo: ana@stint.dev\r\nCc: lena@nordicstudio.co\r\nSubject: Deploy\r\n", "Shipped."), received.Add(24*time.Hour), goimap.FlagFlagged)
+	server.Append(t, "INBOX", message("From: ops@stint.dev\r\nTo: ana@stint.dev\r\nSubject: Weekly\r\nMessage-ID: <zebra@stint.dev>\r\nX-Note: license\r\n", "Nothing here."), received.Add(48*time.Hour))
+
+	client := dialAndLogin(t, server.Server, server.TLSConfig)
+	_, err := client.ExamineMailbox(t.Context(), "INBOX")
+	require.NoError(t, err)
+
+	search := func(filter domain.SearchFilter) []uint32 {
+		uids, err := client.SearchMessages(t.Context(), imap.SearchQuery{Raw: "ignored", Filter: filter})
+		require.NoError(t, err)
+
+		return uids
+	}
+	day := func(d int) *time.Time { return new(received.Add(time.Duration(d) * 24 * time.Hour)) }
+
+	assert.Equal(t, []uint32{1}, search(domain.SearchFilter{Words: []string{"license"}}), "the body counts, other headers do not")
+	assert.Empty(t, search(domain.SearchFilter{Words: []string{"zebra"}}), "the Message-ID is not searched")
+	assert.Equal(t, []uint32{1, 2}, search(domain.SearchFilter{Words: []string{"lena"}}), "From and Cc")
+	assert.Equal(t, []uint32{2}, search(domain.SearchFilter{Words: []string{"deploy", "shipped"}}))
+	assert.Equal(t, []uint32{1}, search(domain.SearchFilter{Phrases: []string{"license key"}}))
+	assert.Equal(t, []uint32{2, 3}, search(domain.SearchFilter{ColumnWords: []domain.ColumnWord{{Column: domain.SearchColumnFrom, Word: "ops"}}}))
+	assert.Equal(t, []uint32{1}, search(domain.SearchFilter{ColumnWords: []domain.ColumnWord{{Column: domain.SearchColumnSubject, Word: "invoice"}}}))
+	assert.Equal(t, []uint32{2}, search(domain.SearchFilter{ColumnWords: []domain.ColumnWord{{Column: domain.SearchColumnTo, Word: "lena"}}}))
+	assert.Equal(t, []uint32{1, 2, 3}, search(domain.SearchFilter{ColumnWords: []domain.ColumnWord{{Column: domain.SearchColumnAttachments, Word: "pdf"}}}), "attachment names are left to the local search")
+	assert.Equal(t, []uint32{1}, search(domain.SearchFilter{From: []string{"lena@nordicstudio.co"}}))
+	assert.Equal(t, []uint32{2}, search(domain.SearchFilter{To: []string{"lena@nordicstudio.co"}}))
+	assert.Equal(t, []uint32{2}, search(domain.SearchFilter{Words: []string{"lena"}, NotWords: []string{"license"}}))
+	assert.Equal(t, []uint32{1, 3}, search(domain.SearchFilter{NotColumnWords: []domain.ColumnWord{{Column: domain.SearchColumnSubject, Word: "deploy"}}}))
+	assert.Equal(t, []uint32{1}, search(domain.SearchFilter{Seen: new(true)}))
+	assert.Equal(t, []uint32{2, 3}, search(domain.SearchFilter{Seen: new(false)}))
+	assert.Equal(t, []uint32{2}, search(domain.SearchFilter{Flagged: true}))
+	assert.Equal(t, []uint32{2, 3}, search(domain.SearchFilter{After: day(1)}))
+	assert.Equal(t, []uint32{1, 2}, search(domain.SearchFilter{Before: day(2)}))
+	assert.Empty(t, search(domain.SearchFilter{Words: []string{"nowhere"}}))
+}
