@@ -1,14 +1,18 @@
 package socket_test
 
 import (
+	"bufio"
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -93,19 +97,58 @@ func TestListenKeepsAFileThatIsNotASocket(t *testing.T) {
 	require.Equal(t, "keep me", string(data))
 }
 
-func TestListenKeepsASocketSomethingAnswers(t *testing.T) {
-	path := socketPath(t)
+// holdSocketEnv names the socket TestHoldSocketUntilKilled serves.
+const holdSocketEnv = "INBIE_TEST_HOLD_SOCKET"
 
-	other, err := net.Listen("unix", path)
-	require.NoError(t, err)
-	t.Cleanup(func() { other.Close() })
+// TestHoldSocketUntilKilled is the other process of
+// TestListenReclaimsTheSocketOfAKilledHolder, and does nothing on its own.
+func TestHoldSocketUntilKilled(t *testing.T) {
+	path := os.Getenv(holdSocketEnv)
+	if path == "" {
+		t.Skip("run by TestListenReclaimsTheSocketOfAKilledHolder")
+	}
 
 	lock, err := socket.Acquire(path)
 	require.NoError(t, err)
-
 	_, err = lock.Listen()
+	require.NoError(t, err)
+
+	fmt.Println(holdSocketEnv)
+	time.Sleep(time.Minute)
+}
+
+func TestListenReclaimsTheSocketOfAKilledHolder(t *testing.T) {
+	path := socketPath(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	holder := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestHoldSocketUntilKilled$")
+	holder.Env = append(os.Environ(), holdSocketEnv+"="+path)
+	stdout, err := holder.StdoutPipe()
+	require.NoError(t, err)
+	require.NoError(t, holder.Start())
+	t.Cleanup(func() { holder.Process.Kill() })
+
+	lines := bufio.NewScanner(stdout)
+	for lines.Scan() && lines.Text() != holdSocketEnv {
+	}
+	require.Equal(t, holdSocketEnv, lines.Text(), "the holder is listening")
+
+	_, err = socket.Acquire(path)
 	require.ErrorIs(t, err, socket.ErrCoreRunning)
-	require.NoError(t, lock.Close())
+
+	require.NoError(t, holder.Process.Kill())
+	require.Error(t, holder.Wait())
+	_, err = os.Lstat(path)
+	require.NoError(t, err, "the killed holder leaves its socket behind")
+
+	lock, err := socket.Acquire(path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, lock.Close()) })
+	listener, err := lock.Listen()
+	require.NoError(t, err)
+	t.Cleanup(func() { listener.Close() })
 
 	requireAnswers(t, path)
 }

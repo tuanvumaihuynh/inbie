@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
-	"time"
 )
 
 // DefaultPath returns the socket path the core listens on when none is given.
@@ -31,17 +30,12 @@ var (
 	// ErrPathTooLong is returned by Acquire for a path longer than the OS accepts.
 	ErrPathTooLong = errors.New("socket path is too long")
 
-	// ErrCoreRunning is returned by Acquire when another core holds the socket, and by
-	// Listen when something answers on it.
+	// ErrCoreRunning is returned by Acquire when another core holds the socket.
 	ErrCoreRunning = errors.New("another core is running on this socket")
 
 	// ErrNotSocket is returned by Listen when the path holds anything but a socket.
 	ErrNotSocket = errors.New("the socket path holds a file that is not a socket")
 )
-
-// answerTimeout bounds the check for something behind an existing socket file. A socket
-// nobody listens on refuses at once.
-const answerTimeout = 200 * time.Millisecond
 
 // Lock is the right to serve the socket at one path. A core holds it for as long as it
 // serves, so that a second core never takes the socket from it.
@@ -82,9 +76,10 @@ func Acquire(path string) (*Lock, error) {
 }
 
 // Listen listens on a new socket file that only the current user can open. It replaces a
-// socket file nothing listens on, and leaves everything else at the path alone.
+// socket file left at the path, and leaves anything else there alone. Every core takes the
+// lock before it listens, so holding it shows that no core serves the old file.
 func (l *Lock) Listen() (net.Listener, error) {
-	if err := removeStale(l.path); err != nil {
+	if err := removeLeftover(l.path); err != nil {
 		return nil, err
 	}
 
@@ -148,8 +143,8 @@ func (l *Lock) removeSocket() error {
 	return nil
 }
 
-// removeStale removes the socket file at path when nothing listens on it.
-func removeStale(path string) error {
+// removeLeftover removes the socket file at path, if there is one.
+func removeLeftover(path string) error {
 	info, err := os.Lstat(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -161,17 +156,6 @@ func removeStale(path string) error {
 
 	if info.Mode()&fs.ModeSocket == 0 {
 		return fmt.Errorf("%w: %s", ErrNotSocket, path)
-	}
-
-	conn, err := net.DialTimeout("unix", path, answerTimeout)
-	if err == nil {
-		conn.Close()
-		return fmt.Errorf("%w: %s", ErrCoreRunning, path)
-	}
-
-	// Only a refusal shows that nothing listens. After any other failure the file stays.
-	if !errors.Is(err, syscall.ECONNREFUSED) {
-		return fmt.Errorf("check the existing socket: %w", err)
 	}
 
 	if err := os.Remove(path); err != nil {
