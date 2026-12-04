@@ -64,16 +64,9 @@ tasks:
       - go run -ldflags '{{.LDFLAGS}}' ./cmd/inbie --socket {{.SOCKET}} {{.CLI_ARGS}}
 
   test:
-    desc: Run the tests
+    desc: Run the tests with the race detector
     cmds:
-      - go test ./...
-
-  bench-search:
-    desc: Time search on a generated mailbox of 500,000 messages, kept in bin/search-bench
-    env:
-      INBIE_SEARCH_BENCH_DIR: '{{.ROOT_DIR}}/bin/search-bench'
-    cmds:
-      - go test -run '^TestSearchBenchmark$' -count=1 -v -timeout 60m ./internal/storage/sqlite/
+      - go test -race ./...
 
   lint:
     desc: Run golangci-lint

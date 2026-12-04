@@ -15,7 +15,7 @@ task setup    # download the modules and build the Go tools
 task build    # build bin/inbie
 task run      # run the core on bin/inbie.sock with bin/config.toml
 task cli -- status
-task test     # tests
+task test     # tests, with the race detector
 task lint     # golangci-lint
 task tidy     # fail when go.mod or go.sum is not tidy
 task vuln     # govulncheck
@@ -31,11 +31,8 @@ The core keeps mail in one SQLite file through `modernc.org/sqlite`, a SQLite bu
 The queries are in `internal/storage/sqlite/queries/`, and sqlc generates their Go code into `internal/storage/sqlite/gen/`. Search is the exception: it builds its SQL by hand in `internal/storage/sqlite/search.go`.
 
 ```sh
-task sqlc-gen       # generate the query code after changing a .sql file
-task bench-search   # time search on 500,000 generated messages
+task sqlc-gen   # generate the query code after changing a .sql file
 ```
-
-`task bench-search` builds the mailbox into `bin/search-bench/` once, which takes a few minutes, and reuses it until the generator or a migration changes. It fails when any query's nearest-rank p95 is over 20 ms. It runs only on demand, not in CI.
 
 ## Layout
 

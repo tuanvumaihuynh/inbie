@@ -58,8 +58,7 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
-      - uses: go-task/setup-task@v2
-      - run: task test
+      - run: go test ./...
 
   tidy:
     name: Tidy
