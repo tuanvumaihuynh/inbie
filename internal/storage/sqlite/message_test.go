@@ -92,6 +92,11 @@ func TestCreateMessage(t *testing.T) {
 	_, err = f.messages.CreateMessage(ctx, orphan)
 	require.ErrorIs(t, err, domain.ErrThreadNotFound)
 
+	noAccount := f.testMessage("no account", testTime(1))
+	noAccount.AccountID = uuid.NewV7()
+	_, err = f.messages.CreateMessage(ctx, noAccount)
+	require.ErrorIs(t, err, domain.ErrAccountNotFound)
+
 	_, err = f.messages.GetMessageByID(ctx, id+1)
 	require.ErrorIs(t, err, domain.ErrMessageNotFound)
 }
@@ -268,6 +273,7 @@ func TestThreadStore(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrThreadNotFound)
 
 	require.ErrorIs(t, f.messages.CreateThread(ctx, domain.Thread{ID: uuid.NewV7(), AccountID: uuid.NewV7()}), domain.ErrAccountNotFound)
+	require.ErrorIs(t, f.messages.CreateThread(ctx, domain.Thread{ID: uuid.NewV7(), AccountID: f.account.ID, GmailThreadID: &gmailThreadID}), domain.ErrThreadExists)
 }
 
 func TestMessageBody(t *testing.T) {
@@ -297,6 +303,10 @@ func TestMessageBody(t *testing.T) {
 
 	require.NoError(t, f.messages.DeleteMessageBody(ctx, id))
 	require.ErrorIs(t, f.messages.DeleteMessageBody(ctx, id), domain.ErrMessageBodyNotFound)
+	require.ErrorIs(t, f.messages.DeleteMessageBody(ctx, id+1), domain.ErrMessageNotFound)
+
+	_, err = f.messages.GetMessageBody(ctx, id+1)
+	require.ErrorIs(t, err, domain.ErrMessageNotFound)
 }
 
 func TestMessageFlagsAndLabelRoles(t *testing.T) {
@@ -310,6 +320,7 @@ func TestMessageFlagsAndLabelRoles(t *testing.T) {
 
 	require.NoError(t, f.messages.SetMessageLabelRoles(ctx, id, []domain.MailboxRole{domain.MailboxRoleTrash}))
 	require.ErrorIs(t, f.messages.SetMessageLabelRoles(ctx, id+1, []domain.MailboxRole{domain.MailboxRoleTrash}), domain.ErrMessageNotFound)
+	require.ErrorIs(t, f.messages.SetMessageLabelRoles(ctx, id+1, nil), domain.ErrMessageNotFound)
 
 	got, err := f.messages.GetMessageByID(ctx, id)
 	require.NoError(t, err)

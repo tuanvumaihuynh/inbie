@@ -19,6 +19,9 @@ SELECT rowid, account_id, thread_id, gmail_message_id, message_id, in_reply_to, 
 FROM messages
 WHERE rowid = @rowid;
 
+-- name: MessageExists :one
+SELECT EXISTS (SELECT 1 FROM messages WHERE rowid = @rowid) AS found;
+
 -- name: MessageUpdateFlags :execrows
 UPDATE messages
 SET seen = @seen,

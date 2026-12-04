@@ -24,8 +24,8 @@ func NewMessageStore(db *DB, queries sqlc.Queries) *MessageStore {
 	return &MessageStore{db: db, queries: queries}
 }
 
-// CreateThread stores thread. It returns domain.ErrAccountNotFound when the account is
-// gone.
+// CreateThread stores thread. It returns domain.ErrThreadExists when the account already
+// has its Gmail thread ID, and domain.ErrAccountNotFound when the account is gone.
 func (s *MessageStore) CreateThread(ctx context.Context, thread domain.Thread) error {
 	err := s.queries.ThreadCreate(ctx, s.db.writer, sqlc.ThreadCreateParams{
 		ID:            sqltype.UUID(thread.ID),
@@ -33,6 +33,10 @@ func (s *MessageStore) CreateThread(ctx context.Context, thread domain.Thread) e
 		GmailThreadID: thread.GmailThreadID,
 	})
 	if err != nil {
+		if isConstraintError(err) {
+			return domain.ErrThreadExists
+		}
+
 		if isForeignKeyError(err) {
 			return domain.ErrAccountNotFound
 		}
@@ -64,8 +68,9 @@ func (s *MessageStore) GetThreadByGmailID(ctx context.Context, accountID uuid.UU
 // CreateMessage stores message with its addresses and label roles and returns its new ID,
 // made from message.ReceivedAt; message.ID is ignored. It returns
 // domain.ErrMessageIDsTaken when the receive second has no free ID left,
-// domain.ErrMessageExists when the account already has its Gmail message ID, and
-// domain.ErrThreadNotFound when its thread is gone.
+// domain.ErrMessageExists when the account already has its Gmail message ID,
+// domain.ErrAccountNotFound when the account is gone, and domain.ErrThreadNotFound when
+// the account has no such thread.
 func (s *MessageStore) CreateMessage(ctx context.Context, message domain.Message) (domain.MessageID, error) {
 	var id domain.MessageID
 	err := s.db.WithTx(ctx, func(tx *sql.Tx) error {
@@ -99,7 +104,7 @@ func (s *MessageStore) CreateMessage(ctx context.Context, message domain.Message
 			}
 
 			if isForeignKeyError(err) {
-				return domain.ErrThreadNotFound
+				return s.missingAccountOrThread(ctx, tx, message.AccountID)
 			}
 
 			return fmt.Errorf("create message: %w", err)
@@ -132,6 +137,21 @@ func (s *MessageStore) CreateMessage(ctx context.Context, message domain.Message
 	}
 
 	return id, nil
+}
+
+// missingAccountOrThread names what a message's broken foreign key points to: its
+// account, or a thread of that account.
+func (s *MessageStore) missingAccountOrThread(ctx context.Context, tx *sql.Tx, accountID uuid.UUID) error {
+	_, err := s.queries.AccountGetByID(ctx, tx, sqltype.UUID(accountID))
+	if err != nil {
+		if isNoRowsError(err) {
+			return domain.ErrAccountNotFound
+		}
+
+		return fmt.Errorf("get account by id: %w", err)
+	}
+
+	return domain.ErrThreadNotFound
 }
 
 // nextMessageID returns the lowest free ID of mail received at, after every ID taken in
@@ -209,6 +229,15 @@ func (s *MessageStore) UpdateMessageFlags(ctx context.Context, id domain.Message
 // returns domain.ErrMessageNotFound.
 func (s *MessageStore) SetMessageLabelRoles(ctx context.Context, id domain.MessageID, roles []domain.MailboxRole) error {
 	return s.db.WithTx(ctx, func(tx *sql.Tx) error {
+		found, err := s.queries.MessageExists(ctx, tx, int64(id))
+		if err != nil {
+			return fmt.Errorf("check message exists: %w", err)
+		}
+
+		if !found {
+			return domain.ErrMessageNotFound
+		}
+
 		if err := s.queries.MessageLabelRoleDeleteByMessage(ctx, tx, int64(id)); err != nil {
 			return fmt.Errorf("delete message label roles: %w", err)
 		}
@@ -271,34 +300,60 @@ func (s *MessageStore) PutMessageBody(ctx context.Context, body domain.MessageBo
 	return nil
 }
 
-// GetMessageBody returns the body of the message with id, or
-// domain.ErrMessageBodyNotFound when it has not been fetched.
+// GetMessageBody returns the body of the message with id. It returns
+// domain.ErrMessageBodyNotFound when the body has not been fetched, and
+// domain.ErrMessageNotFound when the message is gone.
 func (s *MessageStore) GetMessageBody(ctx context.Context, id domain.MessageID) (domain.MessageBody, error) {
-	row, err := s.queries.MessageBodyGetByMessage(ctx, s.db.reader, int64(id))
-	if err != nil {
-		if isNoRowsError(err) {
-			return domain.MessageBody{}, domain.ErrMessageBodyNotFound
+	var body domain.MessageBody
+	err := s.db.withReadTx(ctx, func(tx *sql.Tx) error {
+		row, err := s.queries.MessageBodyGetByMessage(ctx, tx, int64(id))
+		if err != nil {
+			if isNoRowsError(err) {
+				return s.missingMessageOrBody(ctx, tx, id)
+			}
+
+			return fmt.Errorf("get message body: %w", err)
 		}
 
-		return domain.MessageBody{}, fmt.Errorf("get message body: %w", err)
-	}
+		body = messageBodyFromRow(row)
 
-	return messageBodyFromRow(row), nil
+		return nil
+	})
+
+	return body, err
 }
 
 // DeleteMessageBody deletes the body of the message with id, which stays searchable by
-// its headers. It returns domain.ErrMessageBodyNotFound when there is none.
+// its headers. It returns domain.ErrMessageBodyNotFound when there is none, and
+// domain.ErrMessageNotFound when the message is gone.
 func (s *MessageStore) DeleteMessageBody(ctx context.Context, id domain.MessageID) error {
-	n, err := s.queries.MessageBodyDelete(ctx, s.db.writer, int64(id))
+	return s.db.WithTx(ctx, func(tx *sql.Tx) error {
+		n, err := s.queries.MessageBodyDelete(ctx, tx, int64(id))
+		if err != nil {
+			return fmt.Errorf("delete message body: %w", err)
+		}
+
+		if n == 0 {
+			return s.missingMessageOrBody(ctx, tx, id)
+		}
+
+		return nil
+	})
+}
+
+// missingMessageOrBody names what is missing when the message with id has no body: the
+// message, or only its body.
+func (s *MessageStore) missingMessageOrBody(ctx context.Context, tx *sql.Tx, id domain.MessageID) error {
+	found, err := s.queries.MessageExists(ctx, tx, int64(id))
 	if err != nil {
-		return fmt.Errorf("delete message body: %w", err)
+		return fmt.Errorf("check message exists: %w", err)
 	}
 
-	if n == 0 {
-		return domain.ErrMessageBodyNotFound
+	if !found {
+		return domain.ErrMessageNotFound
 	}
 
-	return nil
+	return domain.ErrMessageBodyNotFound
 }
 
 // AddLocation records that a mailbox holds a message at a UID. It returns

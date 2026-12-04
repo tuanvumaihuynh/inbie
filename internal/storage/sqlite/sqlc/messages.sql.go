@@ -261,6 +261,17 @@ func (q *Queries) MessageDelete(ctx context.Context, db DBTX, rowid int64) (int6
 	return result.RowsAffected()
 }
 
+const messageExists = `-- name: MessageExists :one
+SELECT EXISTS (SELECT 1 FROM messages WHERE rowid = ?1) AS found
+`
+
+func (q *Queries) MessageExists(ctx context.Context, db DBTX, rowid int64) (bool, error) {
+	row := db.QueryRowContext(ctx, messageExists, rowid)
+	var found bool
+	err := row.Scan(&found)
+	return found, err
+}
+
 const messageGetByID = `-- name: MessageGetByID :one
 SELECT rowid, account_id, thread_id, gmail_message_id, message_id, in_reply_to, reference_ids,
        subject, from_text, to_text, sent_at, received_at, size, seen, flagged, has_attachments
