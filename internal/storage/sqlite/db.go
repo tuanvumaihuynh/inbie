@@ -24,7 +24,10 @@ type DB struct {
 
 // Open opens the database file at path, creating it when missing.
 func Open(ctx context.Context, path string) (*DB, error) {
-	writer, err := openPool(ctx, path, 1, url.Values{"_txlock": {"immediate"}})
+	writer, err := openPool(ctx, path, 1, url.Values{
+		"_txlock": {"immediate"},
+		"_pragma": {"recursive_triggers(1)"},
+	})
 	if err != nil {
 		return nil, fmt.Errorf("open writer: %w", err)
 	}

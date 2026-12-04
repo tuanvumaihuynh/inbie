@@ -132,6 +132,10 @@ func TestOpenPragmas(t *testing.T) {
 		require.Positive(t, busyTimeout, name)
 	}
 
+	var recursiveTriggers int
+	require.NoError(t, sqlite.Writer(db).QueryRowContext(ctx, `PRAGMA recursive_triggers`).Scan(&recursiveTriggers))
+	require.Equal(t, 1, recursiveTriggers, "a row that REPLACE deletes leaves the index")
+
 	_, err := sqlite.Reader(db).ExecContext(ctx, `DELETE FROM accounts`)
 	require.Error(t, err, "readers are read-only")
 }

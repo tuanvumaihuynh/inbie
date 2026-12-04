@@ -615,6 +615,50 @@ ON CONFLICT (rowid) DO UPDATE SET oid = excluded.rowid + 1`,
 	requireIndexIntact(t, f.db)
 }
 
+func TestReplaceMessageKeepsIndex(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		// moved is how far the replacing row's ID is from the replaced one.
+		moved domain.MessageID
+		// gmailID is the replacing row's Gmail ID; the replaced row has 25.
+		gmailID int64
+		body    bool
+	}{
+		{name: "same gmail id, new id", moved: 256, gmailID: 25},
+		{name: "same gmail id, new id, with a body", moved: 256, gmailID: 25, body: true},
+		{name: "same id, new gmail id", moved: 0, gmailID: 26},
+		{name: "same id and gmail id, with a body", moved: 0, gmailID: 25, body: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t)
+			ctx := t.Context()
+
+			message := f.testMessage("oldterm", testTime(0))
+			gmailID := int64(25)
+			message.GmailMessageID = &gmailID
+			id := f.createMessage(t, message)
+			if tt.body {
+				require.NoError(t, f.messages.PutMessageBody(ctx, domain.MessageBody{MessageID: id, Text: "oldbody"}))
+			}
+
+			newID := id + tt.moved
+			require.NoError(t, exec(ctx, f, `INSERT OR REPLACE INTO messages (
+	rowid, account_id, thread_id, gmail_message_id, reference_ids,
+	subject, from_text, to_text, received_at, size, seen, flagged, has_attachments
+) VALUES (?, ?, ?, ?, '', 'newterm', '', '', 0, 0, 0, 0, 0)`, int64(newID), f.account.ID.String(), f.thread.ID.String(), tt.gmailID))
+
+			require.Empty(t, ftsMatches(t, f.db, "oldterm"))
+			require.Empty(t, ftsMatches(t, f.db, "oldbody"))
+			require.Equal(t, []domain.MessageID{newID}, ftsMatches(t, f.db, "newterm"))
+			requireIndexIntact(t, f.db)
+
+			ids, err := f.search.SearchMessages(ctx, domain.SearchFilter{Words: []string{"oldterm"}, Anywhere: true, Limit: 10})
+			require.NoError(t, err)
+			require.Empty(t, ids)
+		})
+	}
+}
+
 func exec(ctx context.Context, f fixture, query string, args ...any) error {
 	_, err := sqlite.Writer(f.db).ExecContext(ctx, query, args...)
 
