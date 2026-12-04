@@ -48,14 +48,6 @@ struct CoreProcessTests {
         #expect(!sleeping.isRunning)
     }
 
-    @Test func otherExitsAreNotGivingWay() async throws {
-        let failing = CoreProcess(executable: URL(filePath: "/bin/sh"), arguments: ["-c", "exit 1"])
-        try failing.start()
-
-        #expect(try await eventually { !failing.isRunning })
-        #expect(!failing.gaveWayToAnotherCore)
-    }
-
     @Test func nothingIsStartedAfterADeadlineSpentOnTheFirstProbe() async throws {
         let directory = try ShortDirectory()
         defer { directory.remove() }
@@ -84,28 +76,6 @@ struct CoreProcessTests {
             throw error
         }
         try await stalled.stop()
-    }
-
-    @Test func aProcessThatKeepsGivingWayIsRetriedOnlyUntilTheDeadline() async throws {
-        let directory = try ShortDirectory()
-        defer { directory.remove() }
-        let givingWay = CoreProcess(executable: URL(filePath: "/bin/sh"), arguments: ["-c", "exit 3"])
-        var started: [ContinuousClock.Instant] = []
-
-        let began = ContinuousClock.now
-        let startup = try await givingWay.startUnlessAnswered(
-            by: CoreClient(socketPath: directory.path("inbie.sock")),
-            timeout: .milliseconds(500),
-            onStart: { _ in started.append(.now) }
-        )
-        let waited = ContinuousClock.now - began
-
-        #expect(startup == .notAnswering)
-        #expect(started.count > 1)
-        // The allowance covers the time a start itself takes.
-        #expect(started.allSatisfy { $0 - began < .milliseconds(750) })
-        #expect(waited >= .milliseconds(500))
-        #expect(waited < .seconds(2))
     }
 
     @Test func aFailingProcessIsNotStartedAgain() async throws {

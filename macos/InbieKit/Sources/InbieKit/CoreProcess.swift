@@ -6,14 +6,11 @@ public final class CoreProcess {
     public enum Startup: Sendable, Equatable {
         /// A core answered before anything was started.
         case alreadyRunning
-        /// A core answers: this process, or the one it gave way to.
+        /// A core answers: this process, or another that took the socket first.
         case answering
         /// The process failed, no core answered in time, or the caller was cancelled.
         case notAnswering
     }
-
-    /// What `inbie server run` exits with when another core serves the socket.
-    public nonisolated static let coreRunningStatus: Int32 = 3
 
     private let executable: URL
     private let arguments: [String]
@@ -29,15 +26,6 @@ public final class CoreProcess {
 
     public var isRunning: Bool {
         process?.isRunning ?? false
-    }
-
-    /// Whether the process ended because another core serves the socket.
-    public var gaveWayToAnotherCore: Bool {
-        guard let process, !process.isRunning else {
-            return false
-        }
-
-        return process.terminationReason == .exit && process.terminationStatus == Self.coreRunningStatus
     }
 
     /// Starts the process and returns its ID. `onExit` gets the exit status when it ends.
@@ -62,9 +50,6 @@ public final class CoreProcess {
 
     /// Starts the process unless a core already answers `client`, and waits until one does.
     /// Nothing is started or waited for once `timeout` has passed.
-    ///
-    /// A process that gives way to a core that does not answer is started again after a
-    /// backoff: that core may be shutting down and still hold the socket.
     public func startUnlessAnswered(
         by client: CoreClient,
         timeout: Duration = .seconds(10),
@@ -72,39 +57,24 @@ public final class CoreProcess {
         onExit: @escaping @Sendable (Int32) -> Void = { _ in }
     ) async throws -> Startup {
         let deadline = ContinuousClock.now + timeout
-        // Asked right before every start, as time passes in every wait.
-        func mayStart() -> Bool {
-            !Task.isCancelled && ContinuousClock.now < deadline
-        }
 
         if await answers(client, before: deadline) {
             return .alreadyRunning
         }
-        guard mayStart() else {
+        guard !Task.isCancelled, ContinuousClock.now < deadline else {
             return .notAnswering
         }
         onStart(try start(onExit: onExit))
 
-        var retryDelay = Duration.milliseconds(100)
-        while mayStart() {
+        while !Task.isCancelled, ContinuousClock.now < deadline {
             if await answers(client, before: deadline) {
                 return .answering
             }
-
-            // Running is asked first: how the process ended is read only once it is seen to
-            // have ended, so one that ends between the two questions is not taken for failed.
-            if isRunning {
-                await pause(.milliseconds(100), before: deadline)
-            } else if gaveWayToAnotherCore {
-                await pause(retryDelay, before: deadline)
-                guard mayStart() else {
-                    break
-                }
-                onStart(try start(onExit: onExit))
-                retryDelay = min(retryDelay * 2, .seconds(1))
-            } else {
+            // A process that ended, such as one that found the socket in use, is not waited on.
+            guard isRunning else {
                 break
             }
+            await pause(.milliseconds(100), before: deadline)
         }
 
         return .notAnswering

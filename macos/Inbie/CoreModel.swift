@@ -72,11 +72,7 @@ final class CoreModel {
             let startup = try await bundledCore.startUnlessAnswered(by: client) { pid in
                 coreLogger.notice("started the bundled core, pid \(pid)")
             } onExit: { status in
-                if status == CoreProcess.coreRunningStatus {
-                    coreLogger.notice("the bundled core gave way to another core on the socket")
-                } else {
-                    coreLogger.notice("the bundled core exited with status \(status)")
-                }
+                coreLogger.notice("the bundled core exited with status \(status)")
             }
             switch startup {
             case .alreadyRunning:
