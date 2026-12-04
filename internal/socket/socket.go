@@ -7,9 +7,9 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
-	"syscall"
 )
 
 // DefaultPath returns the socket path the core listens on when none is given.
@@ -27,28 +27,16 @@ func DefaultPath() (string, error) {
 const maxPathLength = 103
 
 var (
-	// ErrPathTooLong is returned by Acquire for a path longer than the OS accepts.
+	// ErrPathTooLong is returned by Listen for a path longer than the OS accepts.
 	ErrPathTooLong = errors.New("socket path is too long")
 
-	// ErrCoreRunning is returned by Acquire when another core holds the socket.
-	ErrCoreRunning = errors.New("another core is running on this socket")
-
-	// ErrNotSocket is returned by Listen when the path holds anything but a socket.
-	ErrNotSocket = errors.New("the socket path holds a file that is not a socket")
+	// ErrInUse is returned by Listen when a server already answers on the socket.
+	ErrInUse = errors.New("server endpoint is already in use")
 )
 
-// Lock is the right to serve the socket at one path. A core holds it for as long as it
-// serves, so that a second core never takes the socket from it.
-type Lock struct {
-	path string
-	file *os.File
-	// socket is the file Listen made, nil before that.
-	socket os.FileInfo
-}
-
-// Acquire locks the socket at path through the file path.lock. That file is never
-// removed: two cores could otherwise each lock a file of their own.
-func Acquire(path string) (*Lock, error) {
+// Listen listens on a new socket at path that only the current user can open. It fails
+// with ErrInUse when a server answers on path, and otherwise removes the stale file there.
+func Listen(path string) (net.Listener, error) {
 	if len(path) > maxPathLength {
 		return nil, fmt.Errorf("%w: %d bytes, at most %d", ErrPathTooLong, len(path), maxPathLength)
 	}
@@ -57,112 +45,26 @@ func Acquire(path string) (*Lock, error) {
 		return nil, fmt.Errorf("create socket dir: %w", err)
 	}
 
-	file, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, fmt.Errorf("open socket lock: %w", err)
+	if conn, err := net.Dial("unix", path); err == nil {
+		conn.Close()
+		return nil, fmt.Errorf("%w at %s", ErrInUse, (&url.URL{Scheme: "unix", Path: path}).String())
 	}
 
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		file.Close()
-
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, fmt.Errorf("%w: %s", ErrCoreRunning, path)
-		}
-
-		return nil, fmt.Errorf("lock socket: %w", err)
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("remove stale socket: %w", err)
 	}
 
-	return &Lock{path: path, file: file}, nil
-}
-
-// Listen listens on a new socket file that only the current user can open. It replaces a
-// socket file left at the path, and leaves anything else there alone. Every core takes the
-// lock before it listens, so holding it shows that no core serves the old file.
-func (l *Lock) Listen() (net.Listener, error) {
-	if err := removeLeftover(l.path); err != nil {
-		return nil, err
-	}
-
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: l.path, Net: "unix"})
+	listener, err := net.Listen("unix", path)
 	if err != nil {
 		return nil, fmt.Errorf("listen on socket: %w", err)
 	}
 
-	// A listener removes its file by path, so a late close could remove the socket of a
-	// later core. Lock.Close removes it instead.
-	listener.SetUnlinkOnClose(false)
-
-	l.socket, err = os.Lstat(l.path)
-	if err != nil {
-		listener.Close()
-		return nil, fmt.Errorf("stat socket: %w", err)
-	}
-
-	if err := os.Chmod(l.path, 0o600); err != nil {
+	if err := os.Chmod(path, 0o600); err != nil {
 		listener.Close()
 		return nil, fmt.Errorf("chmod socket: %w", err)
 	}
 
 	return listener, nil
-}
-
-// Close removes the socket file Listen made, unless another has taken its place, and gives
-// up the lock. Close the listener first.
-func (l *Lock) Close() error {
-	removeErr := l.removeSocket()
-
-	if err := l.file.Close(); err != nil {
-		return errors.Join(removeErr, fmt.Errorf("close socket lock: %w", err))
-	}
-
-	return removeErr
-}
-
-func (l *Lock) removeSocket() error {
-	if l.socket == nil {
-		return nil
-	}
-
-	info, err := os.Lstat(l.path)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-
-		return fmt.Errorf("stat socket: %w", err)
-	}
-
-	if !os.SameFile(info, l.socket) {
-		return nil
-	}
-
-	if err := os.Remove(l.path); err != nil {
-		return fmt.Errorf("remove socket: %w", err)
-	}
-
-	return nil
-}
-
-// removeLeftover removes the socket file at path, if there is one.
-func removeLeftover(path string) error {
-	info, err := os.Lstat(path)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-
-		return fmt.Errorf("stat socket path: %w", err)
-	}
-
-	if info.Mode()&fs.ModeSocket == 0 {
-		return fmt.Errorf("%w: %s", ErrNotSocket, path)
-	}
-
-	if err := os.Remove(path); err != nil {
-		return fmt.Errorf("remove stale socket: %w", err)
-	}
-
-	return nil
 }
 
 // BaseURL is the URL a Connect client uses with NewHTTPClient. The host is ignored.
