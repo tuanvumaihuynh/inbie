@@ -168,3 +168,9 @@ WHERE mailbox_id = @mailbox_id;
 -- name: LocationDeleteByMailbox :exec
 DELETE FROM locations
 WHERE mailbox_id = @mailbox_id;
+
+-- name: MessageCountWithoutBody :one
+SELECT count(*)
+FROM messages m
+WHERE m.account_id = @account_id
+  AND NOT EXISTS (SELECT 1 FROM message_bodies b WHERE b.message_rowid = m.rowid);

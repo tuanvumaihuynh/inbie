@@ -251,6 +251,20 @@ func (q *Queries) MessageBodyUpsert(ctx context.Context, db DBTX, arg MessageBod
 	return err
 }
 
+const messageCountWithoutBody = `-- name: MessageCountWithoutBody :one
+SELECT count(*)
+FROM messages m
+WHERE m.account_id = ?1
+  AND NOT EXISTS (SELECT 1 FROM message_bodies b WHERE b.message_rowid = m.rowid)
+`
+
+func (q *Queries) MessageCountWithoutBody(ctx context.Context, db DBTX, accountID int64) (int64, error) {
+	row := db.QueryRowContext(ctx, messageCountWithoutBody, accountID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const messageCreate = `-- name: MessageCreate :exec
 INSERT INTO messages (
     rowid, account_id, thread_id, gmail_message_id, message_id, in_reply_to, reference_ids,

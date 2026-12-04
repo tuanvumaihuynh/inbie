@@ -307,6 +307,10 @@ func TestListMessagesWithoutBody(t *testing.T) {
 	one, two, three := f.messageAt(t, f.inbox, 1), f.messageAt(t, f.inbox, 2), f.messageAt(t, f.inbox, 3)
 	require.NoError(t, f.messages.PutMessageBody(t.Context(), domain.MessageBody{MessageID: two.ID, Text: "twelve bytes", HTML: ptr("<p>x</p>")}))
 
+	n, err := f.messages.CountMessagesWithoutBody(t.Context(), f.account.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), n)
+
 	locations, err := f.messages.ListMessagesWithoutBody(t.Context(), domain.MissingBodyFilter{AccountID: f.account.ID, Limit: 10})
 	require.NoError(t, err)
 	assert.Equal(t, []domain.Location{

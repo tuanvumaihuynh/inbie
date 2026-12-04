@@ -12,6 +12,8 @@ import (
 	"log"
 	"math/big"
 	"net"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -45,8 +47,11 @@ type Options struct {
 	// Security is TLS when empty.
 	Security domain.IMAPSecurity
 	Caps     goimap.CapSet
-	// WrapSession changes what a session answers, such as LIST.
+	// WrapSession changes what a session answers.
 	WrapSession func(imapserver.Session) imapserver.Session
+	// Mailboxes, when set, is what LIST answers, because the in-memory server keeps no
+	// special-use attributes. SetMailboxes changes it.
+	Mailboxes []goimap.ListData
 }
 
 // Server is an in-memory IMAP server on a local port, with one user.
@@ -55,6 +60,54 @@ type Server struct {
 	// TLSConfig trusts the server's certificate.
 	TLSConfig *tls.Config
 	User      *imapmemserver.User
+
+	mu        sync.Mutex
+	mailboxes []goimap.ListData
+}
+
+// SetMailboxes changes what LIST answers on a server started with Options.Mailboxes.
+func (s *Server) SetMailboxes(mailboxes []goimap.ListData) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.mailboxes = mailboxes
+}
+
+func (s *Server) listed() []goimap.ListData {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return slices.Clone(s.mailboxes)
+}
+
+// listSession answers LIST with the server's fixed mailboxes.
+type listSession struct {
+	imapserver.Session
+	server *Server
+}
+
+func (l *listSession) List(w *imapserver.ListWriter, _ string, _ []string, options *goimap.ListOptions) error {
+	for _, data := range l.server.listed() {
+		if !options.ReturnSpecialUse {
+			data.Attrs = slices.DeleteFunc(slices.Clone(data.Attrs), isSpecialUse)
+		}
+
+		if err := w.WriteList(&data); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func isSpecialUse(attr goimap.MailboxAttr) bool {
+	switch attr {
+	case goimap.MailboxAttrAll, goimap.MailboxAttrArchive, goimap.MailboxAttrDrafts, goimap.MailboxAttrFlagged,
+		goimap.MailboxAttrJunk, goimap.MailboxAttrSent, goimap.MailboxAttrTrash:
+		return true
+	}
+
+	return false
 }
 
 // Start serves IMAP on a local port until the test ends.
@@ -74,11 +127,16 @@ func Start(t testing.TB, opts Options) *Server {
 		caps = DefaultCaps
 	}
 
+	ts := &Server{User: user, mailboxes: opts.Mailboxes}
 	serverOpts := &imapserver.Options{
 		NewSession: func(*imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
 			session := mem.NewSession()
+			if opts.Mailboxes != nil {
+				session = &listSession{Session: session, server: ts}
+			}
+
 			if opts.WrapSession != nil {
-				return opts.WrapSession(session), nil, nil
+				session = opts.WrapSession(session)
 			}
 
 			return session, nil, nil
@@ -111,11 +169,10 @@ func Start(t testing.TB, opts Options) *Server {
 		_ = server.Close()
 	})
 
-	return &Server{
-		Server:    imap.Server{Host: "127.0.0.1", Port: ln.Addr().(*net.TCPAddr).Port, Security: security},
-		TLSConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
-		User:      user,
-	}
+	ts.Server = imap.Server{Host: "127.0.0.1", Port: ln.Addr().(*net.TCPAddr).Port, Security: security}
+	ts.TLSConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+
+	return ts
 }
 
 // Append adds a raw message to the mailbox, with flags, received at date.

@@ -101,7 +101,7 @@ func (s *Service) AddAccount(ctx context.Context, params AddAccountParams) (doma
 		return domain.Account{}, fmt.Errorf("create account: %w", err)
 	}
 
-	if err := s.keychain.WritePassword(keychainAccount(account.ID), params.Password); err != nil {
+	if err := s.keychain.WritePassword(KeychainAccount(account.ID), params.Password); err != nil {
 		err = fmt.Errorf("%w: %w", ErrPasswordNotSaved, err)
 		if deleteErr := s.accountStore.DeleteAccount(context.WithoutCancel(ctx), account.ID); deleteErr != nil {
 			err = errors.Join(err, fmt.Errorf("delete account: %w", deleteErr))
@@ -135,7 +135,7 @@ func (s *Service) RemoveAccount(ctx context.Context, id domain.AccountID) error 
 
 	// An account ID is never given again, so a password left behind can never belong to
 	// another account.
-	if err := s.keychain.DeletePassword(keychainAccount(id)); err != nil {
+	if err := s.keychain.DeletePassword(KeychainAccount(id)); err != nil {
 		if errors.Is(err, keychain.ErrNotFound) {
 			return nil
 		}
@@ -189,6 +189,16 @@ func (s *Service) checkLogin(ctx context.Context, account domain.Account, passwo
 // checkGmailMailboxes checks that Gmail shows All Mail and Trash over IMAP, since sync
 // reads mail from those two.
 func checkGmailMailboxes(mailboxes []imap.Mailbox) error {
+	if problem := GmailMailboxesProblem(mailboxes); problem != "" {
+		return apperr.FailedPrecondition(problem)
+	}
+
+	return nil
+}
+
+// GmailMailboxesProblem says how to show All Mail and Trash over IMAP when Gmail lists
+// one of them as hidden, and returns an empty string when both are shown.
+func GmailMailboxesProblem(mailboxes []imap.Mailbox) string {
 	found := map[domain.MailboxRole]bool{}
 	for _, mailbox := range mailboxes {
 		if mailbox.Role != nil {
@@ -206,13 +216,13 @@ func checkGmailMailboxes(mailboxes []imap.Mailbox) error {
 	}
 
 	if len(hidden) == 0 {
-		return nil
+		return ""
 	}
 
-	return apperr.FailedPrecondition(fmt.Sprintf(
+	return fmt.Sprintf(
 		"Gmail does not show %s over IMAP. In Gmail, open Settings, then See all settings, then Labels, and tick Show in IMAP for All Mail and Trash.",
 		strings.Join(hidden, " and "),
-	))
+	)
 }
 
 var gmailDomains = []string{"gmail.com", "googlemail.com"}
@@ -279,7 +289,7 @@ func accountFromParams(params AddAccountParams) (domain.Account, error) {
 	return account, nil
 }
 
-// keychainAccount is the keychain account name of the account with id.
-func keychainAccount(id domain.AccountID) string {
+// KeychainAccount is the keychain account name of the account with id.
+func KeychainAccount(id domain.AccountID) string {
 	return strconv.FormatInt(int64(id), 10)
 }

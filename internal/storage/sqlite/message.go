@@ -887,6 +887,17 @@ func (s *MessageStore) ListMessagesWithoutBody(ctx context.Context, filter domai
 	return locations, nil
 }
 
+// CountMessagesWithoutBody returns how many messages of the account with accountID have
+// no body yet.
+func (s *MessageStore) CountMessagesWithoutBody(ctx context.Context, accountID domain.AccountID) (int64, error) {
+	n, err := s.queries.MessageCountWithoutBody(ctx, s.db.reader, int64(accountID))
+	if err != nil {
+		return 0, fmt.Errorf("count messages without body: %w", err)
+	}
+
+	return n, nil
+}
+
 // ListThreadMessagesWithoutBody returns where to fetch the bodies of the messages of
 // the thread with threadID that have none: one location per message, newest first.
 func (s *MessageStore) ListThreadMessagesWithoutBody(ctx context.Context, threadID domain.ThreadID) ([]domain.Location, error) {

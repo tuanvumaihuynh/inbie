@@ -363,6 +363,12 @@ func (c *Client) SupportsCondStore() bool {
 	return c.client.Caps().Has(goimap.CapCondStore)
 }
 
+// SupportsIdle reports whether the server can tell the client about new mail while it
+// waits.
+func (c *Client) SupportsIdle() bool {
+	return c.client.Caps().Has(goimap.CapIdle)
+}
+
 // MailboxState is how far a mailbox on the server has come.
 type MailboxState struct {
 	UIDValidity uint32
