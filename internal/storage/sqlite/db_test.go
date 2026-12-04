@@ -3,6 +3,7 @@ package sqlite_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -138,6 +139,43 @@ func TestOpenPragmas(t *testing.T) {
 
 	_, err := sqlite.Reader(db).ExecContext(ctx, `DELETE FROM accounts`)
 	require.Error(t, err, "readers are read-only")
+}
+
+type closer struct {
+	err error
+}
+
+func (c closer) Close() error {
+	return c.err
+}
+
+func TestCloseAfter(t *testing.T) {
+	openErr := errors.New("open readers: ping: disk I/O error")
+	closeErr := errors.New("database is locked")
+
+	err := sqlite.CloseAfter(openErr, "writer", closer{err: closeErr})
+	require.ErrorIs(t, err, openErr)
+	require.ErrorIs(t, err, closeErr)
+	require.EqualError(t, err, "open readers: ping: disk I/O error\nclose writer: database is locked")
+
+	require.Equal(t, openErr, sqlite.CloseAfter(openErr, "writer", closer{}))
+}
+
+func TestWithTxReportsFailedRollBack(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	failure := errors.New("failure")
+
+	err := f.db.WithTx(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `COMMIT`)
+		require.NoError(t, err)
+
+		return failure
+	})
+	require.ErrorIs(t, err, failure)
+	require.ErrorContains(t, err, "roll back transaction: ")
+
+	require.NoError(t, f.db.WithTx(ctx, func(*sql.Tx) error { return nil }), "the writer is free again")
 }
 
 func TestWithTxRollsBackOnPanic(t *testing.T) {

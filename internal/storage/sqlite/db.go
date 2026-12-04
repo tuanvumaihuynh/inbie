@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"strings"
 
@@ -35,7 +36,7 @@ func Open(ctx context.Context, path string) (*DB, error) {
 
 	reader, err := openPool(ctx, path, readerConns, url.Values{"_pragma": {"query_only(1)"}})
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("open readers: %w", err), writer.Close())
+		return nil, closeAfter(fmt.Errorf("open readers: %w", err), "writer", writer)
 	}
 
 	return &DB{writer: writer, reader: reader}, nil
@@ -63,10 +64,19 @@ func openPool(ctx context.Context, path string, conns int, extra url.Values) (*s
 	pool.SetConnMaxLifetime(0)
 
 	if err := pool.PingContext(ctx); err != nil {
-		return nil, errors.Join(fmt.Errorf("ping: %w", err), pool.Close())
+		return nil, closeAfter(fmt.Errorf("ping: %w", err), "pool", pool)
 	}
 
 	return pool, nil
+}
+
+// closeAfter closes c, which err made useless, and adds a failure to close to err.
+func closeAfter(err error, name string, c io.Closer) error {
+	if closeErr := c.Close(); closeErr != nil {
+		return errors.Join(err, fmt.Errorf("close %s: %w", name, closeErr))
+	}
+
+	return err
 }
 
 // Close closes every connection.
@@ -97,9 +107,7 @@ func (db *DB) WithTx(ctx context.Context, txFunc func(*sql.Tx) error) (err error
 		}
 
 		if err != nil {
-			if rbErr := tx.Rollback(); !errors.Is(rbErr, sql.ErrTxDone) {
-				err = errors.Join(err, rbErr)
-			}
+			err = rollBack(tx, err)
 		}
 	}()
 
@@ -153,10 +161,18 @@ func (db *DB) withReadTx(ctx context.Context, txFunc func(*sql.Tx) error) (err e
 		return fmt.Errorf("begin read transaction: %w", err)
 	}
 	defer func() {
-		if rbErr := tx.Rollback(); !errors.Is(rbErr, sql.ErrTxDone) {
-			err = errors.Join(err, rbErr)
-		}
+		err = rollBack(tx, err)
 	}()
 
 	return txFunc(tx)
+}
+
+// rollBack rolls tx back after err and adds a failure to roll back to err. A
+// transaction that already ended needs no roll back.
+func rollBack(tx *sql.Tx, err error) error {
+	if rbErr := tx.Rollback(); rbErr != nil && !errors.Is(rbErr, sql.ErrTxDone) {
+		return errors.Join(err, fmt.Errorf("roll back transaction: %w", rbErr))
+	}
+
+	return err
 }
