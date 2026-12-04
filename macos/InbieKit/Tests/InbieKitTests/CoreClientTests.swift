@@ -7,19 +7,18 @@ private let coreBinary = URL(filePath: #filePath)
     .appending(path: "../../../../../bin/inbie")
     .standardizedFileURL
 
-@Suite struct CoreClientTests {
-    @Test(
-        .enabled(
-            if: FileManager.default.isExecutableFile(atPath: coreBinary.path(percentEncoded: false)),
-            "bin/inbie is missing: run `task build` at the repository root first"
-        ),
-        .timeLimit(.minutes(1))
-    )
+private let coreBinaryExists = FileManager.default.isExecutableFile(atPath: coreBinary.path(percentEncoded: false))
+private let missingBinary: Comment = "bin/inbie is missing: run `task build` at the repository root first"
+
+@Suite(.timeLimit(.minutes(1)))
+struct CoreClientTests {
+    @Test(.enabled(if: coreBinaryExists, missingBinary))
     func readsAndWritesTheConfigOfARunningCore() async throws {
         let directory = try ShortDirectory()
         defer { directory.remove() }
-        var core = try startCore(in: directory)
-        defer { core.terminate() }
+        var core = core(in: directory)
+        try core.start()
+        defer { core.stop() }
         let client = CoreClient(socketPath: directory.path("inbie.sock"))
         var events = client.events().makeAsyncIterator()
 
@@ -41,8 +40,8 @@ private let coreBinary = URL(filePath: #filePath)
         let changed = try #require(await nextConfig(&events))
         #expect(changed.config.spaces == [space])
 
-        core.terminate()
-        core.waitUntilExit()
+        core.stop()
+        #expect(!core.isRunning)
         var event = await events.next()
         while case .configLoaded = event {
             event = await events.next()
@@ -52,23 +51,43 @@ private let coreBinary = URL(filePath: #filePath)
             return
         }
 
-        core = try startCore(in: directory)
+        core = self.core(in: directory)
+        try core.start()
         let restarted = try #require(await nextConfig(&events))
         #expect(restarted.config.spaces == [space])
     }
 
-    private func startCore(in directory: ShortDirectory) throws -> Process {
-        let process = Process()
-        process.executableURL = coreBinary
-        process.arguments = [
-            "server", "run",
-            "--socket", directory.path("inbie.sock"),
-            "--config", directory.path("config.toml"),
-        ]
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        try process.run()
-        return process
+    @Test(.enabled(if: coreBinaryExists, missingBinary))
+    func secondCoreOnTheSocketGivesWay() async throws {
+        let directory = try ShortDirectory()
+        defer { directory.remove() }
+        let first = core(in: directory)
+        try first.start()
+        defer { first.stop() }
+        let client = CoreClient(socketPath: directory.path("inbie.sock"))
+        #expect(await eventually { (try? await client.version()) != nil })
+
+        let second = core(in: directory)
+        try second.start()
+        defer { second.stop() }
+
+        #expect(await eventually { !second.isRunning })
+        #expect(second.gaveWayToAnotherCore)
+        second.stop()
+        #expect(first.isRunning)
+        _ = try await client.version()
+    }
+
+    private func core(in directory: ShortDirectory) -> CoreProcess {
+        CoreProcess(
+            executable: coreBinary,
+            arguments: [
+                "server", "run",
+                "--socket", directory.path("inbie.sock"),
+                "--config", directory.path("config.toml"),
+            ],
+            output: .nullDevice
+        )
     }
 
     private func nextConfig(_ events: inout AsyncStream<CoreEvent>.Iterator) async -> Inbie_V1_ConfigLoaded? {

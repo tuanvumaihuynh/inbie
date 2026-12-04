@@ -1,3 +1,4 @@
+import Foundation
 import InbieKit
 import Observation
 import os
@@ -21,11 +22,26 @@ final class CoreModel {
 
     let client = CoreClient()
 
-    @ObservationIgnored private let helper = CoreHelper()
+    @ObservationIgnored private let bundledCore = CoreProcess(
+        executable: Bundle.main.bundleURL.appending(path: "Contents/Helpers/Inbie Core.app/Contents/MacOS/inbie")
+    )
+    @ObservationIgnored private var task: Task<Void, Never>?
 
-    func run() async {
-        await startCoreIfNeeded()
+    /// Starts the bundled core when none answers, and follows the core's events.
+    func start() {
+        task = Task {
+            await startCoreIfNeeded()
+            await followEvents()
+        }
+    }
 
+    /// Stops following the core, and ends the core if this app started it.
+    func stop() {
+        task?.cancel()
+        bundledCore.stop()
+    }
+
+    private func followEvents() async {
         for await event in client.events() {
             switch event {
             case .configLoaded(let loaded):
@@ -44,10 +60,6 @@ final class CoreModel {
         }
     }
 
-    func stop() {
-        helper.stop()
-    }
-
     private func connected() async {
         version = try? await client.version()
         connection = .connected
@@ -61,8 +73,19 @@ final class CoreModel {
             return
         }
 
+        // The app may have started to quit while the core was asked for its version.
+        if Task.isCancelled {
+            return
+        }
+
         do {
-            let pid = try helper.start()
+            let pid = try bundledCore.start { status in
+                if status == CoreProcess.coreRunningStatus {
+                    coreLogger.notice("another core is running, so the app uses that one")
+                } else {
+                    coreLogger.notice("the bundled core exited with status \(status)")
+                }
+            }
             coreLogger.notice("started the bundled core, pid \(pid)")
         } catch {
             failure = "The bundled core did not start: \(error.localizedDescription)"
@@ -70,9 +93,12 @@ final class CoreModel {
             return
         }
 
-        // Wait for it to listen, so the window does not report a core that is starting as not running.
+        // Wait for a core to listen, the bundled one or the one it gave way to, so the window
+        // does not report a core that is starting as not running.
         let deadline = ContinuousClock.now + .seconds(5)
-        while helper.isRunning, ContinuousClock.now < deadline, (try? await client.version()) == nil {
+        while !Task.isCancelled, bundledCore.isRunning || bundledCore.gaveWayToAnotherCore,
+            ContinuousClock.now < deadline, (try? await client.version()) == nil
+        {
             try? await Task.sleep(for: .milliseconds(100))
         }
     }
