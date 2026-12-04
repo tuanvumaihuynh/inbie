@@ -36,11 +36,13 @@ final class MailModel {
     private(set) var spaces: [Space] = []
     private(set) var labels: [MailLabel] = []
     private(set) var identities: [Identity] = []
+    private(set) var routeCandidates: [RouteCandidate] = []
     private(set) var unreadCounts = UnreadCounts()
     private(set) var inboxThreadIDs: Set<MailThread.ID> = []
     private(set) var toast: Toast?
     var replyDraft: ReplyDraft?
     var composeDraft: ComposeDraft?
+    var newSpaceDraft: NewSpaceDraft?
     /// Grows when the list should take the keyboard back.
     var listFocusRequests = 0
 
@@ -124,6 +126,11 @@ final class MailModel {
         )
     }
 
+    /// The main window takes one sheet at a time.
+    var isShowingSheet: Bool {
+        composeDraft != nil || newSpaceDraft != nil
+    }
+
     var tabLabels: [MailLabel] {
         labels.filter(\.isTab)
     }
@@ -142,6 +149,7 @@ final class MailModel {
             let spaces = try await store.spaces()
             let labels = try await store.labels()
             let identities = try await store.identities()
+            let routeCandidates = try await store.routeCandidates()
             let unreadCounts = try await store.unreadCounts()
             let inbox = try await store.threads(matching: ThreadQuery(scope: .allInboxes))
             let rows = try await listedThreads(matching: query)
@@ -151,6 +159,7 @@ final class MailModel {
             self.spaces = spaces
             self.labels = labels
             self.identities = identities
+            self.routeCandidates = routeCandidates
             self.unreadCounts = unreadCounts
             inboxThreadIDs = Set(inbox.map(\.id))
             let previousRows = loadedQuery == query ? self.rows : []

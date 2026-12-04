@@ -9,7 +9,7 @@ extension MailModel {
     }
 
     func openReply(_ mode: Reply.Mode) {
-        guard composeDraft == nil, let thread, thread.id == selectedThreadID, let message = thread.messageToAnswer
+        guard !isShowingSheet, let thread, thread.id == selectedThreadID, let message = thread.messageToAnswer
         else {
             return
         }
@@ -53,7 +53,7 @@ extension MailModel {
     }
 
     func openCompose() {
-        guard composeDraft == nil else {
+        guard !isShowingSheet else {
             return
         }
         let identities = sendingIdentities
@@ -86,7 +86,7 @@ extension MailModel {
         }
     }
 
-    private func announce(_ problem: String?) {
+    func announce(_ problem: String?) {
         if let problem {
             AccessibilityNotification.Announcement(problem).post()
         }

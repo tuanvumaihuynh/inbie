@@ -16,7 +16,7 @@ struct ReplyHeader: View {
                     .foregroundStyle(.secondary)
             }
             if let problem = draft.problem {
-                SendProblem(text: problem)
+                InlineProblem(text: problem)
                     .padding(.leading, Self.titleWidth + Self.spacing)
             }
             FieldRow(title: "To", titleWidth: Self.titleWidth, spacing: Self.spacing) {

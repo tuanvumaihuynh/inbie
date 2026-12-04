@@ -11,7 +11,7 @@ extension MailModel {
             spaces: spaces,
             labels: labels,
             unreadOnly: unreadOnly,
-            isComposing: composeDraft != nil
+            isShowingSheet: isShowingSheet
         )
     }
 

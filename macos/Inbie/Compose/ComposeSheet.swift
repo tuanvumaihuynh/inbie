@@ -20,7 +20,7 @@ struct ComposeSheet: View {
                 .padding(.horizontal, 15)
                 .padding(.vertical, 12)
             if let problem = draft.problem {
-                SendProblem(text: problem)
+                InlineProblem(text: problem)
                     .padding(.horizontal, 20)
                     .padding(.bottom, 12)
             }

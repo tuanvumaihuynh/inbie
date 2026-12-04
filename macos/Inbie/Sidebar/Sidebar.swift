@@ -13,7 +13,7 @@ struct Sidebar: View {
             )
             .tag(MailScope.allInboxes)
 
-            Section("Spaces") {
+            Section {
                 ForEach(model.spaces) { space in
                     SidebarRow(
                         title: space.name,
@@ -23,6 +23,8 @@ struct Sidebar: View {
                     )
                     .tag(MailScope.space(space.id))
                 }
+            } header: {
+                SpacesHeader(model: model)
             }
 
             Section("Mailboxes") {

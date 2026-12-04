@@ -26,6 +26,9 @@ struct MainView: View {
         .sheet(item: $model.composeDraft) { draft in
             ComposeSheet(model: model, draft: draft)
         }
+        .sheet(item: $model.newSpaceDraft) { draft in
+            NewSpaceSheet(model: model, draft: draft)
+        }
         .onChange(of: undoManager, initial: true) {
             model.undoManager = undoManager
         }

@@ -1,6 +1,7 @@
 import SwiftUI
 
-struct SendProblem: View {
+/// Why the sheet or composer it sits in could not finish.
+struct InlineProblem: View {
     let text: String
 
     var body: some View {

@@ -11,12 +11,12 @@ struct MailCommands: Commands {
     var body: some Commands {
         @Bindable var model = model
         let target = content.target
-        let cannotReply = target?.canReply != true || content.isComposing
+        let cannotReply = target?.canReply != true || content.isShowingSheet
 
         CommandGroup(replacing: .newItem) {
             Button("New Message", action: newMessage)
                 .keyboardShortcut("n")
-                .disabled(content.isComposing)
+                .disabled(content.isShowingSheet)
         }
 
         CommandMenu("Mailbox") {
@@ -33,6 +33,9 @@ struct MailCommands: Commands {
             Button("Flagged") {
                 model.sidebarSelection = .flagged
             }
+            Divider()
+            Button("New Space…", action: newSpace)
+                .disabled(content.isShowingSheet)
             Divider()
             Toggle("Show Unread Only", isOn: $model.unreadOnly)
         }
@@ -106,6 +109,11 @@ struct MailCommands: Commands {
         // The sheet belongs to the main window, which may be closed or behind Settings.
         openWindow(id: "main")
         model.openCompose()
+    }
+
+    private func newSpace() {
+        openWindow(id: "main")
+        model.openNewSpace()
     }
 
     private func shortcut(forSpaceAt index: Int) -> KeyboardShortcut? {
