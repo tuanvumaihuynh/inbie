@@ -22,10 +22,64 @@ func TestApply(t *testing.T) {
 			want:  "# my spaces\n[spaces.work]\ncolor = \"green\" # team color\naliases = [\"a@x.com\"]\n",
 		},
 		{
-			name:  "set an array",
-			data:  "[spaces.work]\ncolor = \"blue\"\naliases = [\n  \"a@x.com\",\n]\n\n[spaces.side]\ncolor = \"red\"\n",
+			name:  "set a one-line array",
+			data:  "[spaces.work]\ncolor = \"blue\"\naliases = [\"a@x.com\"] # mine\n\n[spaces.side]\ncolor = \"red\"\n",
 			edits: []config.Edit{config.SetValue{Section: "spaces", ID: "work", Key: "aliases", Value: []string{"a@x.com", "b@x.com"}}},
-			want:  "[spaces.work]\ncolor = \"blue\"\naliases = [\"a@x.com\", \"b@x.com\"]\n\n[spaces.side]\ncolor = \"red\"\n",
+			want:  "[spaces.work]\ncolor = \"blue\"\naliases = [\"a@x.com\", \"b@x.com\"] # mine\n\n[spaces.side]\ncolor = \"red\"\n",
+		},
+		{
+			name:  "add to a multi-line array keeps its comments",
+			data:  "[spaces.work]\naliases = [\n  \"a@x.com\", # main\n]\n",
+			edits: []config.Edit{config.SetValue{Section: "spaces", ID: "work", Key: "aliases", Value: []string{"a@x.com", "b@x.com"}}},
+			want:  "[spaces.work]\naliases = [\n  \"a@x.com\", # main\n  \"b@x.com\",\n]\n",
+		},
+		{
+			name: "drop from a multi-line array takes its comments along",
+			data: "[spaces.work]\naliases = [ # all of them\n" +
+				"    # the old one\n    'old@x.com',\n" +
+				"    \"a@x.com\" # main\n" +
+				"    # more later\n]\ncolor = \"blue\"\n",
+			edits: []config.Edit{config.SetValue{Section: "spaces", ID: "work", Key: "aliases", Value: []string{"a@x.com", "c@x.com"}}},
+			want: "[spaces.work]\naliases = [ # all of them\n" +
+				"    \"a@x.com\", # main\n" +
+				"    \"c@x.com\",\n" +
+				"    # more later\n]\ncolor = \"blue\"\n",
+		},
+		{
+			name:  "set a multi-line array with items sharing lines",
+			data:  "[spaces.work]\naliases = [\"a@x.com\", \"b@x.com\", # two\n  \"c@x.com\"]\n",
+			edits: []config.Edit{config.SetValue{Section: "spaces", ID: "work", Key: "aliases", Value: []string{"b@x.com", "c@x.com", "d@x.com"}}},
+			want:  "[spaces.work]\naliases = [\n  \"b@x.com\", # two\n  \"c@x.com\",\n  \"d@x.com\",\n]\n",
+		},
+		{
+			name:  "set a multi-line array with CRLF line breaks",
+			data:  "[spaces.work]\r\naliases = [\r\n  \"a@x.com\", # main\r\n]\r\n",
+			edits: []config.Edit{config.SetValue{Section: "spaces", ID: "work", Key: "aliases", Value: []string{"a@x.com", "b@x.com"}}},
+			want:  "[spaces.work]\r\naliases = [\r\n  \"a@x.com\", # main\r\n  \"b@x.com\",\r\n]\r\n",
+		},
+		{
+			name:  "set a new key after a last line with no line break",
+			data:  "[grants.agent] # grant",
+			edits: []config.Edit{config.SetValue{Section: "grants", ID: "agent", Key: "otp", Value: true}},
+			want:  "[grants.agent] # grant\notp = true\n",
+		},
+		{
+			name:  "set a new key after a last key with no line break",
+			data:  "[grants.agent]\nspaces = [\"work\"]",
+			edits: []config.Edit{config.SetValue{Section: "grants", ID: "agent", Key: "otp", Value: true}},
+			want:  "[grants.agent]\nspaces = [\"work\"]\notp = true\n",
+		},
+		{
+			name:  "set a new key with CRLF line breaks",
+			data:  "[grants.agent]\r\nspaces = [\"work\"]\r\n\r\n[grants.other]\r\n",
+			edits: []config.Edit{config.SetValue{Section: "grants", ID: "agent", Key: "otp", Value: true}},
+			want:  "[grants.agent]\r\nspaces = [\"work\"]\r\notp = true\r\n\r\n[grants.other]\r\n",
+		},
+		{
+			name:  "add a table with CRLF line breaks",
+			data:  "[spaces.work]\r\ncolor = \"blue\"",
+			edits: []config.Edit{config.AddTable{Section: "splits", ID: "feeds", Values: []config.KeyValue{{Key: "from", Value: []string{"a@b.com"}}}}},
+			want:  "[spaces.work]\r\ncolor = \"blue\"\r\n\r\n[splits.feeds]\r\nfrom = [\"a@b.com\"]\r\n",
 		},
 		{
 			name:  "set a new key goes after the last key",
@@ -50,6 +104,38 @@ func TestApply(t *testing.T) {
 			data:  "[spaces.a]\ncolor = \"blue\"\n\n# old side project\n[spaces.b]\ncolor = \"red\"\n\n[spaces.c]\ncolor = \"green\"\n",
 			edits: []config.Edit{config.RemoveTable{Section: "spaces", ID: "b"}},
 			want:  "[spaces.a]\ncolor = \"blue\"\n\n[spaces.c]\ncolor = \"green\"\n",
+		},
+		{
+			name: "remove the last table keeps the comments after it",
+			data: "[splits.feeds]\nfrom = [\"a@b.com\"]\n\n[grants.agent]\nspaces = [\"work\"] # mine\n\n" +
+				"# Later: UI settings.\n# [ui]\n# theme = \"system\"\n",
+			edits: []config.Edit{config.RemoveTable{Section: "grants", ID: "agent"}},
+			want: "[splits.feeds]\nfrom = [\"a@b.com\"]\n\n" +
+				"# Later: UI settings.\n# [ui]\n# theme = \"system\"\n",
+		},
+		{
+			name:  "remove a middle table keeps a loose comment after it",
+			data:  "[spaces.a]\ncolor = \"blue\"\n\n[spaces.b]\ncolor = \"red\"\n# loose note\n\n[spaces.c]\ncolor = \"green\"\n",
+			edits: []config.Edit{config.RemoveTable{Section: "spaces", ID: "b"}},
+			want:  "[spaces.a]\ncolor = \"blue\"\n\n# loose note\n\n[spaces.c]\ncolor = \"green\"\n",
+		},
+		{
+			name:  "remove the first table",
+			data:  "# first\n[spaces.a]\ncolor = \"blue\"\n\n[spaces.b]\ncolor = \"red\"\n",
+			edits: []config.Edit{config.RemoveTable{Section: "spaces", ID: "a"}},
+			want:  "[spaces.b]\ncolor = \"red\"\n",
+		},
+		{
+			name:  "remove a table with CRLF line breaks",
+			data:  "[spaces.a]\r\ncolor = \"blue\"\r\n\r\n[spaces.b]\r\ncolor = \"red\"\r\n",
+			edits: []config.Edit{config.RemoveTable{Section: "spaces", ID: "b"}},
+			want:  "[spaces.a]\r\ncolor = \"blue\"\r\n",
+		},
+		{
+			name:  "remove the last key keeps the comments after it",
+			data:  "[spaces.work]\ncolor = \"blue\"\nsymbol = \"house\"\n# symbol = \"briefcase\"\n",
+			edits: []config.Edit{config.RemoveKey{Section: "spaces", ID: "work", Key: "symbol"}},
+			want:  "[spaces.work]\ncolor = \"blue\"\n# symbol = \"briefcase\"\n",
 		},
 		{
 			name:  "remove the last table",
