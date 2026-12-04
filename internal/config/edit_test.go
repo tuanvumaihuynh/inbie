@@ -58,6 +58,24 @@ func TestApply(t *testing.T) {
 			want:  "[spaces.work]\r\naliases = [\r\n  \"a@x.com\", # main\r\n  \"b@x.com\",\r\n]\r\n",
 		},
 		{
+			name:  "set a multi-line array with commas at the start of lines",
+			data:  "[spaces.work]\naliases = [\n  \"a@x.com\"\n  , \"b@x.com\"\n  ,\n]\n",
+			edits: []config.Edit{config.SetValue{Section: "spaces", ID: "work", Key: "aliases", Value: []string{"a@x.com", "b@x.com", "c@x.com"}}},
+			want:  "[spaces.work]\naliases = [\n  \"a@x.com\",\n  \"b@x.com\",\n  \"c@x.com\",\n]\n",
+		},
+		{
+			name:  "set a multi-line array with a comma line holding a comment",
+			data:  "[spaces.work]\naliases = [\n  \"a@x.com\"\n  , # second\n  \"b@x.com\"\n]\n",
+			edits: []config.Edit{config.SetValue{Section: "spaces", ID: "work", Key: "aliases", Value: []string{"a@x.com", "b@x.com"}}},
+			want:  "[spaces.work]\naliases = [\n  \"a@x.com\",\n  # second\n  \"b@x.com\",\n]\n",
+		},
+		{
+			name:  "fill an empty multi-line array keeps its comments",
+			data:  "[spaces.work]\naliases = [ # mine\n  # none yet\n]\ncolor = \"blue\"\n",
+			edits: []config.Edit{config.SetValue{Section: "spaces", ID: "work", Key: "aliases", Value: []string{"a@x.com"}}},
+			want:  "[spaces.work]\naliases = [ # mine\n  # none yet\n  \"a@x.com\",\n]\ncolor = \"blue\"\n",
+		},
+		{
 			name:  "set a new key after a last line with no line break",
 			data:  "[grants.agent] # grant",
 			edits: []config.Edit{config.SetValue{Section: "grants", ID: "agent", Key: "otp", Value: true}},
@@ -136,6 +154,18 @@ func TestApply(t *testing.T) {
 			data:  "[spaces.work]\ncolor = \"blue\"\nsymbol = \"house\"\n# symbol = \"briefcase\"\n",
 			edits: []config.Edit{config.RemoveKey{Section: "spaces", ID: "work", Key: "symbol"}},
 			want:  "[spaces.work]\ncolor = \"blue\"\n# symbol = \"briefcase\"\n",
+		},
+		{
+			name:  "remove a table after a multi-line string with a line starting with #",
+			data:  "[spaces.a]\nsymbol = \"\"\"\nx\n# kept\"\"\"\n[spaces.b]\ncolor = \"red\"\n",
+			edits: []config.Edit{config.RemoveTable{Section: "spaces", ID: "b"}},
+			want:  "[spaces.a]\nsymbol = \"\"\"\nx\n# kept\"\"\"\n",
+		},
+		{
+			name:  "remove a key after a multi-line string with a line starting with #",
+			data:  "[spaces.a]\nsymbol = \"\"\"\nx\n# kept\"\"\"\ncolor = \"red\"\n",
+			edits: []config.Edit{config.RemoveKey{Section: "spaces", ID: "a", Key: "color"}},
+			want:  "[spaces.a]\nsymbol = \"\"\"\nx\n# kept\"\"\"\n",
 		},
 		{
 			name:  "remove the last table",

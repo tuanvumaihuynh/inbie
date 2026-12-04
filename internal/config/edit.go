@@ -168,7 +168,7 @@ func (e RemoveKey) apply(data []byte, doc *document) ([]byte, error) {
 		return data, nil
 	}
 
-	start := commentStart(data, lineStart(data, kv.start))
+	start := doc.commentStart(data, lineStart(data, kv.start))
 
 	return splice(data, start, lineEnd(data, kv.end), ""), nil
 }
@@ -178,6 +178,10 @@ type document struct {
 	tables      []table
 	keys        []keyRef
 	inlineRules []inlineRule
+
+	// commentLines holds the start of each line that is only a comment, as the parser
+	// sees it, so text inside a multi-line string is never taken for one.
+	commentLines map[int]bool
 }
 
 type table struct {
@@ -233,11 +237,16 @@ func parse(data []byte) (*document, error) {
 	parser := &unstable.Parser{KeepComments: true}
 	parser.Reset(data)
 
-	doc := &document{parser: parser, tables: []table{{}}}
+	doc := &document{parser: parser, tables: []table{{}}, commentLines: map[int]bool{}}
 	for parser.NextExpression() {
 		expr := parser.Expression()
 
 		switch expr.Kind {
+		case unstable.Comment:
+			start := int(expr.Raw.Offset)
+			if line := lineStart(data, start); isBlank(data[line:start]) {
+				doc.commentLines[line] = true
+			}
 		case unstable.Table, unstable.ArrayTable:
 			path, ranges := keyParts(expr)
 			header := lineStart(data, int(ranges[0].Offset))
@@ -261,14 +270,6 @@ func parse(data []byte) (*document, error) {
 
 			full := append(slices.Clone(current.path), path...)
 			doc.addKey(full, len(current.path), ranges, expr.Value())
-
-			if len(current.path) < 2 && len(full) >= 2 {
-				doc.inlineRules = append(doc.inlineRules, inlineRule{
-					section: full[0],
-					id:      full[1],
-					line:    parser.Shape(expr.Raw).Start.Line,
-				})
-			}
 		}
 	}
 
@@ -278,7 +279,7 @@ func parse(data []byte) (*document, error) {
 
 	for i := 1; i < len(doc.tables); i++ {
 		t := &doc.tables[i]
-		t.start = commentStart(data, t.header)
+		t.start = doc.commentStart(data, t.header)
 		t.end = t.headerEnd
 		if len(t.keys) > 0 {
 			t.end = lineEnd(data, t.keys[len(t.keys)-1].end)
@@ -288,9 +289,16 @@ func parse(data []byte) (*document, error) {
 	return doc, nil
 }
 
-// addKey records a key and, when its value is an inline table, the keys inside it.
+// addKey records a key and, when its value is an inline table, the keys inside it. A key
+// that writes a rule's ID itself, rather than under the rule's header, marks the rule as
+// written as dotted keys or an inline table.
 func (d *document) addKey(path []string, from int, ranges []unstable.Range, value *unstable.Node) {
 	d.keys = append(d.keys, keyRef{path: path, from: from, ranges: ranges})
+
+	if from <= 1 && len(path) >= 2 {
+		line, _ := d.start(ranges[1-from])
+		d.inlineRules = append(d.inlineRules, inlineRule{section: path[0], id: path[1], line: line})
+	}
 
 	if value == nil || value.Kind != unstable.InlineTable {
 		return
@@ -374,12 +382,13 @@ func parseArray(data []byte, expr *unstable.Node, key unstable.Range) *array {
 }
 
 func (a *array) multiline(data []byte) bool {
-	return len(a.items) > 0 && bytes.IndexByte(data[a.open:a.close], '\n') >= 0
+	return bytes.IndexByte(data[a.open:a.close], '\n') >= 0
 }
 
 // rewrite writes list one item per line. An item that was in the list already keeps its
 // text, its trailing comment, and the comment lines above it; an item that is dropped
-// takes them along. The opening bracket's line and the lines before the closing one stay.
+// takes them along. The opening bracket's line and the comment lines before the closing
+// one stay. Commas are written anew, so one on a line of its own is dropped.
 func (a *array) rewrite(data []byte, list []string) string {
 	type piece struct {
 		lead string
@@ -399,7 +408,7 @@ func (a *array) rewrite(data []byte, list []string) string {
 
 		if br := bytes.IndexByte(data[gapStart:item.start], '\n'); br >= 0 {
 			ls := lineStart(data, item.start)
-			pieces[i].lead = string(data[gapStart+br+1 : ls])
+			pieces[i].lead = commentLines(data, gapStart+br+1, ls, nl)
 			if indent == "" && isBlank(data[ls:item.start]) {
 				indent = string(data[ls:item.start])
 			}
@@ -415,37 +424,42 @@ func (a *array) rewrite(data []byte, list []string) string {
 			end = item.end + br
 		}
 
-		rest := data[item.end:end]
-		beforeComment := rest
-		if hash := bytes.IndexByte(rest, '#'); hash >= 0 {
-			beforeComment = rest[:hash]
-		}
-
-		comma := ""
-		if !bytes.Contains(beforeComment, []byte(",")) {
-			comma = ","
-		}
-
-		pieces[i].text = strings.TrimRight(string(data[item.start:item.end])+comma+string(rest), " \t\r")
+		pieces[i].text = string(data[item.start:item.end]) + "," + trailingComment(data[item.end:end])
 	}
 
 	if indent == "" {
 		indent = a.indent + "  "
 	}
 
+	firstStart := a.close
+	if len(a.items) > 0 {
+		firstStart = a.items[0].start
+	}
+
 	opening := "["
-	if br := bytes.IndexByte(data[a.open:a.items[0].start], '\n'); br >= 0 {
+	if br := bytes.IndexByte(data[a.open:firstStart], '\n'); br >= 0 {
 		opening = strings.TrimRight(string(data[a.open:a.open+br]), " \t\r")
 	}
 
-	closing := a.indent + "]"
-	last := a.items[len(a.items)-1].end
-	if br := bytes.IndexByte(data[last:a.close], '\n'); br >= 0 {
-		closing = string(data[last+br+1 : a.close+1])
+	lastEnd := a.open
+	if len(a.items) > 0 {
+		lastEnd = a.items[len(a.items)-1].end
+	}
+
+	tail, closing := "", a.indent+"]"
+	if br := bytes.IndexByte(data[lastEnd:a.close], '\n'); br >= 0 {
+		closeLine := lineStart(data, a.close)
+		tail = commentLines(data, lastEnd+br+1, closeLine, nl)
+		closing = leadingSpace(data[closeLine:a.close]) + "]"
 	}
 
 	var b strings.Builder
 	b.WriteString(opening + nl)
+
+	if len(a.items) == 0 {
+		b.WriteString(tail)
+		tail = ""
+	}
 
 	for _, value := range list {
 		i := -1
@@ -465,9 +479,50 @@ func (a *array) rewrite(data []byte, list []string) string {
 		b.WriteString(pieces[i].lead + indent + pieces[i].text + nl)
 	}
 
-	b.WriteString(closing)
+	b.WriteString(tail + closing)
 
 	return b.String()
+}
+
+// commentLines returns the lines of data[from:to], which ends at a line start, as they
+// stand in a rewritten list: comments keep their indentation, blank lines stay, and
+// commas go.
+func commentLines(data []byte, from, to int, nl string) string {
+	var b strings.Builder
+	for start := from; start < to; start = lineEnd(data, start) {
+		line := data[start:lineEnd(data, start)]
+
+		if hash := bytes.IndexByte(line, '#'); hash >= 0 {
+			b.WriteString(leadingSpace(line) + strings.TrimRight(string(line[hash:]), " \t\r\n") + nl)
+			continue
+		}
+
+		if isBlank(line) {
+			b.WriteString(nl)
+		}
+	}
+
+	return b.String()
+}
+
+// trailingComment returns the comment in the text after a list item on its line, with
+// the space before it, or nothing when there is none.
+func trailingComment(text []byte) string {
+	hash := bytes.IndexByte(text, '#')
+	if hash < 0 {
+		return ""
+	}
+
+	space := strings.ReplaceAll(string(text[:hash]), ",", "")
+	if space == "" {
+		space = " "
+	}
+
+	return space + strings.TrimRight(string(text[hash:]), " \t\r")
+}
+
+func leadingSpace(text []byte) string {
+	return string(text[:len(text)-len(bytes.TrimLeft(text, " \t"))])
 }
 
 func (d *document) table(section, id string) *table {
@@ -678,11 +733,11 @@ func isBlank(text []byte) bool {
 }
 
 // commentStart moves up from a line over the comment lines right above it.
-func commentStart(data []byte, line int) int {
+func (d *document) commentStart(data []byte, line int) int {
 	start := line
 	for start > 0 {
 		prev := lineStart(data, start-1)
-		if !bytes.HasPrefix(bytes.TrimSpace(data[prev:start]), []byte("#")) {
+		if !d.commentLines[prev] {
 			break
 		}
 		start = prev

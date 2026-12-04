@@ -282,6 +282,24 @@ func TestServicePutAndDeleteFailures(t *testing.T) {
 			message: `split "feeds" is written as dotted keys or an inline table at line 2; edit it in the file`,
 		},
 		{
+			name: "delete a split inside a root inline table",
+			data: "# mine\nsplits = { feeds = { from = [\"a@b.com\"] } }\n",
+			write: func(s *config.Service) error {
+				return s.DeleteSplit("feeds")
+			},
+			want:    config.ErrNotEditable,
+			message: `split "feeds" is written as dotted keys or an inline table at line 2; edit it in the file`,
+		},
+		{
+			name: "put a split inside a root inline table",
+			data: "# mine\nsplits = { feeds = { from = [\"a@b.com\"] } }\n",
+			write: func(s *config.Service) error {
+				return s.PutSplit("feeds", config.Split{From: []string{"b@b.com"}})
+			},
+			want:    config.ErrNotEditable,
+			message: `split "feeds" is written as dotted keys or an inline table at line 2; edit it in the file`,
+		},
+		{
 			name: "put a grant written as dotted keys under its section",
 			data: "[spaces.work]\ncolor = \"blue\"\naliases = [\"a@x.com\"]\n\n[grants]\nagent.spaces = [\"work\"]\n",
 			write: func(s *config.Service) error {
@@ -379,7 +397,7 @@ func TestServiceSubscribeReceivesFileChanges(t *testing.T) {
 	require.Empty(t, loaded.Config.Splits)
 
 	require.NoError(t, os.WriteFile(path, []byte("[splits.feeds]\nfrom = [\"a@b.com\"]\n"), 0o600))
-	loaded = <-loads
+	loaded = receive(t, loads)
 	require.Empty(t, loaded.Problems)
 	require.Len(t, loaded.Config.Splits, 1)
 
@@ -390,6 +408,19 @@ func TestServiceSubscribeReceivesFileChanges(t *testing.T) {
 	require.Never(t, func() bool {
 		return len(loads) > 0
 	}, 500*time.Millisecond, 50*time.Millisecond)
+}
+
+// receive waits for the next load, failing the test after a few seconds.
+func receive(t *testing.T, loads <-chan config.Loaded) config.Loaded {
+	t.Helper()
+
+	select {
+	case loaded := <-loads:
+		return loaded
+	case <-time.After(5 * time.Second):
+		t.Fatal("no load arrived")
+		return config.Loaded{}
+	}
 }
 
 func TestServiceEditsAFileWithValidationErrors(t *testing.T) {
