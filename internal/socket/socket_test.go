@@ -3,6 +3,7 @@ package socket_test
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,15 +15,21 @@ import (
 	"github.com/tuanvumaihuynh/inbie/internal/socket"
 )
 
-func TestListenServesOnlyTheOwner(t *testing.T) {
-	dir, err := os.MkdirTemp("/tmp", "inbie-")
+func TestListenReclaimsAStaleSocketAndServesOnlyTheOwner(t *testing.T) {
+	path := socketPath(t)
+
+	stale, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	require.NoError(t, err)
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	stale.SetUnlinkOnClose(false)
+	require.NoError(t, stale.Close())
+	_, err = os.Lstat(path)
+	require.NoError(t, err, "the stale socket file is left behind")
 
-	path := filepath.Join(dir, "inbie.sock")
-	require.NoError(t, os.WriteFile(path, nil, 0o600))
+	lock, err := socket.Acquire(path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, lock.Close()) })
 
-	listener, err := socket.Listen(path)
+	listener, err := lock.Listen()
 	require.NoError(t, err)
 
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -47,9 +54,37 @@ func TestListenServesOnlyTheOwner(t *testing.T) {
 	require.Equal(t, "ok", string(body))
 }
 
-func TestListenRefusesALongPath(t *testing.T) {
+func TestAcquireRefusesASecondHolder(t *testing.T) {
+	path := socketPath(t)
+
+	first, err := socket.Acquire(path)
+	require.NoError(t, err)
+
+	_, err = socket.Acquire(path)
+	require.ErrorIs(t, err, socket.ErrCoreRunning)
+
+	require.NoError(t, first.Close())
+
+	second, err := socket.Acquire(path)
+	require.NoError(t, err)
+	require.NoError(t, second.Close())
+}
+
+func TestAcquireRefusesALongPath(t *testing.T) {
 	path := "/tmp/" + strings.Repeat("x", 100) + ".sock"
 
-	_, err := socket.Listen(path)
+	_, err := socket.Acquire(path)
 	require.ErrorIs(t, err, socket.ErrPathTooLong)
+}
+
+// socketPath returns a socket path under /tmp, because the default temp folder on macOS
+// makes socket paths longer than the OS accepts.
+func socketPath(t *testing.T) string {
+	t.Helper()
+
+	dir, err := os.MkdirTemp("/tmp", "inbie-")
+	require.NoError(t, err)
+	t.Cleanup(func() { os.RemoveAll(dir) })
+
+	return filepath.Join(dir, "inbie.sock")
 }

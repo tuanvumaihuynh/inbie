@@ -30,6 +30,7 @@ const configFile = "# Work mail.\n" +
 type testCore struct {
 	stop          func() error
 	cancel        context.CancelFunc
+	socketPath    string
 	configPath    string
 	configService *config.Service
 	client        *connect.Client
@@ -82,6 +83,7 @@ func startCore(t *testing.T, data string) testCore {
 	return testCore{
 		stop:          stop,
 		cancel:        cancel,
+		socketPath:    socketPath,
 		configPath:    configPath,
 		configService: configService,
 		client:        client,
@@ -96,6 +98,22 @@ func TestServiceAnswersGetVersionOverSocket(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, build.Get().Version, res.GetVersion())
 	require.Equal(t, build.Get().GoVersion, res.GetGoVersion())
+}
+
+func TestRunRefusesASecondCoreOnTheSocket(t *testing.T) {
+	core := startCore(t, "")
+	second := api.New(
+		api.Config{SocketPath: core.socketPath},
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		core.configService,
+	)
+
+	err := second.Run(context.Background())
+	require.ErrorIs(t, err, socket.ErrCoreRunning)
+
+	client := inbiev1connect.NewCoreServiceClient(core.client)
+	_, err = client.GetVersion(context.Background(), &inbiev1.GetVersionRequest{})
+	require.NoError(t, err)
 }
 
 func TestGetConfig(t *testing.T) {

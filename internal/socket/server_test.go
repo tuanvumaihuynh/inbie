@@ -43,8 +43,7 @@ func startServer(t *testing.T, handler http.Handler) testServer {
 func startServerAt(t *testing.T, path string, handler http.Handler) testServer {
 	t.Helper()
 
-	listener, err := socket.Listen(path)
-	require.NoError(t, err)
+	lock, listener := listen(t, path)
 
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -57,7 +56,8 @@ func startServerAt(t *testing.T, path string, handler http.Handler) testServer {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- socket.Serve(ctx, listener, handler, srv.stopped)
+		err := socket.Serve(ctx, listener, handler, srv.stopped)
+		done <- errors.Join(err, lock.Close())
 	}()
 
 	srv.wait = sync.OnceValue(func() error {
@@ -75,6 +75,19 @@ func startServerAt(t *testing.T, path string, handler http.Handler) testServer {
 	})
 
 	return srv
+}
+
+// listen locks the socket at path and listens on it.
+func listen(t *testing.T, path string) (*socket.Lock, net.Listener) {
+	t.Helper()
+
+	lock, err := socket.Acquire(path)
+	require.NoError(t, err)
+
+	listener, err := lock.Listen()
+	require.NoError(t, err)
+
+	return lock, listener
 }
 
 func (s testServer) get(t *testing.T) (string, error) {
@@ -109,9 +122,9 @@ func TestServeReleasesTheListenerWhenStopped(t *testing.T) {
 	_, err = net.Dial("unix", srv.path)
 	require.Error(t, err)
 
-	listener, err := socket.Listen(srv.path)
-	require.NoError(t, err)
+	lock, listener := listen(t, srv.path)
 	require.NoError(t, listener.Close())
+	require.NoError(t, lock.Close())
 }
 
 func TestServeStopsWhenTheContextEnds(t *testing.T) {
@@ -178,12 +191,12 @@ func TestServeWithAnEndedContextFreesThePathForAnotherServer(t *testing.T) {
 	cancel()
 
 	for range 50 {
-		inner, err := socket.Listen(path)
-		require.NoError(t, err)
+		lock, inner := listen(t, path)
 
 		listener := &closeRecorder{Listener: inner}
 		require.NoError(t, socket.Serve(ended, listener, http.NotFoundHandler(), nil))
 		require.True(t, listener.closed.Load(), "Serve returned with the listener open")
+		require.NoError(t, lock.Close())
 	}
 
 	srv := startServerAt(t, path, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -235,8 +248,8 @@ func TestServeClosesOpenConnectionsWhenAcceptFails(t *testing.T) {
 	t.Cleanup(func() { os.RemoveAll(dir) })
 
 	path := filepath.Join(dir, "inbie.sock")
-	inner, err := socket.Listen(path)
-	require.NoError(t, err)
+	lock, inner := listen(t, path)
+	t.Cleanup(func() { lock.Close() })
 
 	listener := &failingListener{Listener: inner, release: make(chan struct{})}
 	handlerDone := make(chan error, 1)

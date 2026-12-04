@@ -58,9 +58,16 @@ func New(
 }
 
 // Run serves until Stop is called or ctx ends, then shuts the server down. Event
-// streams end when the service stops.
+// streams end when the service stops. It holds the socket's lock until it returns, and
+// fails with socket.ErrCoreRunning when another core holds it.
 func (s *Service) Run(ctx context.Context) error {
-	listener, err := socket.Listen(s.cfg.SocketPath)
+	lock, err := socket.Acquire(s.cfg.SocketPath)
+	if err != nil {
+		return fmt.Errorf("acquire socket: %w", err)
+	}
+	defer lock.Close()
+
+	listener, err := lock.Listen()
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}

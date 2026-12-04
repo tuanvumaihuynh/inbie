@@ -28,6 +28,8 @@ Every tool call runs with `GOWORK=off`, because `go tool -modfile` does not work
 
 One binary, `inbie`, is both the core (`inbie server run`) and the CLI. The core keeps its socket, database, and logs in `~/Library/Application Support/Inbie/`, and reads rules from `~/.config/inbie/config.toml`.
 
+Only one core serves a socket. `server run` locks `<socket>.lock` for as long as it runs, and exits with status 3 when another core holds the lock.
+
 ## Mac app
 
 The app is in `macos/`. XcodeGen makes `Inbie.xcodeproj` from `macos/project.yml`; the project is not committed. `macos/InbieKit` is a local Swift package with the generated API code and the client that speaks Connect over the core's Unix socket. A build phase runs `task build` and copies the binary into `Inbie.app/Contents/Helpers/Inbie Core.app`.
