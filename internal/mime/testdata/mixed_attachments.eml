@@ -1,0 +1,41 @@
+From: Billing <billing@stripe.example>
+To: ana@stint.dev
+Subject: Your receipt
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="outer"
+
+--outer
+Content-Type: multipart/related; boundary="rel"
+
+--rel
+Content-Type: multipart/alternative; boundary="alt"
+
+--alt
+Content-Type: text/plain; charset=utf-8
+
+Receipt for your payment.
+--alt
+Content-Type: text/html; charset=utf-8
+
+<p>Receipt for your <i>payment</i>.</p><img src="cid:logo">
+--alt--
+--rel
+Content-Type: image/png; name="logo.png"
+Content-Disposition: inline; filename="logo.png"
+Content-ID: <logo>
+Content-Transfer-Encoding: base64
+
+iVBORw0KGgo=
+--rel--
+--outer
+Content-Type: application/pdf; name="receipt-2026.pdf"
+Content-Disposition: attachment; filename="receipt-2026.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQK
+--outer
+Content-Type: text/plain; charset=utf-8; name="notes.txt"
+Content-Disposition: attachment; filename="notes.txt"
+
+not the body
+--outer--
