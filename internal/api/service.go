@@ -13,23 +13,43 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 
+	"github.com/tuanvumaihuynh/inbie/internal/api/middleware"
 	"github.com/tuanvumaihuynh/inbie/internal/config"
 	"github.com/tuanvumaihuynh/inbie/internal/socket"
 	"github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1/inbiev1connect"
 )
 
-const shutdownTimeout = 5 * time.Second
+const (
+	shutdownTimeout = 5 * time.Second
+
+	// streamWriteTimeout bounds one write to an event stream. It is shorter than
+	// shutdownTimeout, so a client that stops reading cannot hold up a stop.
+	streamWriteTimeout = 2 * time.Second
+)
 
 // Config is the configuration of the API server.
 type Config struct {
 	SocketPath string
 }
 
+// ConfigService is what the API needs from the config service.
+type ConfigService interface {
+	Path() string
+	Current() (config.Config, []config.Problem)
+	Subscribe() (<-chan config.Loaded, func())
+	PutSpace(id string, space config.Space) error
+	DeleteSpace(id string) error
+	PutSplit(id string, split config.Split) error
+	DeleteSplit(id string) error
+	PutGrant(id string, grant config.Grant) error
+	DeleteGrant(id string) error
+}
+
 // Service serves the core's Connect API on a Unix socket.
 type Service struct {
 	cfg           Config
 	logger        *slog.Logger
-	configService *config.Service
+	configService ConfigService
 
 	stopped  chan struct{}
 	stopOnce sync.Once
@@ -39,7 +59,7 @@ type Service struct {
 func New(
 	cfg Config,
 	logger *slog.Logger,
-	configService *config.Service,
+	configService ConfigService,
 ) *Service {
 	return &Service{
 		cfg:           cfg,
@@ -109,32 +129,11 @@ func (s *Service) newHTTPServer() *http.Server {
 	connecthttp.Mount(mux, server)
 
 	return &http.Server{
-		Handler:           s.withoutStreamDeadlines(mux),
+		Handler:           middleware.StreamWriteDeadline(streamWriteTimeout, inbiev1connect.EventServiceStreamEventsProcedure)(mux),
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    1 << 20,
 	}
-}
-
-// withoutStreamDeadlines lifts the server's read and write timeouts for the event stream,
-// which stays open as long as the client wants it. The stream ends when Stop is called.
-func (s *Service) withoutStreamDeadlines(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == inbiev1connect.EventServiceStreamEventsProcedure {
-			controller := http.NewResponseController(w)
-			err := errors.Join(
-				controller.SetReadDeadline(time.Time{}),
-				controller.SetWriteDeadline(time.Time{}),
-			)
-			if err != nil {
-				s.logger.ErrorContext(r.Context(), "lift stream deadlines", slog.Any("error", err))
-				http.Error(w, "internal error", http.StatusInternalServerError)
-				return
-			}
-		}
-
-		next.ServeHTTP(w, r)
-	})
 }

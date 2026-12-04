@@ -4,13 +4,12 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/tuanvumaihuynh/inbie/internal/config"
 	inbiev1 "github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1"
 	"github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1/inbiev1connect"
 )
 
 type eventHandler struct {
-	configService *config.Service
+	configService ConfigService
 	stopped       <-chan struct{}
 }
 

@@ -17,7 +17,7 @@ import (
 
 type configHandler struct {
 	logger        *slog.Logger
-	configService *config.Service
+	configService ConfigService
 }
 
 func (h configHandler) GetConfig(context.Context, *inbiev1.GetConfigRequest) (*inbiev1.GetConfigResponse, error) {
@@ -104,6 +104,10 @@ func (h configHandler) writeError(ctx context.Context, kind, id string, err erro
 		return connect.NewError(connect.CodeInvalidArgument, err.Error())
 	case errors.Is(err, config.ErrTableNotFound):
 		return connect.NewError(connect.CodeNotFound, fmt.Sprintf("%s %q not found", kind, id))
+	case errors.Is(err, config.ErrNotEditable):
+		return connect.NewError(connect.CodeFailedPrecondition, err.Error())
+	case errors.Is(err, config.ErrFileChanged):
+		return connect.NewError(connect.CodeAborted, err.Error())
 	}
 
 	h.logger.ErrorContext(ctx, "write config failed",
