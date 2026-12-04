@@ -95,7 +95,7 @@ struct UnixSocketHTTPClientTests {
                 return
             }
 
-            let closed = await eventually { server.closedConnections.contains(0) }
+            let closed = try await eventually { server.closedConnections.contains(0) }
 
             #expect(closed, "the rejected stream's connection is still open")
             _ = await events.next()

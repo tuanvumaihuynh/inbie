@@ -36,9 +36,9 @@ final class CoreModel {
     }
 
     /// Stops following the core, and ends the core if this app started it.
-    func stop() {
+    func stop() async {
         task?.cancel()
-        bundledCore.stop()
+        await bundledCore.stop()
     }
 
     private func followEvents() async {
@@ -68,38 +68,22 @@ final class CoreModel {
     }
 
     private func startCoreIfNeeded() async {
-        if (try? await client.version()) != nil {
-            coreLogger.notice("the core is already running")
-            return
-        }
-
-        // The app may have started to quit while the core was asked for its version.
-        if Task.isCancelled {
-            return
-        }
-
         do {
-            let pid = try bundledCore.start { status in
+            let startup = try await bundledCore.startUnlessAnswered(by: client) { pid in
+                coreLogger.notice("started the bundled core, pid \(pid)")
+            } onExit: { status in
                 if status == CoreProcess.coreRunningStatus {
-                    coreLogger.notice("another core is running, so the app uses that one")
+                    coreLogger.notice("the bundled core gave way to another core on the socket")
                 } else {
                     coreLogger.notice("the bundled core exited with status \(status)")
                 }
             }
-            coreLogger.notice("started the bundled core, pid \(pid)")
+            if startup == .alreadyRunning {
+                coreLogger.notice("the core is already running")
+            }
         } catch {
             failure = "The bundled core did not start: \(error.localizedDescription)"
             coreLogger.error("start the bundled core: \(error.localizedDescription, privacy: .public)")
-            return
-        }
-
-        // Wait for a core to listen, the bundled one or the one it gave way to, so the window
-        // does not report a core that is starting as not running.
-        let deadline = ContinuousClock.now + .seconds(5)
-        while !Task.isCancelled, bundledCore.isRunning || bundledCore.gaveWayToAnotherCore,
-            ContinuousClock.now < deadline, (try? await client.version()) == nil
-        {
-            try? await Task.sleep(for: .milliseconds(100))
         }
     }
 }
