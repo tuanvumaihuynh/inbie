@@ -1,0 +1,311 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect/v2"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/tuanvumaihuynh/inbie/internal/domain"
+	"github.com/tuanvumaihuynh/inbie/internal/service/mail"
+	inbiev1 "github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1"
+)
+
+type fakeMailService struct {
+	threads     mail.ListThreadsResult
+	messages    []domain.ThreadMessage
+	suggestions []mail.Suggestion
+	err         error
+
+	listed    []mail.ListThreadsParams
+	opened    []domain.ThreadID
+	suggested []string
+}
+
+func (f *fakeMailService) ListThreads(_ context.Context, params mail.ListThreadsParams) (mail.ListThreadsResult, error) {
+	f.listed = append(f.listed, params)
+	return f.threads, f.err
+}
+
+func (f *fakeMailService) GetThread(_ context.Context, id domain.ThreadID) ([]domain.ThreadMessage, error) {
+	f.opened = append(f.opened, id)
+	return f.messages, f.err
+}
+
+func (f *fakeMailService) SuggestSearch(_ context.Context, text string) ([]mail.Suggestion, error) {
+	f.suggested = append(f.suggested, text)
+	return f.suggestions, f.err
+}
+
+func newMailHandler(service *fakeMailService) (mailHandler, *bytes.Buffer) {
+	var logs bytes.Buffer
+
+	return mailHandler{
+		logger:      slog.New(slog.NewTextHandler(&logs, nil)),
+		mailService: service,
+	}, &logs
+}
+
+var received = time.Date(2026, 12, 4, 9, 30, 0, 0, time.UTC)
+
+func allInboxes() *inbiev1.View {
+	return &inbiev1.View{Kind: &inbiev1.View_AllInboxes_{AllInboxes: &inbiev1.View_AllInboxes{}}}
+}
+
+func TestListThreads(t *testing.T) {
+	service := &fakeMailService{threads: mail.ListThreadsResult{
+		Threads: []domain.ThreadSummary{{
+			ID:         7,
+			AccountID:  2,
+			MessageID:  1883635565199360,
+			Subject:    "Hóa đơn tháng 12",
+			Snippet:    "The license key",
+			ReceivedAt: received,
+			Participants: []domain.Address{
+				{Kind: domain.AddressKindFrom, Email: "lena@nordicstudio.co", Name: "Lena"},
+				{Kind: domain.AddressKindFrom, Email: "me@stint.dev"},
+			},
+			MessageCount:   3,
+			Unread:         true,
+			Flagged:        true,
+			HasAttachments: true,
+		}},
+		NextPageToken: "1883635565199360",
+	}}
+	handler, _ := newMailHandler(service)
+
+	res, err := handler.ListThreads(t.Context(), &inbiev1.ListThreadsRequest{
+		View:         allInboxes(),
+		Query:        "invoice",
+		Unread:       true,
+		SearchServer: true,
+		PageSize:     20,
+		PageToken:    "99",
+	})
+	require.NoError(t, err)
+
+	want := &inbiev1.ListThreadsResponse{
+		Threads: []*inbiev1.ThreadSummary{{
+			Id:         "7",
+			AccountId:  "2",
+			MessageId:  "1883635565199360",
+			Subject:    "Hóa đơn tháng 12",
+			Snippet:    "The license key",
+			ReceivedAt: timestamppb.New(received),
+			Participants: []*inbiev1.Address{
+				{Email: "lena@nordicstudio.co", Name: "Lena"},
+				{Email: "me@stint.dev"},
+			},
+			MessageCount:   3,
+			Unread:         true,
+			Flagged:        true,
+			HasAttachments: true,
+		}},
+		NextPageToken: "1883635565199360",
+	}
+	assert.True(t, proto.Equal(want, res), res)
+
+	assert.Equal(t, []mail.ListThreadsParams{{
+		View:         mail.View{Role: new(domain.MailboxRoleInbox)},
+		Query:        "invoice",
+		Unread:       true,
+		SearchServer: true,
+		PageSize:     20,
+		PageToken:    "99",
+	}}, service.listed)
+}
+
+func TestListThreadsViews(t *testing.T) {
+	tests := []struct {
+		name string
+		view *inbiev1.View
+		want mail.View
+	}{
+		{name: "all inboxes", view: allInboxes(), want: mail.View{Role: new(domain.MailboxRoleInbox)}},
+		{name: "flagged", view: &inbiev1.View{Kind: &inbiev1.View_Flagged_{Flagged: &inbiev1.View_Flagged{}}}, want: mail.View{Flagged: true}},
+		{name: "sent", view: &inbiev1.View{Kind: &inbiev1.View_MailboxRole{MailboxRole: inbiev1.MailboxRole_MAILBOX_ROLE_SENT}}, want: mail.View{Role: new(domain.MailboxRoleSent)}},
+		{name: "drafts", view: &inbiev1.View{Kind: &inbiev1.View_MailboxRole{MailboxRole: inbiev1.MailboxRole_MAILBOX_ROLE_DRAFTS}}, want: mail.View{Role: new(domain.MailboxRoleDrafts)}},
+		{name: "archive", view: &inbiev1.View{Kind: &inbiev1.View_MailboxRole{MailboxRole: inbiev1.MailboxRole_MAILBOX_ROLE_ARCHIVE}}, want: mail.View{Role: new(domain.MailboxRoleArchive)}},
+		{name: "trash", view: &inbiev1.View{Kind: &inbiev1.View_MailboxRole{MailboxRole: inbiev1.MailboxRole_MAILBOX_ROLE_TRASH}}, want: mail.View{Role: new(domain.MailboxRoleTrash)}},
+		{name: "inbox", view: &inbiev1.View{Kind: &inbiev1.View_MailboxRole{MailboxRole: inbiev1.MailboxRole_MAILBOX_ROLE_INBOX}}, want: mail.View{Role: new(domain.MailboxRoleInbox)}},
+		{name: "all mail", view: &inbiev1.View{Kind: &inbiev1.View_MailboxRole{MailboxRole: inbiev1.MailboxRole_MAILBOX_ROLE_ALL}}, want: mail.View{Role: new(domain.MailboxRoleAll)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			service := &fakeMailService{}
+			handler, _ := newMailHandler(service)
+
+			_, err := handler.ListThreads(t.Context(), &inbiev1.ListThreadsRequest{View: tt.view})
+			require.NoError(t, err)
+			require.Len(t, service.listed, 1)
+			assert.Equal(t, tt.want, service.listed[0].View)
+		})
+	}
+}
+
+func TestListThreadsRejectsMissingViews(t *testing.T) {
+	for name, view := range map[string]*inbiev1.View{
+		"no view":         nil,
+		"no kind":         {},
+		"no mailbox role": {Kind: &inbiev1.View_MailboxRole{}},
+		"unknown role":    {Kind: &inbiev1.View_MailboxRole{MailboxRole: 99}},
+	} {
+		service := &fakeMailService{}
+		handler, _ := newMailHandler(service)
+
+		_, err := handler.ListThreads(t.Context(), &inbiev1.ListThreadsRequest{View: view})
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), name)
+		assert.Empty(t, service.listed, name)
+	}
+}
+
+func TestGetThread(t *testing.T) {
+	sent := received.Add(-time.Minute)
+	html := "<p>Hi</p>"
+	service := &fakeMailService{messages: []domain.ThreadMessage{
+		{
+			Message: domain.Message{
+				ID:        70,
+				AccountID: 2,
+				ThreadID:  7,
+				Subject:   "Invoice",
+				Addresses: []domain.Address{
+					{Kind: domain.AddressKindFrom, Email: "lena@nordicstudio.co", Name: "Lena"},
+					{Kind: domain.AddressKindTo, Email: "me@stint.dev"},
+					{Kind: domain.AddressKindTo, Email: "ops@stint.dev", Name: "Ops"},
+					{Kind: domain.AddressKindCc, Email: "cc@stint.dev"},
+					{Kind: domain.AddressKindBcc, Email: "bcc@stint.dev"},
+					{Kind: domain.AddressKindDeliveredTo, Email: "support@stint.dev"},
+				},
+				SentAt:         &sent,
+				ReceivedAt:     received,
+				Flags:          domain.MessageFlags{Seen: true, Flagged: true},
+				HasAttachments: true,
+			},
+			Body: &domain.MessageBody{MessageID: 70, Text: "Hi", Quoted: "> earlier", Attachments: []string{"a.pdf"}, HTML: &html},
+		},
+		{Message: domain.Message{ID: 71, AccountID: 2, ThreadID: 7, Subject: "Re: Invoice", ReceivedAt: received}},
+	}}
+	handler, _ := newMailHandler(service)
+
+	res, err := handler.GetThread(t.Context(), &inbiev1.GetThreadRequest{Id: "7"})
+	require.NoError(t, err)
+	assert.Equal(t, []domain.ThreadID{7}, service.opened)
+
+	want := &inbiev1.GetThreadResponse{Messages: []*inbiev1.Message{
+		{
+			Id:          "70",
+			ThreadId:    "7",
+			AccountId:   "2",
+			Subject:     "Invoice",
+			From:        []*inbiev1.Address{{Email: "lena@nordicstudio.co", Name: "Lena"}},
+			To:          []*inbiev1.Address{{Email: "me@stint.dev"}, {Email: "ops@stint.dev", Name: "Ops"}},
+			Cc:          []*inbiev1.Address{{Email: "cc@stint.dev"}},
+			Bcc:         []*inbiev1.Address{{Email: "bcc@stint.dev"}},
+			DeliveredTo: &inbiev1.Address{Email: "support@stint.dev"},
+			SentAt:      timestamppb.New(sent),
+			ReceivedAt:  timestamppb.New(received),
+			Flagged:     true,
+			Body: &inbiev1.MessageBody{
+				Text:        "Hi",
+				Quoted:      "> earlier",
+				Attachments: []string{"a.pdf"},
+				Html:        &html,
+			},
+			HasAttachments: true,
+		},
+		{
+			Id:         "71",
+			ThreadId:   "7",
+			AccountId:  "2",
+			Subject:    "Re: Invoice",
+			ReceivedAt: timestamppb.New(received),
+			Unread:     true,
+		},
+	}}
+	assert.True(t, proto.Equal(want, res), res)
+}
+
+func TestGetThreadRejectsBadIDs(t *testing.T) {
+	for _, id := range []string{"", "abc", "0", "-1", "1.5", "9223372036854775808"} {
+		service := &fakeMailService{}
+		handler, _ := newMailHandler(service)
+
+		_, err := handler.GetThread(t.Context(), &inbiev1.GetThreadRequest{Id: id})
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), id)
+		assert.Empty(t, service.opened)
+	}
+}
+
+func TestSuggestSearch(t *testing.T) {
+	service := &fakeMailService{suggestions: []mail.Suggestion{
+		{Kind: mail.SuggestionKindContact, Query: "from:lena@nordicstudio.co", Title: "Lena", Detail: "lena@nordicstudio.co"},
+		{Kind: mail.SuggestionKindSubject, Query: `subject:"Invoice"`, Title: "Invoice"},
+		{Kind: mail.SuggestionKindOperator, Query: "in:sent", Title: "in:sent"},
+		{Query: "x"},
+	}}
+	handler, _ := newMailHandler(service)
+
+	res, err := handler.SuggestSearch(t.Context(), &inbiev1.SuggestSearchRequest{Query: "from:le"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"from:le"}, service.suggested)
+
+	want := &inbiev1.SuggestSearchResponse{Suggestions: []*inbiev1.SearchSuggestion{
+		{Kind: inbiev1.SearchSuggestion_KIND_CONTACT, Query: "from:lena@nordicstudio.co", Title: "Lena", Detail: "lena@nordicstudio.co"},
+		{Kind: inbiev1.SearchSuggestion_KIND_SUBJECT, Query: `subject:"Invoice"`, Title: "Invoice"},
+		{Kind: inbiev1.SearchSuggestion_KIND_OPERATOR, Query: "in:sent", Title: "in:sent"},
+		{Kind: inbiev1.SearchSuggestion_KIND_UNSPECIFIED, Query: "x"},
+	}}
+	assert.True(t, proto.Equal(want, res), res)
+}
+
+func TestMailHandlerMapsErrors(t *testing.T) {
+	tests := []struct {
+		name    string
+		err     error
+		code    connect.Code
+		message string
+		logged  bool
+	}{
+		{name: "not found", err: mail.ErrThreadNotFound, code: connect.CodeNotFound, message: "thread not found"},
+		{name: "bad page token", err: mail.ErrInvalidPageToken, code: connect.CodeInvalidArgument, message: "page token is not valid"},
+		{name: "canceled", err: fmt.Errorf("search messages: %w", context.Canceled), code: connect.CodeCanceled, message: "search messages: context canceled"},
+		{name: "unexpected", err: errors.New("search messages: disk I/O error"), code: connect.CodeInternal, logged: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			handler, logs := newMailHandler(&fakeMailService{err: tt.err})
+
+			_, listErr := handler.ListThreads(t.Context(), &inbiev1.ListThreadsRequest{View: allInboxes()})
+			_, getErr := handler.GetThread(t.Context(), &inbiev1.GetThreadRequest{Id: "7"})
+			_, suggestErr := handler.SuggestSearch(t.Context(), &inbiev1.SuggestSearchRequest{Query: "x"})
+
+			for operation, err := range map[string]error{"list threads": listErr, "get thread": getErr, "suggest search": suggestErr} {
+				var connectErr *connect.Error
+				require.ErrorAs(t, err, &connectErr)
+				assert.Equal(t, tt.code, connectErr.Code())
+
+				message := tt.message
+				if message == "" {
+					message = operation + " failed"
+				}
+				assert.Equal(t, message, connectErr.Message())
+			}
+
+			if tt.logged {
+				assert.Equal(t, 3, bytes.Count(logs.Bytes(), []byte("request failed")))
+			} else {
+				assert.Empty(t, logs.String())
+			}
+		})
+	}
+}

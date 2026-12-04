@@ -13,6 +13,7 @@ import (
 	"github.com/tuanvumaihuynh/inbie/internal/config"
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/service/account"
+	"github.com/tuanvumaihuynh/inbie/internal/service/mail"
 	"github.com/tuanvumaihuynh/inbie/internal/socket"
 	inbiesync "github.com/tuanvumaihuynh/inbie/internal/sync"
 	"github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1/inbiev1connect"
@@ -43,6 +44,13 @@ type AccountService interface {
 	RemoveAccount(ctx context.Context, id domain.AccountID) error
 }
 
+// MailService lists, opens and searches the mail.
+type MailService interface {
+	ListThreads(ctx context.Context, params mail.ListThreadsParams) (mail.ListThreadsResult, error)
+	GetThread(ctx context.Context, id domain.ThreadID) ([]domain.ThreadMessage, error)
+	SuggestSearch(ctx context.Context, text string) ([]mail.Suggestion, error)
+}
+
 // SyncService reports how the sync of the accounts goes.
 type SyncService interface {
 	Subscribe(ctx context.Context) *inbiesync.Subscription
@@ -54,6 +62,7 @@ type Service struct {
 	logger         *slog.Logger
 	configService  ConfigService
 	accountService AccountService
+	mailService    MailService
 	syncService    SyncService
 
 	stopped  chan struct{}
@@ -66,6 +75,7 @@ func New(
 	logger *slog.Logger,
 	configService ConfigService,
 	accountService AccountService,
+	mailService MailService,
 	syncService SyncService,
 ) *Service {
 	return &Service{
@@ -73,6 +83,7 @@ func New(
 		logger:         logger,
 		configService:  configService,
 		accountService: accountService,
+		mailService:    mailService,
 		syncService:    syncService,
 		stopped:        make(chan struct{}),
 	}
@@ -113,6 +124,10 @@ func (s *Service) newHandler() http.Handler {
 	inbiev1connect.RegisterAccountServiceHandler(server, accountHandler{
 		logger:         s.logger,
 		accountService: s.accountService,
+	})
+	inbiev1connect.RegisterMailServiceHandler(server, mailHandler{
+		logger:      s.logger,
+		mailService: s.mailService,
 	})
 	inbiev1connect.RegisterEventServiceHandler(server, eventHandler{
 		configService: s.configService,

@@ -64,12 +64,19 @@ func (h accountHandler) RemoveAccount(ctx context.Context, req *inbiev1.RemoveAc
 }
 
 func accountIDFromProto(id string) (domain.AccountID, error) {
+	n, err := idFromProto("account", id)
+
+	return domain.AccountID(n), err
+}
+
+// idFromProto reads the ID of a kind of record, a positive decimal integer.
+func idFromProto(kind, id string) (int64, error) {
 	n, err := strconv.ParseInt(id, 10, 64)
 	if err != nil || n <= 0 {
-		return 0, connect.NewError(connect.CodeInvalidArgument, fmt.Sprintf("account id %q is not a positive decimal integer", id))
+		return 0, connect.NewError(connect.CodeInvalidArgument, fmt.Sprintf("%s id %q is not a positive decimal integer", kind, id))
 	}
 
-	return domain.AccountID(n), nil
+	return n, nil
 }
 
 func accountToProto(a domain.Account) *inbiev1.Account {

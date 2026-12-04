@@ -17,6 +17,7 @@ import (
 	"github.com/tuanvumaihuynh/inbie/internal/keychain"
 	"github.com/tuanvumaihuynh/inbie/internal/log"
 	"github.com/tuanvumaihuynh/inbie/internal/service/account"
+	"github.com/tuanvumaihuynh/inbie/internal/service/mail"
 	"github.com/tuanvumaihuynh/inbie/internal/socket"
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite"
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/gen"
@@ -125,13 +126,14 @@ func runServer(ctx context.Context, root *rootOptions, opts serverRunOptions) (e
 	}
 
 	accountStore := sqlite.NewAccountStore(db, gen.Queries{})
+	messageStore := sqlite.NewMessageStore(db, gen.Queries{})
 
 	syncService := inbiesync.New(
 		syncCfg,
 		logger,
 		accountStore,
 		sqlite.NewMailboxStore(db, gen.Queries{}),
-		sqlite.NewMessageStore(db, gen.Queries{}),
+		messageStore,
 		accountKeychain,
 		inbiesync.IMAPDialer{Dialer: imapDialer},
 	)
@@ -143,11 +145,19 @@ func runServer(ctx context.Context, root *rootOptions, opts serverRunOptions) (e
 		syncService,
 	)
 
+	mailService := mail.New(
+		logger,
+		sqlite.NewSearchStore(db),
+		messageStore,
+		syncService,
+	)
+
 	apiService := api.New(
 		api.Config{SocketPath: socketPath},
 		logger,
 		configService,
 		accountService,
+		mailService,
 		syncService,
 	)
 

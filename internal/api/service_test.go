@@ -21,6 +21,7 @@ import (
 	"github.com/tuanvumaihuynh/inbie/internal/config"
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/service/account"
+	"github.com/tuanvumaihuynh/inbie/internal/service/mail"
 	"github.com/tuanvumaihuynh/inbie/internal/socket"
 	inbiesync "github.com/tuanvumaihuynh/inbie/internal/sync"
 	inbiev1 "github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1"
@@ -39,6 +40,7 @@ type testCore struct {
 	configPath     string
 	configService  *config.Service
 	accountService *memoryAccountService
+	mailService    *memoryMailService
 	syncService    api.SyncService
 	client         *connect.Client
 }
@@ -88,6 +90,27 @@ func (s *memoryAccountService) RemoveAccount(_ context.Context, id domain.Accoun
 	return account.ErrAccountNotFound
 }
 
+// memoryMailService holds one thread, with ID 7, and suggests nothing.
+type memoryMailService struct{}
+
+func (memoryMailService) ListThreads(_ context.Context, params mail.ListThreadsParams) (mail.ListThreadsResult, error) {
+	return mail.ListThreadsResult{
+		Threads: []domain.ThreadSummary{{ID: 7, AccountID: 1, MessageID: 70, Subject: params.Query}},
+	}, nil
+}
+
+func (memoryMailService) GetThread(_ context.Context, id domain.ThreadID) ([]domain.ThreadMessage, error) {
+	if id != 7 {
+		return nil, mail.ErrThreadNotFound
+	}
+
+	return []domain.ThreadMessage{{Message: domain.Message{ID: 70, ThreadID: 7, AccountID: 1}}}, nil
+}
+
+func (memoryMailService) SuggestSearch(context.Context, string) ([]mail.Suggestion, error) {
+	return []mail.Suggestion{}, nil
+}
+
 // startCore serves the API on a socket, with a config service for a file holding data
 // and a sync service that syncs nothing. The core stops when the test ends, and the test
 // fails if it does not stop cleanly.
@@ -118,6 +141,7 @@ func startCoreWithSync(t *testing.T, data string, syncService api.SyncService) t
 	require.NoError(t, configService.Load(context.Background()))
 
 	accountService := &memoryAccountService{}
+	mailService := &memoryMailService{}
 
 	socketPath := filepath.Join(shortTempDir(t), "inbie.sock")
 	service := api.New(
@@ -125,6 +149,7 @@ func startCoreWithSync(t *testing.T, data string, syncService api.SyncService) t
 		logger,
 		configService,
 		accountService,
+		mailService,
 		syncService,
 	)
 
@@ -159,6 +184,7 @@ func startCoreWithSync(t *testing.T, data string, syncService api.SyncService) t
 		configPath:     configPath,
 		configService:  configService,
 		accountService: accountService,
+		mailService:    mailService,
 		syncService:    syncService,
 		client:         client,
 	}
@@ -181,6 +207,7 @@ func TestRunRefusesASecondCoreOnTheSocket(t *testing.T) {
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		core.configService,
 		core.accountService,
+		core.mailService,
 		core.syncService,
 	)
 
@@ -445,4 +472,28 @@ func shortTempDir(t *testing.T) string {
 	t.Cleanup(func() { os.RemoveAll(dir) })
 
 	return dir
+}
+
+func TestMailServiceOverSocket(t *testing.T) {
+	core := startCore(t, "")
+	client := inbiev1connect.NewMailServiceClient(core.client)
+
+	threads, err := client.ListThreads(context.Background(), &inbiev1.ListThreadsRequest{
+		View:  &inbiev1.View{Kind: &inbiev1.View_AllInboxes_{AllInboxes: &inbiev1.View_AllInboxes{}}},
+		Query: "invoice",
+	})
+	require.NoError(t, err)
+	require.Len(t, threads.GetThreads(), 1)
+	require.Equal(t, "7", threads.GetThreads()[0].GetId())
+	require.Equal(t, "invoice", threads.GetThreads()[0].GetSubject())
+
+	thread, err := client.GetThread(context.Background(), &inbiev1.GetThreadRequest{Id: "7"})
+	require.NoError(t, err)
+	require.Len(t, thread.GetMessages(), 1)
+
+	_, err = client.GetThread(context.Background(), &inbiev1.GetThreadRequest{Id: "8"})
+	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+
+	_, err = client.SuggestSearch(context.Background(), &inbiev1.SuggestSearchRequest{Query: "from:le"})
+	require.NoError(t, err)
 }
