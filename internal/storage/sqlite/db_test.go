@@ -127,6 +127,61 @@ func TestMigrateFreshFile(t *testing.T) {
 	require.NoError(t, sqlite.Migrate(ctx, db), "a second run applies nothing")
 }
 
+func TestTablesAreStrict(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+
+	var loose []string
+	rows, err := sqlite.Writer(f.db).QueryContext(ctx, `SELECT name FROM pragma_table_list
+WHERE schema = 'main' AND type = 'table' AND NOT strict
+  AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'messages_fts%' AND name != 'goose_db_version'`)
+	require.NoError(t, err)
+	for rows.Next() {
+		var name string
+		require.NoError(t, rows.Scan(&name))
+		loose = append(loose, name)
+	}
+	require.NoError(t, rows.Err())
+	require.NoError(t, rows.Close())
+	require.Empty(t, loose)
+
+	id := f.createMessage(t, f.testMessage("license", testTime(0)))
+
+	for _, tt := range []struct {
+		name  string
+		query string
+		args  []any
+		want  string
+	}{
+		{
+			name:  "text in an integer column",
+			query: `UPDATE messages SET size = ? WHERE rowid = ?`,
+			args:  []any{"large", int64(id)},
+			want:  "cannot store TEXT value in INTEGER column messages.size",
+		},
+		{
+			name:  "text as an id",
+			query: `INSERT INTO threads (account_id) VALUES (?)`,
+			args:  []any{"me@stint.dev"},
+			want:  "cannot store TEXT value in INTEGER column threads.account_id",
+		},
+		{
+			name:  "bytes in a text column",
+			query: `UPDATE messages SET subject = ? WHERE rowid = ?`,
+			args:  []any{[]byte("license"), int64(id)},
+			want:  "cannot store BLOB value in TEXT column messages.subject",
+		},
+		{
+			name:  "boolean out of range",
+			query: `UPDATE messages SET seen = 2 WHERE rowid = ?`,
+			args:  []any{int64(id)},
+			want:  "CHECK constraint failed: seen IN (0, 1)",
+		},
+	} {
+		require.ErrorContains(t, exec(ctx, f, tt.query, tt.args...), tt.want, tt.name)
+	}
+}
+
 func TestOpenPragmas(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)

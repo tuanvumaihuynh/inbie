@@ -24,3 +24,9 @@ sql:
               pointer: true
           - column: "mailboxes.synced_at"
             go_type: *timeptr
+          - column: "messages.seen"
+            go_type: "bool"
+          - column: "messages.flagged"
+            go_type: "bool"
+          - column: "messages.has_attachments"
+            go_type: "bool"
