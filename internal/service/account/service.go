@@ -49,20 +49,28 @@ type IMAPDialer interface {
 	LoginAndListMailboxes(ctx context.Context, params imap.LoginAndListMailboxesParams) ([]imap.Mailbox, error)
 }
 
+// SyncService syncs the accounts' mail.
+type SyncService interface {
+	// AccountsChanged starts the sync of added accounts and stops that of removed ones.
+	AccountsChanged()
+}
+
 // Service adds, lists and removes the IMAP accounts.
 type Service struct {
 	accountStore AccountStore
 	keychain     Keychain
 	imapDialer   IMAPDialer
+	syncService  SyncService
 	now          func() time.Time
 }
 
 // New creates the account service.
-func New(accountStore AccountStore, keychain Keychain, imapDialer IMAPDialer) *Service {
+func New(accountStore AccountStore, keychain Keychain, imapDialer IMAPDialer, syncService SyncService) *Service {
 	return &Service{
 		accountStore: accountStore,
 		keychain:     keychain,
 		imapDialer:   imapDialer,
+		syncService:  syncService,
 		now:          time.Now,
 	}
 }
@@ -110,6 +118,8 @@ func (s *Service) AddAccount(ctx context.Context, params AddAccountParams) (doma
 		return domain.Account{}, err
 	}
 
+	s.syncService.AccountsChanged()
+
 	return account, nil
 }
 
@@ -132,6 +142,8 @@ func (s *Service) RemoveAccount(ctx context.Context, id domain.AccountID) error 
 
 		return fmt.Errorf("delete account: %w", err)
 	}
+
+	s.syncService.AccountsChanged()
 
 	// An account ID is never given again, so a password left behind can never belong to
 	// another account.

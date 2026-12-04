@@ -104,10 +104,19 @@ func (f *fakeDialer) LoginAndListMailboxes(_ context.Context, params imap.LoginA
 	return f.mailboxes, f.err
 }
 
+type fakeSyncService struct {
+	changes int
+}
+
+func (f *fakeSyncService) AccountsChanged() {
+	f.changes++
+}
+
 type fixture struct {
 	store    *fakeStore
 	keychain *fakeKeychain
 	dialer   *fakeDialer
+	sync     *fakeSyncService
 	service  *Service
 	now      time.Time
 }
@@ -117,9 +126,10 @@ func newFixture() *fixture {
 		store:    &fakeStore{},
 		keychain: &fakeKeychain{passwords: map[string]string{}},
 		dialer:   &fakeDialer{mailboxes: gmailMailboxes()},
+		sync:     &fakeSyncService{},
 		now:      time.Date(2026, 12, 4, 9, 30, 0, 0, time.UTC),
 	}
-	f.service = New(f.store, f.keychain, f.dialer)
+	f.service = New(f.store, f.keychain, f.dialer, f.sync)
 	f.service.now = func() time.Time { return f.now.Add(123456 * time.Nanosecond) }
 
 	return f
@@ -167,6 +177,7 @@ func TestAddGmailAccount(t *testing.T) {
 	assert.Equal(t, want, account)
 	assert.Equal(t, []domain.Account{want}, f.store.accounts)
 	assert.Equal(t, map[string]string{"1": "app-password"}, f.keychain.passwords)
+	assert.Equal(t, 1, f.sync.changes, "sync starts on the new account")
 	assert.Equal(t, []imap.LoginAndListMailboxesParams{{
 		Server:   imap.Server{Host: "imap.gmail.com", Port: 993, Security: domain.IMAPSecurityTLS},
 		Username: "ana@gmail.com",
@@ -261,6 +272,7 @@ func TestAddAccountWrongPassword(t *testing.T) {
 		"the IMAP server refused the username or password: [ALERT] Application-specific password required")
 	assert.Empty(t, f.store.accounts)
 	assert.Empty(t, f.keychain.passwords)
+	assert.Zero(t, f.sync.changes)
 }
 
 func TestAddAccountUnreachableServer(t *testing.T) {
@@ -384,8 +396,10 @@ func TestRemoveAccount(t *testing.T) {
 	require.NoError(t, f.service.RemoveAccount(t.Context(), account.ID))
 	assert.Empty(t, f.store.accounts)
 	assert.Empty(t, f.keychain.passwords)
+	assert.Equal(t, 2, f.sync.changes, "sync stops on the removed account")
 
 	require.ErrorIs(t, f.service.RemoveAccount(t.Context(), account.ID), ErrAccountNotFound)
+	assert.Equal(t, 2, f.sync.changes)
 }
 
 func TestRemoveAccountWithoutPassword(t *testing.T) {

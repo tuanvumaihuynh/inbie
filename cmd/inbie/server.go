@@ -20,6 +20,7 @@ import (
 	"github.com/tuanvumaihuynh/inbie/internal/socket"
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite"
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/gen"
+	inbiesync "github.com/tuanvumaihuynh/inbie/internal/sync"
 	"github.com/tuanvumaihuynh/inbie/pkg/service"
 )
 
@@ -80,6 +81,17 @@ func runServer(ctx context.Context, root *rootOptions, opts serverRunOptions) (e
 		return err
 	}
 
+	syncCfg := inbiesync.Config{
+		HeaderBatchSize: inbiesync.DefaultHeaderBatchSize,
+		PollInterval:    inbiesync.DefaultPollInterval,
+		BodyLimit:       inbiesync.DefaultBodyLimit,
+		MinRetryDelay:   inbiesync.DefaultMinRetryDelay,
+		MaxRetryDelay:   inbiesync.DefaultMaxRetryDelay,
+	}
+	if err := syncCfg.Validate(); err != nil {
+		return fmt.Errorf("check sync config: %w", err)
+	}
+
 	logger := log.NewLogger(opts.logLevel)
 
 	configService := config.New(configPath, logger)
@@ -112,10 +124,23 @@ func runServer(ctx context.Context, root *rootOptions, opts serverRunOptions) (e
 		return fmt.Errorf("create imap dialer: %w", err)
 	}
 
+	accountStore := sqlite.NewAccountStore(db, gen.Queries{})
+
+	syncService := inbiesync.New(
+		syncCfg,
+		logger,
+		accountStore,
+		sqlite.NewMailboxStore(db, gen.Queries{}),
+		sqlite.NewMessageStore(db, gen.Queries{}),
+		accountKeychain,
+		inbiesync.IMAPDialer{Dialer: imapDialer},
+	)
+
 	accountService := account.New(
-		sqlite.NewAccountStore(db, gen.Queries{}),
+		accountStore,
 		accountKeychain,
 		imapDialer,
+		syncService,
 	)
 
 	apiService := api.New(
@@ -123,10 +148,12 @@ func runServer(ctx context.Context, root *rootOptions, opts serverRunOptions) (e
 		logger,
 		configService,
 		accountService,
+		syncService,
 	)
 
 	manager := service.NewManager(
 		configService,
+		syncService,
 		apiService,
 	)
 

@@ -14,6 +14,7 @@ import (
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/service/account"
 	"github.com/tuanvumaihuynh/inbie/internal/socket"
+	inbiesync "github.com/tuanvumaihuynh/inbie/internal/sync"
 	"github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1/inbiev1connect"
 )
 
@@ -42,12 +43,18 @@ type AccountService interface {
 	RemoveAccount(ctx context.Context, id domain.AccountID) error
 }
 
+// SyncService reports how the sync of the accounts goes.
+type SyncService interface {
+	Subscribe(ctx context.Context) *inbiesync.Subscription
+}
+
 // Service serves the core's Connect API on a Unix socket.
 type Service struct {
 	cfg            Config
 	logger         *slog.Logger
 	configService  ConfigService
 	accountService AccountService
+	syncService    SyncService
 
 	stopped  chan struct{}
 	stopOnce sync.Once
@@ -59,12 +66,14 @@ func New(
 	logger *slog.Logger,
 	configService ConfigService,
 	accountService AccountService,
+	syncService SyncService,
 ) *Service {
 	return &Service{
 		cfg:            cfg,
 		logger:         logger,
 		configService:  configService,
 		accountService: accountService,
+		syncService:    syncService,
 		stopped:        make(chan struct{}),
 	}
 }
@@ -107,6 +116,7 @@ func (s *Service) newHandler() http.Handler {
 	})
 	inbiev1connect.RegisterEventServiceHandler(server, eventHandler{
 		configService: s.configService,
+		syncService:   s.syncService,
 		stopped:       s.stopped,
 	})
 

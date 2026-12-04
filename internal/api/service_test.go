@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -21,6 +22,7 @@ import (
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/service/account"
 	"github.com/tuanvumaihuynh/inbie/internal/socket"
+	inbiesync "github.com/tuanvumaihuynh/inbie/internal/sync"
 	inbiev1 "github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1"
 	"github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1/inbiev1connect"
 )
@@ -37,6 +39,7 @@ type testCore struct {
 	configPath     string
 	configService  *config.Service
 	accountService *memoryAccountService
+	syncService    api.SyncService
 	client         *connect.Client
 }
 
@@ -85,9 +88,25 @@ func (s *memoryAccountService) RemoveAccount(_ context.Context, id domain.Accoun
 	return account.ErrAccountNotFound
 }
 
-// startCore serves the API on a socket, with a config service for a file holding data.
-// The core stops when the test ends, and the test fails if it does not stop cleanly.
+// startCore serves the API on a socket, with a config service for a file holding data
+// and a sync service that syncs nothing. The core stops when the test ends, and the test
+// fails if it does not stop cleanly.
 func startCore(t *testing.T, data string) testCore {
+	t.Helper()
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	return startCoreWithSync(t, data, inbiesync.New(syncConfig, logger, nil, nil, nil, nil, nil))
+}
+
+var syncConfig = inbiesync.Config{
+	HeaderBatchSize: 10,
+	PollInterval:    time.Minute,
+	MinRetryDelay:   time.Minute,
+	MaxRetryDelay:   time.Minute,
+}
+
+func startCoreWithSync(t *testing.T, data string, syncService api.SyncService) testCore {
 	t.Helper()
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -106,6 +125,7 @@ func startCore(t *testing.T, data string) testCore {
 		logger,
 		configService,
 		accountService,
+		syncService,
 	)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -139,6 +159,7 @@ func startCore(t *testing.T, data string) testCore {
 		configPath:     configPath,
 		configService:  configService,
 		accountService: accountService,
+		syncService:    syncService,
 		client:         client,
 	}
 }
@@ -160,6 +181,7 @@ func TestRunRefusesASecondCoreOnTheSocket(t *testing.T) {
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		core.configService,
 		core.accountService,
+		core.syncService,
 	)
 
 	// A second core that got the socket would serve until this ends.
@@ -274,6 +296,76 @@ func TestStreamEventsSendsTheConfigThenEachLoad(t *testing.T) {
 	require.Len(t, res.GetConfigLoaded().GetConfig().GetSplits(), 1)
 	require.Equal(t, "feeds", res.GetConfigLoaded().GetConfig().GetSplits()[0].GetId())
 	require.Empty(t, res.GetConfigLoaded().GetProblems())
+}
+
+// syncAccounts lists one account whose password is missing, so its sync fails to
+// connect.
+type syncAccounts struct {
+	inbiesync.AccountStore
+}
+
+func (syncAccounts) ListAccounts(context.Context) ([]domain.Account, error) {
+	return []domain.Account{{ID: 7, Email: "ana@stint.dev"}}, nil
+}
+
+type syncMessages struct {
+	inbiesync.MessageStore
+}
+
+func (syncMessages) GetMessageBodiesSize(context.Context) (int64, error) {
+	return 0, nil
+}
+
+func (syncMessages) CountMessagesWithoutBody(context.Context, domain.AccountID) (int64, error) {
+	return 0, nil
+}
+
+func (syncMessages) ListMessagesWithoutBody(context.Context, domain.MissingBodyFilter) ([]domain.Location, error) {
+	return nil, nil
+}
+
+type noPasswords struct{}
+
+func (noPasswords) ReadPassword(string) (string, error) {
+	return "", errors.New("keychain item not found")
+}
+
+func TestStreamEventsSendsSyncProgress(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	syncService := inbiesync.New(syncConfig, logger, syncAccounts{}, nil, syncMessages{}, noPasswords{}, nil)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- syncService.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		require.NoError(t, <-done)
+	})
+
+	core := startCoreWithSync(t, configFile, syncService)
+	events := inbiev1connect.NewEventServiceClient(core.client)
+
+	stream, err := events.StreamEvents(context.Background(), &inbiev1.StreamEventsRequest{})
+	require.NoError(t, err)
+	defer stream.Close()
+
+	for {
+		res, err := stream.Receive()
+		require.NoError(t, err)
+
+		progress := res.GetSyncProgress()
+		if progress == nil || progress.GetError() == "" {
+			continue
+		}
+
+		require.Equal(t, "7", progress.GetAccountId())
+		require.Equal(t, inbiev1.SyncProgress_PHASE_CONNECTING, progress.GetPhase())
+		require.Contains(t, progress.GetError(), "keychain item not found")
+
+		return
+	}
 }
 
 func TestStopEndsOpenStreams(t *testing.T) {
