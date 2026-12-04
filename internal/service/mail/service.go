@@ -163,29 +163,42 @@ func (s *Service) ListThreads(ctx context.Context, params ListThreadsParams) (Li
 // listThreadMatches returns up to pageSize threads' newest matches of filter older than
 // cursor, newest first, and the cursor of the next page, nil after the last. It reads
 // matching messages in batches by ID, keeps the first of each thread, and drops a thread
-// with a match at or after cursor, which an earlier page showed.
+// with a match at or after cursor, which an earlier page showed. The batches start at
+// twice the page, since replies put a thread in the window more than once, and the
+// threads are checked against earlier pages once per round, because each check reads
+// the words' matches again.
 func (s *Service) listThreadMatches(ctx context.Context, filter domain.SearchFilter, cursor *domain.MessageID, pageSize int) ([]domain.MessageMatch, *domain.MessageID, error) {
 	var picked []domain.MessageMatch
 	seen := map[domain.ThreadID]bool{}
-	scan, size := cursor, pageSize+1
+	scan, size := cursor, min(2*pageSize, maxBatchSize)
 	exhausted := false
-	for batch := 0; batch < maxBatches && len(picked) <= pageSize; batch++ {
-		batchFilter := filter
-		batchFilter.Cursor, batchFilter.Limit = scan, size
-		matches, err := s.searchStore.SearchMessages(ctx, batchFilter)
-		if err != nil {
-			return nil, nil, fmt.Errorf("search messages: %w", err)
-		}
-
+	for batch := 0; batch < maxBatches && len(picked) <= pageSize && !exhausted; {
 		var fresh []domain.MessageMatch
-		for _, m := range matches {
-			if !seen[m.ThreadID] {
-				seen[m.ThreadID] = true
-				fresh = append(fresh, m)
+		for ; batch < maxBatches && len(picked)+len(fresh) <= pageSize && !exhausted; batch++ {
+			batchFilter := filter
+			batchFilter.Cursor, batchFilter.Limit = scan, size
+			matches, err := s.searchStore.SearchMessages(ctx, batchFilter)
+			if err != nil {
+				return nil, nil, fmt.Errorf("search messages: %w", err)
 			}
+
+			for _, m := range matches {
+				if !seen[m.ThreadID] {
+					seen[m.ThreadID] = true
+					fresh = append(fresh, m)
+				}
+			}
+
+			exhausted = len(matches) < size
+			if len(matches) > 0 {
+				scan = &matches[len(matches)-1].ID
+			}
+
+			size = min(size*2, maxBatchSize)
 		}
 
 		if cursor != nil && len(fresh) > 0 {
+			var err error
 			fresh, err = s.dropShownThreads(ctx, filter, *cursor, fresh)
 			if err != nil {
 				return nil, nil, err
@@ -193,14 +206,6 @@ func (s *Service) listThreadMatches(ctx context.Context, filter domain.SearchFil
 		}
 
 		picked = append(picked, fresh...)
-		if len(matches) < size {
-			exhausted = true
-
-			break
-		}
-
-		scan = &matches[len(matches)-1].ID
-		size = min(size*2, maxBatchSize)
 	}
 
 	switch {

@@ -210,7 +210,7 @@ func TestListThreadsBuildsTheFilter(t *testing.T) {
 
 			require.Len(t, search.filters, 1)
 			want := tt.want
-			want.Limit = 51
+			want.Limit = 100
 			assert.Equal(t, want, search.filters[0])
 			assert.Equal(t, []domain.TrashScope{tt.scope}, messages.scopes)
 		})
@@ -337,8 +337,51 @@ func TestListThreadsPageTokens(t *testing.T) {
 	assert.Equal(t, mail.ErrInvalidPageSize, err)
 }
 
+func TestListThreadsChecksEarlierPagesOncePerRound(t *testing.T) {
+	// Thread 1 fills the batches after the first page, so the second page needs
+	// several of them.
+	search := &fakeSearchStore{matches: threadMatches(45, func(i int) int {
+		switch {
+		case i < 3:
+			return 100 + i
+		case i <= 30:
+			return 1
+		default:
+			return i
+		}
+	})}
+	service := newService(search, &fakeMessageStore{}, &fakeSyncService{})
+
+	res, err := service.ListThreads(t.Context(), mail.ListThreadsParams{PageSize: 2})
+	require.NoError(t, err)
+	require.Equal(t, "999", res.NextPageToken)
+
+	search.filters = nil
+	res, err = service.ListThreads(t.Context(), mail.ListThreadsParams{PageSize: 2, PageToken: res.NextPageToken})
+	require.NoError(t, err)
+	assert.Equal(t, "997", res.NextPageToken)
+
+	var probes []domain.SearchFilter
+	for _, f := range search.filters {
+		if f.ThreadIDs != nil {
+			probes = append(probes, f)
+		}
+	}
+
+	require.Len(t, search.filters, 5, "four batches and one check")
+	require.Len(t, probes, 1)
+	assert.Equal(t, domain.MessageID(999), *probes[0].Since)
+	assert.Nil(t, probes[0].Cursor)
+
+	want := []domain.ThreadID{102, 1}
+	for thread := domain.ThreadID(31); thread < 45; thread++ {
+		want = append(want, thread)
+	}
+	assert.Equal(t, want, probes[0].ThreadIDs)
+}
+
 func TestListThreadsPageSizes(t *testing.T) {
-	for size, want := range map[int]int{0: 51, 1: 2, 200: 201, 5000: 201} {
+	for size, want := range map[int]int{0: 100, 1: 2, 2: 4, 200: 400, 5000: 400} {
 		search := &fakeSearchStore{}
 		_, err := newService(search, &fakeMessageStore{}, &fakeSyncService{}).ListThreads(t.Context(), mail.ListThreadsParams{PageSize: size})
 		require.NoError(t, err)
