@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package inbie.v1;
+
+import "inbie/v1/config.proto";
+
+service EventService {
+  rpc StreamEvents(StreamEventsRequest) returns (stream StreamEventsResponse);
+}
+
+message StreamEventsRequest {}
+
+message StreamEventsResponse {
+  oneof event {
+    ConfigLoaded config_loaded = 1;
+  }
+}
+
+// ConfigLoaded is sent first with the current config, then each time the config file
+// loads. Config stays the last good config when problems hold an error.
+message ConfigLoaded {
+  string path = 1;
+  Config config = 2;
+  repeated Problem problems = 3;
+}

@@ -1,0 +1,97 @@
+syntax = "proto3";
+
+package inbie.v1;
+
+service ConfigService {
+  rpc GetConfig(GetConfigRequest) returns (GetConfigResponse);
+  rpc PutSpace(PutSpaceRequest) returns (PutSpaceResponse);
+  rpc DeleteSpace(DeleteSpaceRequest) returns (DeleteSpaceResponse);
+  rpc PutSplit(PutSplitRequest) returns (PutSplitResponse);
+  rpc DeleteSplit(DeleteSplitRequest) returns (DeleteSplitResponse);
+  rpc PutGrant(PutGrantRequest) returns (PutGrantResponse);
+  rpc DeleteGrant(DeleteGrantRequest) returns (DeleteGrantResponse);
+}
+
+// Config is the last config that loaded without errors. Each list is sorted by ID.
+message Config {
+  repeated Space spaces = 1;
+  repeated Split splits = 2;
+  repeated Grant grants = 3;
+}
+
+message Space {
+  string id = 1;
+  string color = 2;
+  string symbol = 3;
+  repeated string aliases = 4;
+}
+
+message Split {
+  string id = 1;
+  repeated string from = 2;
+}
+
+message Grant {
+  string id = 1;
+  repeated string spaces = 2;
+  bool otp = 3;
+}
+
+// Problem is something wrong in the config file, at a 1-based line and column. Line is 0
+// when the problem has no place in the file.
+message Problem {
+  enum Severity {
+    SEVERITY_UNSPECIFIED = 0;
+    SEVERITY_ERROR = 1;
+    SEVERITY_WARNING = 2;
+  }
+
+  Severity severity = 1;
+  int32 line = 2;
+  int32 column = 3;
+  string message = 4;
+}
+
+message GetConfigRequest {}
+
+message GetConfigResponse {
+  string path = 1;
+  Config config = 2;
+  repeated Problem problems = 3;
+}
+
+message PutSpaceRequest {
+  Space space = 1;
+}
+
+message PutSpaceResponse {}
+
+message DeleteSpaceRequest {
+  string id = 1;
+}
+
+message DeleteSpaceResponse {}
+
+message PutSplitRequest {
+  Split split = 1;
+}
+
+message PutSplitResponse {}
+
+message DeleteSplitRequest {
+  string id = 1;
+}
+
+message DeleteSplitResponse {}
+
+message PutGrantRequest {
+  Grant grant = 1;
+}
+
+message PutGrantResponse {}
+
+message DeleteGrantRequest {
+  string id = 1;
+}
+
+message DeleteGrantResponse {}
