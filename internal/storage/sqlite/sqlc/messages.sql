@@ -1,5 +1,5 @@
 -- name: MessageGetLastIDBetween :one
-SELECT CAST(coalesce(max(rowid), 0) AS INTEGER) AS last_id
+SELECT CAST(coalesce(max(rowid), @first_id - 1) AS INTEGER) AS last_id
 FROM messages
 WHERE rowid >= @first_id
   AND rowid < @end_id;

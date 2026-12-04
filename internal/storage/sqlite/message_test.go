@@ -116,6 +116,85 @@ func TestCreateMessageIDsInOneSecond(t *testing.T) {
 	require.Equal(t, domain.FirstMessageID(at.Add(time.Second)), f.createMessage(t, f.testMessage("newer", at.Add(time.Second))))
 }
 
+func TestCreateMessageIDsFollowReceiveTime(t *testing.T) {
+	f := newFixture(t)
+
+	at := testTime(0)
+	times := []time.Time{
+		at.Add(time.Second),
+		at.Add(500 * time.Millisecond),
+		at,
+		at.Add(-time.Second),
+		at.Add(500 * time.Millisecond),
+		at.Add(999 * time.Millisecond),
+		at,
+	}
+
+	ids := map[domain.MessageID]time.Time{}
+	for _, received := range times {
+		id := f.createMessage(t, f.testMessage("out of order", received))
+		require.NotContains(t, ids, id)
+		require.Equal(t, received.Truncate(time.Millisecond), id.Time())
+		ids[id] = received
+	}
+
+	for a, aTime := range ids {
+		for b, bTime := range ids {
+			if aTime.Before(bTime) {
+				require.Less(t, a, b, "mail received at %s sorts below mail received at %s", aTime, bTime)
+			}
+		}
+	}
+
+	require.Equal(t, domain.FirstMessageID(at)+2, f.createMessage(t, f.testMessage("same millisecond", at)), "the third mail of a millisecond")
+}
+
+func TestCreateMessageIDsOutsideTheRange(t *testing.T) {
+	f := newFixture(t)
+
+	var old []domain.MessageID
+	for _, received := range []time.Time{
+		time.Date(1969, 7, 20, 20, 17, 0, 0, time.UTC),
+		time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Unix(0, 0),
+	} {
+		old = append(old, f.createMessage(t, f.testMessage("old", received)))
+	}
+	require.Equal(t, []domain.MessageID{0, 1, 2}, old)
+
+	far := []time.Time{time.Date(12026, 1, 1, 0, 0, 0, 0, time.UTC), domain.MaxMessageTime.Add(time.Millisecond)}
+	for i, received := range far {
+		require.Equal(t, domain.FirstMessageID(domain.MaxMessageTime)+domain.MessageID(i), f.createMessage(t, f.testMessage("far", received)))
+	}
+
+	require.Less(t, old[len(old)-1], f.createMessage(t, f.testMessage("now", testTime(0))))
+}
+
+func TestCreateMessageIDsFullMillisecond(t *testing.T) {
+	f := newFixture(t)
+
+	at := testTime(0).Add(998 * time.Millisecond)
+	first := domain.FirstMessageID(at)
+	later := f.createMessage(t, f.testMessage("later millisecond", at.Add(time.Millisecond)))
+	require.Equal(t, first+0x100, later)
+
+	for i := range 0x100 {
+		require.Equal(t, first+domain.MessageID(i), f.createMessage(t, f.testMessage("full", at)))
+	}
+
+	require.Equal(t, later+1, f.createMessage(t, f.testMessage("spills", at)))
+	require.Equal(t, later+2, f.createMessage(t, f.testMessage("spills", at.Add(time.Millisecond))))
+
+	for range 0x100 - 3 {
+		f.createMessage(t, f.testMessage("fills the second", at.Add(time.Millisecond)))
+	}
+
+	_, err := f.messages.CreateMessage(t.Context(), f.testMessage("no room", at))
+	require.ErrorIs(t, err, domain.ErrMessageIDsTaken)
+
+	require.Equal(t, domain.FirstMessageID(at.Add(2*time.Millisecond)), f.createMessage(t, f.testMessage("next second", at.Add(2*time.Millisecond))))
+}
+
 func TestThreadStore(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()

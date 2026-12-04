@@ -63,20 +63,17 @@ func (s *MessageStore) GetThreadByGmailID(ctx context.Context, accountID uuid.UU
 
 // CreateMessage stores message with its addresses and roles and returns its new ID,
 // made from message.ReceivedAt; message.ID is ignored. It returns
+// domain.ErrMessageIDsTaken when the receive second has no free ID left,
 // domain.ErrMessageExists when the account already has its Gmail message ID, and
 // domain.ErrThreadNotFound when its thread is gone.
 func (s *MessageStore) CreateMessage(ctx context.Context, message domain.Message) (domain.MessageID, error) {
 	var id domain.MessageID
 	err := s.db.WithTx(ctx, func(tx *sql.Tx) error {
-		last, err := s.queries.MessageGetLastIDBetween(ctx, tx, sqlc.MessageGetLastIDBetweenParams{
-			FirstID: int64(domain.FirstMessageID(message.ReceivedAt)),
-			EndID:   int64(domain.FirstMessageID(message.ReceivedAt.Add(time.Second))),
-		})
+		var err error
+		id, err = s.nextMessageID(ctx, tx, message.ReceivedAt)
 		if err != nil {
-			return fmt.Errorf("get last message id: %w", err)
+			return err
 		}
-
-		id = domain.NextMessageID(message.ReceivedAt, domain.MessageID(last))
 
 		err = s.queries.MessageCreate(ctx, tx, sqlc.MessageCreateParams{
 			Rowid:          int64(id),
@@ -135,6 +132,26 @@ func (s *MessageStore) CreateMessage(ctx context.Context, message domain.Message
 	}
 
 	return id, nil
+}
+
+// nextMessageID returns the lowest free ID of mail received at, after every ID taken in
+// its millisecond, or domain.ErrMessageIDsTaken.
+func (s *MessageStore) nextMessageID(ctx context.Context, tx *sql.Tx, at time.Time) (domain.MessageID, error) {
+	for _, r := range domain.MessageIDRanges(at) {
+		last, err := s.queries.MessageGetLastIDBetween(ctx, tx, sqlc.MessageGetLastIDBetweenParams{
+			FirstID: int64(r.First),
+			EndID:   int64(r.End),
+		})
+		if err != nil {
+			return 0, fmt.Errorf("get last message id: %w", err)
+		}
+
+		if next := domain.MessageID(last) + 1; next < r.End {
+			return next, nil
+		}
+	}
+
+	return 0, domain.ErrMessageIDsTaken
 }
 
 // GetMessageByID returns the message with id, with its addresses and roles, or

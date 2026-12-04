@@ -19,6 +19,7 @@ var (
 	ErrThreadNotFound      = errors.New("thread not found")
 	ErrMessageNotFound     = errors.New("message not found")
 	ErrMessageExists       = errors.New("message with this gmail id already exists")
+	ErrMessageIDsTaken     = errors.New("every message id of this receive second is taken")
 	ErrMessageBodyNotFound = errors.New("message body not found")
 	ErrLocationNotFound    = errors.New("no message at this mailbox and uid")
 	ErrLocationExists      = errors.New("mailbox and uid already hold a message")

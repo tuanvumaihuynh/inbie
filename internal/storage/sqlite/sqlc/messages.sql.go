@@ -288,14 +288,14 @@ func (q *Queries) MessageGetByID(ctx context.Context, db DBTX, rowid int64) (Mes
 }
 
 const messageGetLastIDBetween = `-- name: MessageGetLastIDBetween :one
-SELECT CAST(coalesce(max(rowid), 0) AS INTEGER) AS last_id
+SELECT CAST(coalesce(max(rowid), ?1 - 1) AS INTEGER) AS last_id
 FROM messages
 WHERE rowid >= ?1
   AND rowid < ?2
 `
 
 type MessageGetLastIDBetweenParams struct {
-	FirstID int64
+	FirstID interface{}
 	EndID   int64
 }
 

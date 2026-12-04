@@ -12,17 +12,49 @@ type MessageID int64
 
 const messageIDSeqBits = 8
 
+// The receive times a MessageID can hold. Mail received earlier takes MinMessageTime,
+// and mail received later takes MaxMessageTime.
+var (
+	MinMessageTime = time.Unix(0, 0).UTC()
+	MaxMessageTime = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
+)
+
 // FirstMessageID returns the lowest ID of mail received at t.
 func FirstMessageID(t time.Time) MessageID {
-	return MessageID(t.UnixMilli() << messageIDSeqBits)
+	return MessageID(clampMessageTime(t).UnixMilli() << messageIDSeqBits)
 }
 
-// NextMessageID returns the ID of mail received at t, after last, the highest ID taken
-// from FirstMessageID(t) up to FirstMessageID(t.Add(time.Second)), or 0 when there is
-// none. IMAP gives the receive time in whole seconds, so the mail of one busy second
-// takes the free IDs of the rest of that second instead of running out at 256.
-func NextMessageID(t time.Time, last MessageID) MessageID {
-	return max(FirstMessageID(t), last+1)
+// MessageIDRange holds the IDs from First up to, not including, End.
+type MessageIDRange struct {
+	First MessageID
+	End   MessageID
+}
+
+// MessageIDRanges returns the IDs mail received at t may take, in order: the 256 IDs
+// of its millisecond, then the IDs of the later milliseconds of its second. IMAP gives
+// the receive time in whole seconds, so a busy second does not run out at 256, and
+// mail of an earlier second always sorts below mail of a later one.
+func MessageIDRanges(t time.Time) [2]MessageIDRange {
+	t = clampMessageTime(t)
+	first := FirstMessageID(t)
+	millisecondEnd := first + 1<<messageIDSeqBits
+	secondEnd := MessageID(t.Truncate(time.Second).Add(time.Second).UnixMilli() << messageIDSeqBits)
+
+	return [2]MessageIDRange{
+		{First: first, End: millisecondEnd},
+		{First: millisecondEnd, End: secondEnd},
+	}
+}
+
+func clampMessageTime(t time.Time) time.Time {
+	switch {
+	case t.Before(MinMessageTime):
+		return MinMessageTime
+	case t.After(MaxMessageTime):
+		return MaxMessageTime
+	default:
+		return t
+	}
 }
 
 // Time returns the millisecond the ID was made from.
