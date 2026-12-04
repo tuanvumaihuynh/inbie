@@ -1,0 +1,174 @@
+diff -ruN a/capability.go b/capability.go
+--- a/capability.go
++++ b/capability.go
+@@ -76,6 +76,10 @@
+ 	CapInProgress       Cap = "INPROGRESS"         // RFC 9585
+ )
+ 
++// CapGmailExt1 is the capability of Gmail's IMAP extensions: the X-GM-MSGID,
++// X-GM-THRID and X-GM-LABELS fetch items and the X-GM-RAW search key.
++const CapGmailExt1 Cap = "X-GM-EXT-1"
++
+ var imap4rev2Caps = CapSet{
+ 	CapNamespace:    {},
+ 	CapUnselect:     {},
+diff -ruN a/fetch.go b/fetch.go
+--- a/fetch.go
++++ b/fetch.go
+@@ -20,6 +20,11 @@
+ 	BinarySectionSize []*FetchItemBinarySectionSize // requires IMAP4rev2 or BINARY
+ 	ModSeq            bool                          // requires CONDSTORE
+ 
++	// Require X-GM-EXT-1
++	GmailMsgID  bool
++	GmailThrID  bool
++	GmailLabels bool
++
+ 	ChangedSince uint64 // requires CONDSTORE
+ }
+ 
+diff -ruN a/imapclient/fetch.go b/imapclient/fetch.go
+--- a/imapclient/fetch.go
++++ b/imapclient/fetch.go
+@@ -57,6 +57,9 @@
+ 		"INTERNALDATE":  options.InternalDate,
+ 		"RFC822.SIZE":   options.RFC822Size,
+ 		"MODSEQ":        options.ModSeq,
++		"X-GM-MSGID":    options.GmailMsgID,
++		"X-GM-THRID":    options.GmailThrID,
++		"X-GM-LABELS":   options.GmailLabels,
+ 	}
+ 	for k, req := range m {
+ 		if req {
+@@ -479,6 +482,34 @@
+ 
+ func (FetchItemDataModSeq) fetchItemData() {}
+ 
++// FetchItemDataGmailMsgID holds data returned by FETCH X-GM-MSGID.
++//
++// This requires the X-GM-EXT-1 extension.
++type FetchItemDataGmailMsgID struct {
++	MsgID uint64
++}
++
++func (FetchItemDataGmailMsgID) fetchItemData() {}
++
++// FetchItemDataGmailThrID holds data returned by FETCH X-GM-THRID.
++//
++// This requires the X-GM-EXT-1 extension.
++type FetchItemDataGmailThrID struct {
++	ThrID uint64
++}
++
++func (FetchItemDataGmailThrID) fetchItemData() {}
++
++// FetchItemDataGmailLabels holds data returned by FETCH X-GM-LABELS. System
++// labels keep their backslash, such as "\\Inbox".
++//
++// This requires the X-GM-EXT-1 extension.
++type FetchItemDataGmailLabels struct {
++	Labels []string
++}
++
++func (FetchItemDataGmailLabels) fetchItemData() {}
++
+ // FetchBodySectionBuffer is a buffer for the data returned by
+ // FetchItemBodySection.
+ type FetchBodySectionBuffer struct {
+@@ -507,7 +538,10 @@
+ 	BodySection       []FetchBodySectionBuffer
+ 	BinarySection     []FetchBinarySectionBuffer
+ 	BinarySectionSize []FetchItemDataBinarySectionSize
+-	ModSeq            uint64 // requires CONDSTORE
++	ModSeq            uint64   // requires CONDSTORE
++	GmailMsgID        uint64   // requires X-GM-EXT-1
++	GmailThrID        uint64   // requires X-GM-EXT-1
++	GmailLabels       []string // requires X-GM-EXT-1
+ }
+ 
+ func (buf *FetchMessageBuffer) populateItemData(item FetchItemData) error {
+@@ -554,6 +588,12 @@
+ 		buf.BinarySectionSize = append(buf.BinarySectionSize, item)
+ 	case FetchItemDataModSeq:
+ 		buf.ModSeq = item.ModSeq
++	case FetchItemDataGmailMsgID:
++		buf.GmailMsgID = item.MsgID
++	case FetchItemDataGmailThrID:
++		buf.GmailThrID = item.ThrID
++	case FetchItemDataGmailLabels:
++		buf.GmailLabels = item.Labels
+ 	default:
+ 		panic(fmt.Errorf("unsupported fetch item data %T", item))
+ 	}
+@@ -801,6 +841,38 @@
+ 				return dec.Err()
+ 			}
+ 			item = FetchItemDataModSeq{ModSeq: modSeq}
++		case "X-GM-MSGID", "X-GM-THRID":
++			var id uint64
++			if !dec.ExpectSP() || !dec.ExpectModSeq(&id) {
++				return dec.Err()
++			}
++			if attName == "X-GM-MSGID" {
++				item = FetchItemDataGmailMsgID{MsgID: id}
++			} else {
++				item = FetchItemDataGmailThrID{ThrID: id}
++			}
++		case "X-GM-LABELS":
++			if !dec.ExpectSP() {
++				return dec.Err()
++			}
++			labels := []string{}
++			err := dec.ExpectList(func() error {
++				var label string
++				if dec.Special('\\') {
++					if !dec.ExpectAtom(&label) {
++						return dec.Err()
++					}
++					label = "\\" + label
++				} else if !dec.ExpectAString(&label) {
++					return dec.Err()
++				}
++				labels = append(labels, label)
++				return nil
++			})
++			if err != nil {
++				return fmt.Errorf("in X-GM-LABELS: %w", err)
++			}
++			item = FetchItemDataGmailLabels{Labels: labels}
+ 		default:
+ 			return fmt.Errorf("unsupported msg-att name: %q", attName)
+ 		}
+diff -ruN a/imapclient/search.go b/imapclient/search.go
+--- a/imapclient/search.go
++++ b/imapclient/search.go
+@@ -210,6 +210,9 @@
+ 	for _, s := range criteria.Text {
+ 		encodeItem().Atom("TEXT").SP().String(s)
+ 	}
++	for _, s := range criteria.GmailRaw {
++		encodeItem().Atom("X-GM-RAW").SP().String(s)
++	}
+ 
+ 	for _, flag := range criteria.Flag {
+ 		if k := flagSearchKey(flag); k != "" {
+diff -ruN a/search.go b/search.go
+--- a/search.go
++++ b/search.go
+@@ -59,6 +59,8 @@
+ 	Or  [][2]SearchCriteria
+ 
+ 	ModSeq *SearchCriteriaModSeq // requires CONDSTORE
++
++	GmailRaw []string // requires X-GM-EXT-1
+ }
+ 
+ // And intersects two search criteria.
+@@ -74,6 +76,7 @@
+ 	criteria.Header = append(criteria.Header, other.Header...)
+ 	criteria.Body = append(criteria.Body, other.Body...)
+ 	criteria.Text = append(criteria.Text, other.Text...)
++	criteria.GmailRaw = append(criteria.GmailRaw, other.GmailRaw...)
+ 
+ 	criteria.Flag = append(criteria.Flag, other.Flag...)
+ 	criteria.NotFlag = append(criteria.NotFlag, other.NotFlag...)
