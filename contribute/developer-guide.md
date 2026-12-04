@@ -46,6 +46,14 @@ The tests that write to the real keychain run only when asked, and delete what t
 INBIE_KEYCHAIN_TEST=1 go test ./internal/keychain/
 ```
 
+## IMAP library
+
+The core uses go-imap v2 through a patched copy in `third_party/go-imap/`, which `go.mod` points to with a `replace` line. The patch adds Gmail's `X-GM-MSGID`, `X-GM-THRID`, and `X-GM-LABELS` fetch items and the `X-GM-RAW` search key; `third_party/go-imap.patch` is the whole difference from upstream v2.0.0-beta.9. To move to a newer upstream, copy it into `third_party/go-imap/` and apply the patch there with `patch -p1`.
+
+## Sync
+
+`server run` syncs every account in the background, one loop per account. The first sync fetches headers newest first, in batches of 500 that each commit with the mailbox's resume state, so a killed core carries on where it stopped. After that, IDLE watches the inbox (All Mail on Gmail) and the other mailboxes are checked every 3 minutes. A second loop fetches bodies, newest first, until they take 2 GiB. The tests run the whole sync against an in-memory IMAP server, so they need no network.
+
 ## Layout
 
 One binary, `inbie`, is both the core (`inbie server run`) and the CLI. The core keeps its socket, database, and logs in `~/Library/Application Support/Inbie/`, and reads rules from `~/.config/inbie/config.toml`.
