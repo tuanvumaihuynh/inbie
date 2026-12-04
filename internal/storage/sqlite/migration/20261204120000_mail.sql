@@ -105,20 +105,20 @@ CREATE VIRTUAL TABLE messages_fts USING fts5(
 );
 
 -- +goose StatementBegin
-CREATE TRIGGER messages_ai AFTER INSERT ON messages BEGIN
+CREATE TRIGGER messages_after_insert_fts AFTER INSERT ON messages BEGIN
     INSERT INTO messages_fts (rowid, subject, from_text, to_text, body, quoted, attachments)
     VALUES (new.rowid, new.subject, new.from_text, new.to_text, '', '', '');
 END;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
-CREATE TRIGGER messages_bu BEFORE UPDATE ON messages WHEN old.rowid IS NOT new.rowid BEGIN
+CREATE TRIGGER messages_before_update_keep_id BEFORE UPDATE ON messages WHEN old.rowid IS NOT new.rowid BEGIN
     SELECT RAISE(ABORT, 'a message id never changes');
 END;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
-CREATE TRIGGER messages_au AFTER UPDATE OF subject, from_text, to_text ON messages BEGIN
+CREATE TRIGGER messages_after_update_fts AFTER UPDATE OF subject, from_text, to_text ON messages BEGIN
     DELETE FROM messages_fts WHERE rowid = new.rowid;
     INSERT INTO messages_fts (rowid, subject, from_text, to_text, body, quoted, attachments)
     SELECT new.rowid, new.subject, new.from_text, new.to_text,
@@ -128,13 +128,13 @@ END;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
-CREATE TRIGGER messages_ad AFTER DELETE ON messages BEGIN
+CREATE TRIGGER messages_after_delete_fts AFTER DELETE ON messages BEGIN
     DELETE FROM messages_fts WHERE rowid = old.rowid;
 END;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
-CREATE TRIGGER message_bodies_ai AFTER INSERT ON message_bodies BEGIN
+CREATE TRIGGER message_bodies_after_insert_fts AFTER INSERT ON message_bodies BEGIN
     DELETE FROM messages_fts WHERE rowid = new.message_rowid;
     INSERT INTO messages_fts (rowid, subject, from_text, to_text, body, quoted, attachments)
     SELECT m.rowid, m.subject, m.from_text, m.to_text, new.text, new.quoted, new.attachments
@@ -143,7 +143,7 @@ END;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
-CREATE TRIGGER message_bodies_au AFTER UPDATE ON message_bodies BEGIN
+CREATE TRIGGER message_bodies_after_update_fts AFTER UPDATE ON message_bodies BEGIN
     DELETE FROM messages_fts WHERE rowid = new.message_rowid;
     INSERT INTO messages_fts (rowid, subject, from_text, to_text, body, quoted, attachments)
     SELECT m.rowid, m.subject, m.from_text, m.to_text, new.text, new.quoted, new.attachments
@@ -152,7 +152,7 @@ END;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
-CREATE TRIGGER message_bodies_ad AFTER DELETE ON message_bodies BEGIN
+CREATE TRIGGER message_bodies_after_delete_fts AFTER DELETE ON message_bodies BEGIN
     DELETE FROM messages_fts WHERE rowid = old.message_rowid;
     INSERT INTO messages_fts (rowid, subject, from_text, to_text, body, quoted, attachments)
     SELECT m.rowid, m.subject, m.from_text, m.to_text, '', '', ''
