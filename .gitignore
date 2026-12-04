@@ -1,0 +1,29 @@
+# Build output
+bin/
+.task/
+
+# Go
+go.work.sum
+*.test
+*.out
+
+# Xcode
+xcuserdata/
+DerivedData/
+*.xcuserstate
+
+# Signing material
+*.p12
+*.cer
+*.mobileprovision
+*.provisionprofile
+
+# IDE and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Environment
+.env
+.env.local

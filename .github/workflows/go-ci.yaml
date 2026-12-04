@@ -1,0 +1,97 @@
+name: Go CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!contribute/**'
+      - '!**.md'
+  push:
+    branches: [main]
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!contribute/**'
+      - '!**.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOWORK: 'off'
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+      - uses: go-task/setup-task@v2
+      - run: task lint
+
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - uses: go-task/setup-task@v2
+      - run: task test
+
+  tidy:
+    name: Tidy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+      - uses: go-task/setup-task@v2
+      - run: task tidy
+
+  vuln:
+    name: Vulnerability Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+      - uses: go-task/setup-task@v2
+      - run: task vuln

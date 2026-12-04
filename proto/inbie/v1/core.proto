@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+package inbie.v1;
+
+service CoreService {
+  rpc GetVersion(GetVersionRequest) returns (GetVersionResponse);
+}
+
+message GetVersionRequest {}
+
+message GetVersionResponse {
+  string version = 1;
+  string commit = 2;
+  string build_date = 3;
+  string go_version = 4;
+}
