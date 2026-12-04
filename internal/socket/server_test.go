@@ -2,11 +2,14 @@ package socket_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,7 +23,9 @@ type testServer struct {
 	client  *http.Client
 	stopped chan struct{}
 	cancel  context.CancelFunc
-	done    chan error
+
+	// wait returns what Serve returned, or an error when it does not return in time.
+	wait func() error
 }
 
 // startServer serves handler on a socket in a short folder under /tmp.
@@ -31,24 +36,43 @@ func startServer(t *testing.T, handler http.Handler) testServer {
 	require.NoError(t, err)
 	t.Cleanup(func() { os.RemoveAll(dir) })
 
-	path := filepath.Join(dir, "inbie.sock")
+	return startServerAt(t, filepath.Join(dir, "inbie.sock"), handler)
+}
+
+// startServerAt serves handler on a socket at path until the test ends.
+func startServerAt(t *testing.T, path string, handler http.Handler) testServer {
+	t.Helper()
+
 	listener, err := socket.Listen(path)
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
 
 	srv := testServer{
 		path:    path,
 		client:  socket.NewHTTPClient(path),
 		stopped: make(chan struct{}),
 		cancel:  cancel,
-		done:    make(chan error, 1),
 	}
 
+	done := make(chan error, 1)
 	go func() {
-		srv.done <- socket.Serve(ctx, listener, handler, srv.stopped)
+		done <- socket.Serve(ctx, listener, handler, srv.stopped)
 	}()
+
+	srv.wait = sync.OnceValue(func() error {
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(2 * time.Second):
+			return errors.New("Serve did not return")
+		}
+	})
+
+	t.Cleanup(func() {
+		cancel()
+		require.NoError(t, srv.wait())
+	})
 
 	return srv
 }
@@ -70,18 +94,6 @@ func (s testServer) get(t *testing.T) (string, error) {
 	return string(body), err
 }
 
-func (s testServer) wait(t *testing.T) error {
-	t.Helper()
-
-	select {
-	case err := <-s.done:
-		return err
-	case <-time.After(2 * time.Second):
-		t.Fatal("Serve did not return")
-		return nil
-	}
-}
-
 func TestServeReleasesTheListenerWhenStopped(t *testing.T) {
 	srv := startServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "ok")
@@ -92,7 +104,7 @@ func TestServeReleasesTheListenerWhenStopped(t *testing.T) {
 	require.Equal(t, "ok", body)
 
 	close(srv.stopped)
-	require.NoError(t, srv.wait(t))
+	require.NoError(t, srv.wait())
 
 	_, err = net.Dial("unix", srv.path)
 	require.Error(t, err)
@@ -106,14 +118,15 @@ func TestServeStopsWhenTheContextEnds(t *testing.T) {
 	srv := startServer(t, http.NotFoundHandler())
 
 	srv.cancel()
-	require.NoError(t, srv.wait(t))
+	require.NoError(t, srv.wait())
 }
 
 func TestServeFinishesARequestInFlight(t *testing.T) {
 	started := make(chan struct{})
+	release := make(chan struct{})
 	srv := startServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		close(started)
-		time.Sleep(200 * time.Millisecond)
+		<-release
 		_, _ = io.WriteString(w, "done")
 	}))
 
@@ -123,9 +136,152 @@ func TestServeFinishesARequestInFlight(t *testing.T) {
 		got <- body
 	}()
 
-	<-started
+	waitFor(t, started)
 	close(srv.stopped)
 
-	require.Equal(t, "done", <-got)
-	require.NoError(t, srv.wait(t))
+	require.Eventually(t, func() bool {
+		conn, err := net.Dial("unix", srv.path)
+		if err == nil {
+			conn.Close()
+		}
+		return err != nil
+	}, 2*time.Second, 10*time.Millisecond, "the listener stayed open")
+
+	close(release)
+
+	select {
+	case body := <-got:
+		require.Equal(t, "done", body)
+	case <-time.After(2 * time.Second):
+		t.Fatal("the request in flight did not finish")
+	}
+
+	require.NoError(t, srv.wait())
+}
+
+func TestServeWithAnEndedContextFreesThePathForAnotherServer(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "inbie-")
+	require.NoError(t, err)
+	t.Cleanup(func() { os.RemoveAll(dir) })
+
+	path := filepath.Join(dir, "inbie.sock")
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	for range 50 {
+		inner, err := socket.Listen(path)
+		require.NoError(t, err)
+
+		listener := &closeRecorder{Listener: inner}
+		require.NoError(t, socket.Serve(ended, listener, http.NotFoundHandler(), nil))
+		require.True(t, listener.closed.Load(), "Serve returned with the listener open")
+	}
+
+	srv := startServerAt(t, path, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "ok")
+	}))
+
+	for range 5 {
+		body, err := srv.get(t)
+		require.NoError(t, err)
+		require.Equal(t, "ok", body)
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// closeRecorder records whether the listener has been closed.
+type closeRecorder struct {
+	net.Listener
+	closed atomic.Bool
+}
+
+func (l *closeRecorder) Close() error {
+	l.closed.Store(true)
+	return l.Listener.Close()
+}
+
+// failingListener accepts one connection, then fails for good once release closes.
+type failingListener struct {
+	net.Listener
+	accepted int
+	release  chan struct{}
+}
+
+var errAccept = errors.New("accept failed for good")
+
+func (l *failingListener) Accept() (net.Conn, error) {
+	l.accepted++
+	if l.accepted == 1 {
+		return l.Listener.Accept()
+	}
+
+	<-l.release
+
+	return nil, errAccept
+}
+
+func TestServeClosesOpenConnectionsWhenAcceptFails(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "inbie-")
+	require.NoError(t, err)
+	t.Cleanup(func() { os.RemoveAll(dir) })
+
+	path := filepath.Join(dir, "inbie.sock")
+	inner, err := socket.Listen(path)
+	require.NoError(t, err)
+
+	listener := &failingListener{Listener: inner, release: make(chan struct{})}
+	handlerDone := make(chan error, 1)
+	handler := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(listener.release)
+		<-r.Context().Done()
+		handlerDone <- r.Context().Err()
+	})
+
+	done := make(chan error, 1)
+	go func() {
+		done <- socket.Serve(context.Background(), listener, handler, nil)
+	}()
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, socket.BaseURL, nil)
+	require.NoError(t, err)
+
+	requestErr := make(chan error, 1)
+	go func() {
+		res, err := socket.NewHTTPClient(path).Do(req)
+		if err == nil {
+			res.Body.Close()
+		}
+		requestErr <- err
+	}()
+
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, errAccept)
+	case <-time.After(2 * time.Second):
+		t.Fatal("Serve did not return")
+	}
+
+	select {
+	case err := <-handlerDone:
+		require.Error(t, err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("the open connection stayed open")
+	}
+
+	select {
+	case err := <-requestErr:
+		require.Error(t, err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("the request did not end")
+	}
+}
+
+func waitFor(t *testing.T, ch <-chan struct{}) {
+	t.Helper()
+
+	select {
+	case <-ch:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out")
+	}
 }
