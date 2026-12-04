@@ -1,5 +1,4 @@
 -- +goose Up
--- AUTOINCREMENT never reissues a deleted account's ID, which keys its Keychain item.
 CREATE TABLE accounts (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     email         TEXT NOT NULL UNIQUE,
