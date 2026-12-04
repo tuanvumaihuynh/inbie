@@ -5,7 +5,7 @@ Inbie is a local-first mail client for macOS. Each custom-domain alias gets its 
 Your mail, its index, and the rules that sort it stay on your Mac. A small core runs in the background and serves the app and the `inbie` CLI over a Unix socket that only your account can open.
 
 > [!WARNING]
-> **Inbie is in early development.** There is no app yet, only the core and the CLI.
+> **Inbie is in early development.** The Mac app only shows the core, your Spaces, and config problems.
 
 ## Example
 
@@ -23,6 +23,17 @@ task cli -- status
 # version: dev
 # socket:  bin/inbie.sock
 ```
+
+## App
+
+Build the app, with the core inside, and open it:
+
+```sh
+task macos:build
+open bin/DerivedData/Build/Products/Debug/Inbie.app
+```
+
+The app starts its own copy of the core when none answers on the default socket, and stops it when you quit.
 
 ## Config
 

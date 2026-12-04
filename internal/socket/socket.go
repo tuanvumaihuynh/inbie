@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 )
@@ -25,11 +26,16 @@ func DefaultPath() (string, error) {
 // one of them the terminating NUL.
 const maxPathLength = 103
 
-// ErrPathTooLong is returned by Listen for a path longer than the OS accepts.
-var ErrPathTooLong = errors.New("socket path is too long")
+var (
+	// ErrPathTooLong is returned by Listen for a path longer than the OS accepts.
+	ErrPathTooLong = errors.New("socket path is too long")
 
-// Listen removes a stale socket file at path and listens on a new one that only the
-// current user can open.
+	// ErrInUse is returned by Listen when a server already answers on the socket.
+	ErrInUse = errors.New("server endpoint is already in use")
+)
+
+// Listen listens on a new socket at path that only the current user can open. It fails
+// with ErrInUse when a server answers on path, and otherwise removes the stale file there.
 func Listen(path string) (net.Listener, error) {
 	if len(path) > maxPathLength {
 		return nil, fmt.Errorf("%w: %d bytes, at most %d", ErrPathTooLong, len(path), maxPathLength)
@@ -37,6 +43,11 @@ func Listen(path string) (net.Listener, error) {
 
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("create socket dir: %w", err)
+	}
+
+	if conn, err := net.Dial("unix", path); err == nil {
+		conn.Close()
+		return nil, fmt.Errorf("%w at %s", ErrInUse, (&url.URL{Scheme: "unix", Path: path}).String())
 	}
 
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {

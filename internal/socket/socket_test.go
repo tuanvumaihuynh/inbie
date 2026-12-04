@@ -47,6 +47,22 @@ func TestListenServesOnlyTheOwner(t *testing.T) {
 	require.Equal(t, "ok", string(body))
 }
 
+func TestListenRefusesASocketInUse(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "inbie-")
+	require.NoError(t, err)
+	t.Cleanup(func() { os.RemoveAll(dir) })
+
+	path := filepath.Join(dir, "inbie.sock")
+	first, err := socket.Listen(path)
+	require.NoError(t, err)
+	t.Cleanup(func() { first.Close() })
+
+	_, err = socket.Listen(path)
+	require.ErrorIs(t, err, socket.ErrInUse)
+	require.ErrorContains(t, err, "unix://"+path)
+	require.FileExists(t, path)
+}
+
 func TestListenRefusesALongPath(t *testing.T) {
 	path := "/tmp/" + strings.Repeat("x", 100) + ".sock"
 

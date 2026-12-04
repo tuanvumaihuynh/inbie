@@ -1,0 +1,90 @@
+name: macOS CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'macos/**'
+      - 'proto/**'
+      - 'cmd/**'
+      - 'internal/**'
+      - 'pkg/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'Taskfile.yml'
+      - '.github/workflows/macos-ci.yaml'
+  push:
+    branches: [main]
+    paths:
+      - 'macos/**'
+      - 'proto/**'
+      - 'cmd/**'
+      - 'internal/**'
+      - 'pkg/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'Taskfile.yml'
+      - '.github/workflows/macos-ci.yaml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOWORK: 'off'
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: macos-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: go-task/setup-task@v2
+      - run: task macos:lint
+
+  test:
+    name: Test (InbieKit)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - uses: go-task/setup-task@v2
+      - uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('macos/InbieKit/Package.resolved') }}
+      - run: task macos:test
+
+  build:
+    name: Build
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - uses: go-task/setup-task@v2
+      - uses: actions/cache@v6
+        with:
+          path: bin/DerivedData/SourcePackages
+          key: source-packages-${{ runner.os }}-${{ hashFiles('macos/InbieKit/Package.resolved') }}
+      - run: brew install xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+      - run: task macos:build

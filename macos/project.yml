@@ -1,0 +1,35 @@
+name: Inbie
+options:
+  deploymentTarget:
+    macOS: '26.0'
+packages:
+  InbieKit:
+    path: InbieKit
+targets:
+  Inbie:
+    type: application
+    platform: macOS
+    sources:
+      - Inbie
+    dependencies:
+      - package: InbieKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.vumht.inbie
+        SWIFT_VERSION: '6.0'
+        MARKETING_VERSION: 0.1.0
+        CURRENT_PROJECT_VERSION: '1'
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        CODE_SIGN_IDENTITY: '-'
+        # The build phase below runs Go over the whole repository.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    postBuildScripts:
+      - name: Bundle the core
+        script: '"$SRCROOT/scripts/bundle-core.sh"'
+        basedOnDependencyAnalysis: false
+schemes:
+  Inbie:
+    build:
+      targets:
+        Inbie: all
