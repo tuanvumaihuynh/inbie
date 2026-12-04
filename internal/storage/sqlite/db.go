@@ -48,6 +48,8 @@ func openPool(ctx context.Context, path string, conns int, extra url.Values) (*s
 		"journal_mode(WAL)",
 		"synchronous(NORMAL)",
 		"foreign_keys(1)",
+		"journal_size_limit(33554432)",
+		"temp_store(MEMORY)",
 	}}
 	for k, v := range extra {
 		params[k] = append(params[k], v...)
@@ -79,9 +81,14 @@ func closeAfter(err error, name string, c io.Closer) error {
 	return err
 }
 
-// Close closes every connection.
+// Close updates the query planner's statistics where they are stale, then closes every
+// connection.
 func (db *DB) Close() error {
 	var errs []error
+	if _, err := db.writer.Exec(`PRAGMA optimize`); err != nil {
+		errs = append(errs, fmt.Errorf("optimize: %w", err))
+	}
+
 	if err := db.reader.Close(); err != nil {
 		errs = append(errs, fmt.Errorf("close readers: %w", err))
 	}

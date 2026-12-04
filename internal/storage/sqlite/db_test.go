@@ -198,6 +198,12 @@ func TestOpenPragmas(t *testing.T) {
 		require.Equal(t, 1, foreignKeys, name)
 		require.NoError(t, pool.QueryRowContext(ctx, `PRAGMA busy_timeout`).Scan(&busyTimeout), name)
 		require.Positive(t, busyTimeout, name)
+
+		var journalSizeLimit, tempStore int
+		require.NoError(t, pool.QueryRowContext(ctx, `PRAGMA journal_size_limit`).Scan(&journalSizeLimit), name)
+		require.Equal(t, 32<<20, journalSizeLimit, name)
+		require.NoError(t, pool.QueryRowContext(ctx, `PRAGMA temp_store`).Scan(&tempStore), name)
+		require.Equal(t, 2, tempStore, "%s keeps temporary tables in memory", name)
 	}
 
 	var recursiveTriggers int
