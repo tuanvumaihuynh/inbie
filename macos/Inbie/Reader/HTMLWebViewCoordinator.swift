@@ -1,0 +1,126 @@
+import WebKit
+
+@MainActor
+final class HTMLWebViewCoordinator: NSObject, WKNavigationDelegate {
+    var heightDidChange: (CGFloat) -> Void = { _ in }
+    var loadingDidFail: () -> Void = {}
+
+    private var document: HTMLDocument?
+    private var latestNavigation: WKNavigation?
+    private var expectedLoads = 0
+    private var isLoaded = false
+    private var isBlockingRemoteContent = false
+    private var hasRecovered = false
+    private var loading: Task<Void, Never>?
+    private var measuring: Task<Void, Never>?
+
+    private static let linkSchemes: Set<String> = ["http", "https", "mailto"]
+
+    private static let measurement = """
+        const root = document.documentElement;
+        for (const element of [root, document.body]) {
+            element?.style.setProperty('height', 'auto', 'important');
+            element?.style.setProperty('min-height', '0', 'important');
+        }
+        const scrollBar = window.innerHeight - root.clientHeight;
+        return [window.innerWidth, root.getBoundingClientRect().height + scrollBar, root.scrollWidth];
+        """
+
+    func show(_ document: HTMLDocument, in webView: MessageWebView) {
+        if document != self.document {
+            self.document = document
+            hasRecovered = false
+            load(in: webView)
+        }
+    }
+
+    func measure(_ webView: MessageWebView) {
+        measuring?.cancel()
+        guard isLoaded else { return }
+        measuring = Task {
+            for delay in [Duration.zero, .milliseconds(100), .milliseconds(400)] {
+                do {
+                    try await Task.sleep(for: delay)
+                    try await reportHeight(of: webView)
+                } catch {
+                    return
+                }
+            }
+        }
+    }
+
+    func cancel() {
+        loading?.cancel()
+        measuring?.cancel()
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction
+    ) async -> WKNavigationActionPolicy {
+        let url = navigationAction.request.url
+        if navigationAction.navigationType == .linkActivated {
+            if let url, let scheme = url.scheme?.lowercased(), Self.linkSchemes.contains(scheme) {
+                NSWorkspace.shared.open(url)
+            }
+            return .cancel
+        }
+        guard expectedLoads > 0, navigationAction.targetFrame?.isMainFrame == true, url?.absoluteString == "about:blank"
+        else { return .cancel }
+        expectedLoads -= 1
+        return .allow
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard navigation === latestNavigation, let webView = webView as? MessageWebView else { return }
+        expectedLoads = 0
+        isLoaded = true
+        measure(webView)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if let webView = webView as? MessageWebView, !hasRecovered {
+            hasRecovered = true
+            load(in: webView)
+        } else {
+            loadingDidFail()
+        }
+    }
+
+    private func load(in webView: MessageWebView) {
+        cancel()
+        isLoaded = false
+        guard let source = document?.source else { return }
+        loading = Task {
+            if !isBlockingRemoteContent {
+                do {
+                    let rules = try await RemoteContentBlocker.ruleList()
+                    guard !Task.isCancelled else { return }
+                    webView.configuration.userContentController.add(rules)
+                    isBlockingRemoteContent = true
+                } catch {
+                    loadingDidFail()
+                    return
+                }
+            }
+            expectedLoads += 1
+            latestNavigation = webView.loadHTMLString(source, baseURL: nil)
+        }
+    }
+
+    private func reportHeight(of webView: MessageWebView) async throws {
+        var attempts = 0
+        while true {
+            let result = try await webView.callAsyncJavaScript(Self.measurement, contentWorld: .defaultClient)
+            try Task.checkCancellation()
+            guard let values = result as? [Double], values.count == 3 else { return }
+            if abs(values[0] - webView.bounds.width) < 1 || attempts == 20 {
+                webView.scrollsHorizontally = values[2] > values[0]
+                heightDidChange(max(values[1].rounded(.up), 1))
+                return
+            }
+            attempts += 1
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+}

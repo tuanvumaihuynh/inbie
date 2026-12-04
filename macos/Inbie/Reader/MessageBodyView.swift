@@ -5,10 +5,11 @@ struct MessageBodyView: View {
     let content: MessageBody
 
     var body: some View {
-        Text(verbatim: content.plainText)
-            .font(.title3)
-            .lineSpacing(5)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        switch content {
+        case .plain(let text):
+            PlainTextBody(text: text)
+        case .html(let markup):
+            HTMLBody(markup: markup, fallbackText: content.plainText)
+        }
     }
 }

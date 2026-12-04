@@ -7,11 +7,12 @@ struct SubjectHeader: View {
     let subject: String
     let space: Space?
     let labelIDs: Set<MailLabel.ID>
+    private let reading = ReadingPreferences()
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
             Text(subject)
-                .font(.title)
+                .font(reading.subjectFont)
                 .bold()
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
