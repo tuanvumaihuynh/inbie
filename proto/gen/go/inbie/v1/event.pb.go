@@ -123,8 +123,8 @@ type StreamEventsResponse_ConfigLoaded struct {
 
 func (*StreamEventsResponse_ConfigLoaded) isStreamEventsResponse_Event() {}
 
-// ConfigLoaded is sent first with the current config, then each time the config file
-// loads. Config stays the last good config when problems hold an error.
+// ConfigLoaded is the latest state of the config: the last good config, and the problems
+// of the latest load. Config stays the last good config when problems hold an error.
 type ConfigLoaded struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`

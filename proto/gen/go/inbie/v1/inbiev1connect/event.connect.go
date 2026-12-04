@@ -40,6 +40,9 @@ var (
 
 // EventServiceClient is a client for the inbie.v1.EventService service.
 type EventServiceClient interface {
+	// StreamEvents sends the current state first, then the latest state after the config
+	// loads. A client that reads slower than the loads come skips to the newest state, so it
+	// may miss a load, such as a broken file fixed before it reads.
 	StreamEvents(context.Context, *v1.StreamEventsRequest) (EventServiceStreamEventsClientStream, error)
 }
 
@@ -72,6 +75,9 @@ func (s EventServiceStreamEventsClientStream) Close() error {
 
 // EventServiceHandler is an implementation of the inbie.v1.EventService service.
 type EventServiceHandler interface {
+	// StreamEvents sends the current state first, then the latest state after the config
+	// loads. A client that reads slower than the loads come skips to the newest state, so it
+	// may miss a load, such as a broken file fixed before it reads.
 	StreamEvents(context.Context, *v1.StreamEventsRequest, EventServiceStreamEventsServerStream) error
 }
 

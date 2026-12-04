@@ -55,8 +55,8 @@ public nonisolated struct Inbie_V1_StreamEventsResponse: Sendable {
   public init() {}
 }
 
-/// ConfigLoaded is sent first with the current config, then each time the config file
-/// loads. Config stays the last good config when problems hold an error.
+/// ConfigLoaded is the latest state of the config: the last good config, and the problems
+/// of the latest load. Config stays the last good config when problems hold an error.
 public nonisolated struct Inbie_V1_ConfigLoaded: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
