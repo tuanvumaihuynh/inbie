@@ -67,7 +67,16 @@ func openPool(ctx context.Context, path string, conns int, extra url.Values) (*s
 
 // Close closes every connection.
 func (db *DB) Close() error {
-	return errors.Join(db.reader.Close(), db.writer.Close())
+	var errs []error
+	if err := db.reader.Close(); err != nil {
+		errs = append(errs, fmt.Errorf("close readers: %w", err))
+	}
+
+	if err := db.writer.Close(); err != nil {
+		errs = append(errs, fmt.Errorf("close writer: %w", err))
+	}
+
+	return errors.Join(errs...)
 }
 
 // WithTx runs txFunc in a write transaction. It commits when txFunc returns nil and

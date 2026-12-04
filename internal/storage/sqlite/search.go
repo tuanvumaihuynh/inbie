@@ -40,7 +40,7 @@ func NewSearchStore(db *DB) *SearchStore {
 func (s *SearchStore) SearchMessages(ctx context.Context, filter domain.SearchFilter) ([]domain.MessageID, error) {
 	query, args, err := searchQuery(filter)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("build search query: %w", err)
 	}
 
 	rows, err := s.db.reader.QueryContext(ctx, query, args...)

@@ -282,13 +282,13 @@ func TestSearchMessagesInvalid(t *testing.T) {
 	f := newFixture(t)
 
 	_, err := f.search.SearchMessages(t.Context(), domain.SearchFilter{Words: []string{"a"}})
-	require.Error(t, err)
+	require.EqualError(t, err, "build search query: limit must be greater than 0")
 
 	_, err = f.search.SearchMessages(t.Context(), domain.SearchFilter{
 		ColumnWords: []domain.ColumnWord{{Column: "body", Word: "a"}},
 		Limit:       10,
 	})
-	require.Error(t, err)
+	require.EqualError(t, err, `build search query: unknown search column "body"`)
 }
 
 func TestSearchMessagesRoles(t *testing.T) {
