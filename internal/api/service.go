@@ -13,6 +13,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 
+	"github.com/tuanvumaihuynh/inbie/internal/config"
 	"github.com/tuanvumaihuynh/inbie/internal/socket"
 	"github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1/inbiev1connect"
 )
@@ -26,19 +27,25 @@ type Config struct {
 
 // Service serves the core's Connect API on a Unix socket.
 type Service struct {
-	cfg    Config
-	logger *slog.Logger
+	cfg           Config
+	logger        *slog.Logger
+	configService *config.Service
 
 	stopped  chan struct{}
 	stopOnce sync.Once
 }
 
 // New creates the API service.
-func New(cfg Config, logger *slog.Logger) *Service {
+func New(
+	cfg Config,
+	logger *slog.Logger,
+	configService *config.Service,
+) *Service {
 	return &Service{
-		cfg:     cfg,
-		logger:  logger,
-		stopped: make(chan struct{}),
+		cfg:           cfg,
+		logger:        logger,
+		configService: configService,
+		stopped:       make(chan struct{}),
 	}
 }
 
@@ -89,16 +96,45 @@ func (s *Service) Stop() {
 func (s *Service) newHTTPServer() *http.Server {
 	server := connect.NewServer()
 	inbiev1connect.RegisterCoreServiceHandler(server, coreHandler{})
+	inbiev1connect.RegisterConfigServiceHandler(server, configHandler{
+		logger:        s.logger,
+		configService: s.configService,
+	})
+	inbiev1connect.RegisterEventServiceHandler(server, eventHandler{
+		configService: s.configService,
+		stopped:       s.stopped,
+	})
 
 	mux := http.NewServeMux()
 	connecthttp.Mount(mux, server)
 
 	return &http.Server{
-		Handler:           mux,
+		Handler:           s.withoutStreamDeadlines(mux),
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    1 << 20,
 	}
+}
+
+// withoutStreamDeadlines lifts the server's read and write timeouts for the event stream,
+// which stays open as long as the client wants it. The stream ends when Stop is called.
+func (s *Service) withoutStreamDeadlines(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == inbiev1connect.EventServiceStreamEventsProcedure {
+			controller := http.NewResponseController(w)
+			err := errors.Join(
+				controller.SetReadDeadline(time.Time{}),
+				controller.SetWriteDeadline(time.Time{}),
+			)
+			if err != nil {
+				s.logger.ErrorContext(r.Context(), "lift stream deadlines", slog.Any("error", err))
+				http.Error(w, "internal error", http.StatusInternalServerError)
+				return
+			}
+		}
+
+		next.ServeHTTP(w, r)
+	})
 }

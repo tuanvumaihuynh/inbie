@@ -67,7 +67,11 @@ func runServer(ctx context.Context, root *rootOptions, opts serverRunOptions) er
 		return fmt.Errorf("load config: %w", err)
 	}
 
-	apiService := api.New(api.Config{SocketPath: socketPath}, logger)
+	apiService := api.New(
+		api.Config{SocketPath: socketPath},
+		logger,
+		configService,
+	)
 
 	manager := service.NewManager(
 		configService,
