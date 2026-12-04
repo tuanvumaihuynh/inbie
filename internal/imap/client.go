@@ -5,15 +5,19 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	gomime "mime"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	goimap "github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
+	"github.com/emersion/go-message/charset"
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
+	"github.com/tuanvumaihuynh/inbie/internal/mime"
 )
 
 // ErrConnect is returned when the server cannot be reached or its TLS handshake fails.
@@ -45,6 +49,13 @@ type Mailbox struct {
 	Path string
 	// Role is nil for a mailbox with no special use the core keeps.
 	Role *domain.MailboxRole
+	// NoSelect is set for a name that holds no mail, such as a parent folder.
+	NoSelect bool
+	// Junk is set for the spam mailbox, which the core does not sync.
+	Junk bool
+	// Flagged is set for a virtual mailbox of the flagged mail, which holds copies of
+	// mail from other mailboxes.
+	Flagged bool
 }
 
 const defaultDialTimeout = 30 * time.Second
@@ -121,6 +132,8 @@ func (d *Dialer) Dial(ctx context.Context, server Server) (*Client, error) {
 	address := server.address()
 	netDialer := &net.Dialer{}
 
+	c := &Client{changed: make(chan struct{}, 1)}
+
 	var client *imapclient.Client
 	switch server.Security {
 	case domain.IMAPSecurityTLS:
@@ -134,7 +147,7 @@ func (d *Dialer) Dial(ctx context.Context, server Server) (*Client, error) {
 			return nil, fmt.Errorf("%w %s: %w", ErrConnect, address, err)
 		}
 
-		client = imapclient.New(conn, nil)
+		client = imapclient.New(conn, c.clientOptions(nil))
 	case domain.IMAPSecuritySTARTTLS:
 		conn, err := netDialer.DialContext(ctx, "tcp", address)
 		if err != nil {
@@ -142,7 +155,7 @@ func (d *Dialer) Dial(ctx context.Context, server Server) (*Client, error) {
 		}
 
 		stop := context.AfterFunc(ctx, func() { conn.Close() })
-		client, err = imapclient.NewStartTLS(conn, &imapclient.Options{TLSConfig: d.tlsConfig(server.Host)})
+		client, err = imapclient.NewStartTLS(conn, c.clientOptions(d.tlsConfig(server.Host)))
 		if !stop() {
 			err = errors.Join(err, ctx.Err())
 		}
@@ -158,7 +171,7 @@ func (d *Dialer) Dial(ctx context.Context, server Server) (*Client, error) {
 		return nil, fmt.Errorf("unknown security %q", server.Security)
 	}
 
-	c := &Client{client: client}
+	c.client = client
 	if err := c.run(ctx, client.WaitGreeting); err != nil {
 		client.Close()
 		return nil, fmt.Errorf("%w %s: read greeting: %w", ErrConnect, address, err)
@@ -204,9 +217,38 @@ func (d *Dialer) LoginAndListMailboxes(ctx context.Context, params LoginAndListM
 }
 
 // Client is a connection to an IMAP server. A command waits until it ends or ctx ends;
-// when ctx ends first, the connection is closed.
+// when ctx ends first, the connection is closed. A Client runs one command at a time.
 type Client struct {
 	client *imapclient.Client
+	// changed holds a value when the server reported new, removed or changed mail
+	// outside a command's own answer.
+	changed chan struct{}
+}
+
+func (c *Client) clientOptions(tlsConfig *tls.Config) *imapclient.Options {
+	return &imapclient.Options{
+		TLSConfig:   tlsConfig,
+		WordDecoder: &gomime.WordDecoder{CharsetReader: charset.Reader},
+		UnilateralDataHandler: &imapclient.UnilateralDataHandler{
+			Expunge: func(uint32) { c.markChanged() },
+			Mailbox: func(data *imapclient.UnilateralDataMailbox) {
+				if data.NumMessages != nil {
+					c.markChanged()
+				}
+			},
+			Fetch: func(msg *imapclient.FetchMessageData) {
+				_, _ = msg.Collect()
+				c.markChanged()
+			},
+		},
+	}
+}
+
+func (c *Client) markChanged() {
+	select {
+	case c.changed <- struct{}{}:
+	default:
+	}
 }
 
 // run runs f, closing the connection when ctx ends first.
@@ -287,6 +329,17 @@ var roles = map[goimap.MailboxAttr]domain.MailboxRole{
 
 func mailboxFromList(data *goimap.ListData) Mailbox {
 	mailbox := Mailbox{Path: data.Mailbox}
+	for _, attr := range data.Attrs {
+		switch attr {
+		case goimap.MailboxAttrNoSelect, goimap.MailboxAttrNonExistent:
+			mailbox.NoSelect = true
+		case goimap.MailboxAttrJunk:
+			mailbox.Junk = true
+		case goimap.MailboxAttrFlagged:
+			mailbox.Flagged = true
+		}
+	}
+
 	if strings.EqualFold(data.Mailbox, "INBOX") {
 		role := domain.MailboxRoleInbox
 		mailbox.Role = &role
@@ -302,4 +355,460 @@ func mailboxFromList(data *goimap.ListData) Mailbox {
 	}
 
 	return mailbox
+}
+
+// SupportsCondStore reports whether the server keeps a modification sequence per
+// message, so FetchFlags can ask for changed flags only.
+func (c *Client) SupportsCondStore() bool {
+	return c.client.Caps().Has(goimap.CapCondStore)
+}
+
+// MailboxState is how far a mailbox on the server has come.
+type MailboxState struct {
+	UIDValidity uint32
+	// UIDNext is the UID the next message will get, 0 when the server does not say.
+	UIDNext uint32
+	// HighestModSeq is 0 when the server keeps no modification sequences.
+	HighestModSeq uint64
+	NumMessages   uint32
+}
+
+// ExamineMailbox opens the mailbox at path read-only, so fetching never marks mail
+// read, and returns its state. Later fetches and searches read this mailbox.
+func (c *Client) ExamineMailbox(ctx context.Context, path string) (MailboxState, error) {
+	var data *goimap.SelectData
+	err := c.run(ctx, func() error {
+		var err error
+		data, err = c.client.Select(path, &goimap.SelectOptions{
+			ReadOnly:  true,
+			CondStore: c.SupportsCondStore(),
+		}).Wait()
+
+		return err
+	})
+	if err != nil {
+		return MailboxState{}, fmt.Errorf("examine mailbox %q: %w", path, err)
+	}
+
+	return MailboxState{
+		UIDValidity:   data.UIDValidity,
+		UIDNext:       uint32(data.UIDNext),
+		HighestModSeq: data.HighestModSeq,
+		NumMessages:   data.NumMessages,
+	}, nil
+}
+
+// SearchUIDs returns the UIDs from from up in the open mailbox, in ascending order.
+func (c *Client) SearchUIDs(ctx context.Context, from uint32) ([]uint32, error) {
+	if from == 0 {
+		from = 1
+	}
+
+	var data *goimap.SearchData
+	err := c.run(ctx, func() error {
+		var options *goimap.SearchOptions
+		if caps := c.client.Caps(); caps.Has(goimap.CapESearch) || caps.Has(goimap.CapIMAP4rev2) {
+			options = &goimap.SearchOptions{ReturnAll: true}
+		}
+
+		var err error
+		data, err = c.client.UIDSearch(&goimap.SearchCriteria{
+			UID: []goimap.UIDSet{{{Start: goimap.UID(from), Stop: 0}}},
+		}, options).Wait()
+
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("search uids: %w", err)
+	}
+
+	// "from:*" also matches the last message when its UID is below from.
+	all := data.AllUIDs()
+	uids := make([]uint32, 0, len(all))
+	for _, uid := range all {
+		if uint32(uid) >= from {
+			uids = append(uids, uint32(uid))
+		}
+	}
+
+	slices.Sort(uids)
+
+	return uids, nil
+}
+
+// MessageHeader is what the core keeps of a message before its body: its flags,
+// envelope, size and structure.
+type MessageHeader struct {
+	UID          uint32
+	Flags        domain.MessageFlags
+	InternalDate time.Time
+	Size         int64
+	Envelope     mime.Envelope
+	// HeaderFields are the raw mime.HeaderFields of the header.
+	HeaderFields []byte
+	Structure    mime.Part
+	// Gmail is nil on servers without Gmail's extensions.
+	Gmail *GmailItems
+}
+
+// FetchHeaders fetches the headers of the messages with uids in the open mailbox. A
+// UID the server no longer has is left out.
+func (c *Client) FetchHeaders(ctx context.Context, uids []uint32) ([]MessageHeader, error) {
+	if len(uids) == 0 {
+		return nil, nil
+	}
+
+	options := &goimap.FetchOptions{
+		UID:           true,
+		Flags:         true,
+		InternalDate:  true,
+		RFC822Size:    true,
+		Envelope:      true,
+		BodyStructure: &goimap.FetchItemBodyStructure{Extended: true},
+		BodySection: []*goimap.FetchItemBodySection{{
+			Specifier:    goimap.PartSpecifierHeader,
+			HeaderFields: mime.HeaderFields,
+			Peek:         true,
+		}},
+	}
+	gmail := c.SupportsGmail()
+	if gmail {
+		options.GmailMsgID = true
+		options.GmailThrID = true
+		options.GmailLabels = true
+	}
+
+	bufs, err := c.fetch(ctx, uidSet(uids), options)
+	if err != nil {
+		return nil, fmt.Errorf("fetch headers: %w", err)
+	}
+
+	headers := make([]MessageHeader, 0, len(bufs))
+	for _, buf := range bufs {
+		if buf.UID == 0 {
+			continue
+		}
+
+		header := MessageHeader{
+			UID:          uint32(buf.UID),
+			Flags:        flagsFromIMAP(buf.Flags),
+			InternalDate: buf.InternalDate,
+			Size:         buf.RFC822Size,
+			Structure:    partFromIMAP(buf.BodyStructure),
+		}
+		if buf.Envelope != nil {
+			header.Envelope = envelopeFromIMAP(buf.Envelope)
+		}
+
+		for _, section := range buf.BodySection {
+			if section.Section != nil && section.Section.Specifier == goimap.PartSpecifierHeader {
+				header.HeaderFields = section.Bytes
+			}
+		}
+
+		if gmail {
+			header.Gmail, err = gmailItemsFromBuffer(buf)
+			if err != nil {
+				return nil, fmt.Errorf("fetch headers: %w", err)
+			}
+		}
+
+		headers = append(headers, header)
+	}
+
+	return headers, nil
+}
+
+// MessageFlags are the flags of one message, and its Gmail labels on Gmail.
+type MessageFlags struct {
+	UID   uint32
+	Flags domain.MessageFlags
+	// GmailLabels is nil on servers without Gmail's extensions.
+	GmailLabels []string
+}
+
+// FetchFlags fetches the flags of every message in the open mailbox, or, when
+// changedSince is not 0 and the server supports CONDSTORE, of the messages whose flags
+// changed after that modification sequence.
+func (c *Client) FetchFlags(ctx context.Context, changedSince uint64) ([]MessageFlags, error) {
+	options := &goimap.FetchOptions{UID: true, Flags: true}
+	if changedSince != 0 && c.SupportsCondStore() {
+		options.ChangedSince = changedSince
+	}
+
+	gmail := c.SupportsGmail()
+	if gmail {
+		options.GmailLabels = true
+	}
+
+	bufs, err := c.fetch(ctx, goimap.UIDSet{{Start: 1, Stop: 0}}, options)
+	if err != nil {
+		return nil, fmt.Errorf("fetch flags: %w", err)
+	}
+
+	flags := make([]MessageFlags, 0, len(bufs))
+	for _, buf := range bufs {
+		if buf.UID == 0 {
+			continue
+		}
+
+		f := MessageFlags{UID: uint32(buf.UID), Flags: flagsFromIMAP(buf.Flags)}
+		if gmail {
+			f.GmailLabels = buf.GmailLabels
+			if f.GmailLabels == nil {
+				f.GmailLabels = []string{}
+			}
+		}
+
+		flags = append(flags, f)
+	}
+
+	return flags, nil
+}
+
+// FetchStructures fetches the MIME structure of the messages with uids in the open
+// mailbox, by UID.
+func (c *Client) FetchStructures(ctx context.Context, uids []uint32) (map[uint32]mime.Part, error) {
+	if len(uids) == 0 {
+		return map[uint32]mime.Part{}, nil
+	}
+
+	bufs, err := c.fetch(ctx, uidSet(uids), &goimap.FetchOptions{
+		UID:           true,
+		BodyStructure: &goimap.FetchItemBodyStructure{Extended: true},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("fetch structures: %w", err)
+	}
+
+	structures := make(map[uint32]mime.Part, len(bufs))
+	for _, buf := range bufs {
+		if buf.UID != 0 && buf.BodyStructure != nil {
+			structures[uint32(buf.UID)] = partFromIMAP(buf.BodyStructure)
+		}
+	}
+
+	return structures, nil
+}
+
+// FetchPartsParams names the parts to fetch: the same parts of each message.
+type FetchPartsParams struct {
+	UIDs  []uint32
+	Paths [][]int
+	// MaxBytes cuts each part short after that many bytes.
+	MaxBytes int64
+}
+
+// FetchParts fetches parts of messages in the open mailbox without marking them read,
+// still in their transfer encoding. The result maps each UID to the data of each path,
+// in the order of params.Paths; a part the server did not send is nil.
+func (c *Client) FetchParts(ctx context.Context, params FetchPartsParams) (map[uint32][][]byte, error) {
+	if len(params.UIDs) == 0 || len(params.Paths) == 0 {
+		return map[uint32][][]byte{}, nil
+	}
+
+	options := &goimap.FetchOptions{UID: true}
+	for _, path := range params.Paths {
+		options.BodySection = append(options.BodySection, &goimap.FetchItemBodySection{
+			Part:    path,
+			Peek:    true,
+			Partial: &goimap.SectionPartial{Offset: 0, Size: params.MaxBytes},
+		})
+	}
+
+	bufs, err := c.fetch(ctx, uidSet(params.UIDs), options)
+	if err != nil {
+		return nil, fmt.Errorf("fetch parts: %w", err)
+	}
+
+	parts := make(map[uint32][][]byte, len(bufs))
+	for _, buf := range bufs {
+		if buf.UID == 0 {
+			continue
+		}
+
+		data := make([][]byte, len(params.Paths))
+		for _, section := range buf.BodySection {
+			if section.Section == nil || section.Section.Specifier != goimap.PartSpecifierNone {
+				continue
+			}
+
+			for i, path := range params.Paths {
+				if slices.Equal(path, section.Section.Part) {
+					data[i] = section.Bytes
+				}
+			}
+		}
+
+		parts[uint32(buf.UID)] = data
+	}
+
+	return parts, nil
+}
+
+func (c *Client) fetch(ctx context.Context, uids goimap.UIDSet, options *goimap.FetchOptions) ([]*imapclient.FetchMessageBuffer, error) {
+	var bufs []*imapclient.FetchMessageBuffer
+	err := c.run(ctx, func() error {
+		var err error
+		bufs, err = c.client.Fetch(uids, options).Collect()
+
+		return err
+	})
+
+	return bufs, err
+}
+
+// idleDoneTimeout limits how long the server may take to end IDLE.
+const idleDoneTimeout = 30 * time.Second
+
+// Idle waits in the open mailbox until the server reports new, removed or changed mail,
+// or timeout passes, and returns nil. It returns at once when the server reported a
+// change since the last Idle. When ctx ends, the connection is closed.
+func (c *Client) Idle(ctx context.Context, timeout time.Duration) error {
+	select {
+	case <-c.changed:
+		return nil
+	default:
+	}
+
+	var idle *imapclient.IdleCommand
+	err := c.run(ctx, func() error {
+		var err error
+		idle, err = c.client.Idle()
+
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("start idle: %w", err)
+	}
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+
+	select {
+	case <-ctx.Done():
+	case <-c.changed:
+	case <-timer.C:
+	case <-c.client.Closed():
+	}
+
+	if err := idle.Close(); err != nil {
+		return fmt.Errorf("stop idle: %w", err)
+	}
+
+	waitCtx, cancel := context.WithTimeout(ctx, idleDoneTimeout)
+	defer cancel()
+
+	if err := c.run(waitCtx, idle.Wait); err != nil {
+		return fmt.Errorf("stop idle: %w", err)
+	}
+
+	return nil
+}
+
+func uidSet(uids []uint32) goimap.UIDSet {
+	var set goimap.UIDSet
+	for _, uid := range uids {
+		set.AddNum(goimap.UID(uid))
+	}
+
+	return set
+}
+
+func flagsFromIMAP(flags []goimap.Flag) domain.MessageFlags {
+	var f domain.MessageFlags
+	for _, flag := range flags {
+		switch {
+		case strings.EqualFold(string(flag), string(goimap.FlagSeen)):
+			f.Seen = true
+		case strings.EqualFold(string(flag), string(goimap.FlagFlagged)):
+			f.Flagged = true
+		}
+	}
+
+	return f
+}
+
+func envelopeFromIMAP(e *goimap.Envelope) mime.Envelope {
+	return mime.Envelope{
+		Date:      e.Date,
+		Subject:   e.Subject,
+		From:      addressesFromIMAP(e.From),
+		To:        addressesFromIMAP(e.To),
+		Cc:        addressesFromIMAP(e.Cc),
+		Bcc:       addressesFromIMAP(e.Bcc),
+		InReplyTo: e.InReplyTo,
+		MessageID: e.MessageID,
+	}
+}
+
+func addressesFromIMAP(list []goimap.Address) []mime.Address {
+	var addresses []mime.Address
+	for _, a := range list {
+		if email := a.Addr(); email != "" {
+			addresses = append(addresses, mime.Address{Name: a.Name, Email: email})
+		}
+	}
+
+	return addresses
+}
+
+// partFromIMAP turns a BODYSTRUCTURE into a mime.Part, numbering the parts as IMAP
+// does: a message that is not multipart has one part, 1.
+func partFromIMAP(bs goimap.BodyStructure) mime.Part {
+	if single, ok := bs.(*goimap.BodyStructureSinglePart); ok {
+		return singlePartFromIMAP(single, []int{1})
+	}
+
+	return multiPartFromIMAP(bs, nil)
+}
+
+func multiPartFromIMAP(bs goimap.BodyStructure, path []int) mime.Part {
+	switch bs := bs.(type) {
+	case *goimap.BodyStructureSinglePart:
+		return singlePartFromIMAP(bs, path)
+	case *goimap.BodyStructureMultiPart:
+		part := mime.Part{Path: path, MediaType: bs.MediaType()}
+		if bs.Extended != nil {
+			part.Params = lowerKeys(bs.Extended.Params)
+		}
+
+		for i, child := range bs.Children {
+			childPath := append(slices.Clone(path), i+1)
+			part.Parts = append(part.Parts, multiPartFromIMAP(child, childPath))
+		}
+
+		return part
+	default:
+		return mime.Part{Path: path}
+	}
+}
+
+func singlePartFromIMAP(bs *goimap.BodyStructureSinglePart, path []int) mime.Part {
+	part := mime.Part{
+		Path:      path,
+		MediaType: bs.MediaType(),
+		Params:    lowerKeys(bs.Params),
+		Encoding:  strings.ToLower(bs.Encoding),
+		Filename:  bs.Filename(),
+		Size:      int64(bs.Size),
+	}
+	if d := bs.Disposition(); d != nil {
+		part.Disposition = strings.ToLower(d.Value)
+	}
+
+	return part
+}
+
+func lowerKeys(m map[string]string) map[string]string {
+	if m == nil {
+		return nil
+	}
+
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[strings.ToLower(k)] = v
+	}
+
+	return out
 }

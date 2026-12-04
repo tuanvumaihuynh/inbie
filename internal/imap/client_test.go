@@ -2,15 +2,7 @@ package imap_test
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
-	"io"
-	"log"
-	"math/big"
 	"net"
 	"sync"
 	"testing"
@@ -18,17 +10,18 @@ import (
 
 	goimap "github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapserver"
-	"github.com/emersion/go-imap/v2/imapserver/imapmemserver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/imap"
+	"github.com/tuanvumaihuynh/inbie/internal/imap/imaptest"
+	"github.com/tuanvumaihuynh/inbie/internal/mime"
 )
 
 const (
-	testUser     = "ana@stint.dev"
-	testPassword = "app-password"
+	testUser     = imaptest.User
+	testPassword = imaptest.Password
 )
 
 var gmailMailboxes = []goimap.ListData{
@@ -106,12 +99,6 @@ type serverOptions struct {
 func startServer(t *testing.T, opts serverOptions) (*testServer, *tls.Config) {
 	t.Helper()
 
-	cert, pool := newCertificate(t)
-	serverTLS := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
-
-	mem := imapmemserver.New()
-	mem.AddUser(imapmemserver.NewUser(testUser, testPassword))
-
 	caps := opts.caps
 	if caps == nil {
 		caps = goimap.CapSet{
@@ -122,63 +109,16 @@ func startServer(t *testing.T, opts serverOptions) (*testServer, *tls.Config) {
 	}
 
 	ts := &testServer{mailboxes: gmailMailboxes}
-	serverOpts := &imapserver.Options{
-		NewSession: func(*imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
-			return &listSession{Session: mem.NewSession(), server: ts}, nil, nil
+	server := imaptest.Start(t, imaptest.Options{
+		Security: opts.security,
+		Caps:     caps,
+		WrapSession: func(session imapserver.Session) imapserver.Session {
+			return &listSession{Session: session, server: ts}
 		},
-		Caps:   caps,
-		Logger: log.New(io.Discard, "", 0),
-	}
-
-	var ln net.Listener
-	var err error
-	switch opts.security {
-	case domain.IMAPSecurityTLS:
-		ln, err = tls.Listen("tcp", "127.0.0.1:0", serverTLS)
-	case domain.IMAPSecuritySTARTTLS:
-		serverOpts.TLSConfig = serverTLS
-		ln, err = net.Listen("tcp", "127.0.0.1:0")
-	}
-	require.NoError(t, err)
-
-	server := imapserver.New(serverOpts)
-	go func() {
-		_ = server.Serve(ln)
-	}()
-	t.Cleanup(func() {
-		_ = server.Close()
 	})
+	ts.server = server.Server
 
-	ts.server = imap.Server{Host: "127.0.0.1", Port: ln.Addr().(*net.TCPAddr).Port, Security: opts.security}
-
-	return ts, &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
-}
-
-func newCertificate(t *testing.T) (tls.Certificate, *x509.CertPool) {
-	t.Helper()
-
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	require.NoError(t, err)
-
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "inbie test"},
-		IPAddresses:  []net.IP{net.IPv4(127, 0, 0, 1)},
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Hour),
-		KeyUsage:     x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-	}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
-	require.NoError(t, err)
-
-	parsed, err := x509.ParseCertificate(der)
-	require.NoError(t, err)
-
-	pool := x509.NewCertPool()
-	pool.AddCert(parsed)
-
-	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: parsed}, pool
+	return ts, server.TLSConfig
 }
 
 func newDialer(t *testing.T, opts ...imap.Option) *imap.Dialer {
@@ -196,11 +136,11 @@ func role(r domain.MailboxRole) *domain.MailboxRole {
 
 var wantGmailMailboxes = []imap.Mailbox{
 	{Path: "INBOX", Role: role(domain.MailboxRoleInbox)},
-	{Path: "[Gmail]"},
+	{Path: "[Gmail]", NoSelect: true},
 	{Path: "[Gmail]/All Mail", Role: role(domain.MailboxRoleAll)},
 	{Path: "[Gmail]/Drafts", Role: role(domain.MailboxRoleDrafts)},
 	{Path: "[Gmail]/Sent Mail", Role: role(domain.MailboxRoleSent)},
-	{Path: "[Gmail]/Spam"},
+	{Path: "[Gmail]/Spam", Junk: true},
 	{Path: "[Gmail]/Trash", Role: role(domain.MailboxRoleTrash)},
 	{Path: "Receipts"},
 }
@@ -330,4 +270,180 @@ func TestDialUnknownSecurity(t *testing.T) {
 func TestNewDialerRejectsZeroTimeout(t *testing.T) {
 	_, err := imap.NewDialer(imap.DialTimeout(0))
 	require.EqualError(t, err, "new dialer: dial timeout must be positive")
+}
+
+func dialAndLogin(t *testing.T, server imap.Server, tlsConfig *tls.Config) *imap.Client {
+	t.Helper()
+
+	client, err := newDialer(t, imap.TLSConfig(tlsConfig)).Dial(t.Context(), server)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = client.Close()
+	})
+
+	require.NoError(t, client.Login(t.Context(), imaptest.User, imaptest.Password))
+
+	return client
+}
+
+const multipartMessage = "From: Lena Hoffmann <lena@nordicstudio.co>\r\n" +
+	"To: ana@stint.dev\r\n" +
+	"Delivered-To: support@stint.dev\r\n" +
+	"Subject: =?UTF-8?Q?R=C3=A9sum=C3=A9?=\r\n" +
+	"Date: Wed, 03 Dec 2026 09:41:00 +0000\r\n" +
+	"Message-ID: <b2@nordicstudio.co>\r\n" +
+	"In-Reply-To: <a1@stint.dev>\r\n" +
+	"References: <a0@stint.dev> <a1@stint.dev>\r\n" +
+	"MIME-Version: 1.0\r\n" +
+	"Content-Type: multipart/mixed; boundary=b\r\n" +
+	"\r\n" +
+	"--b\r\n" +
+	"Content-Type: text/plain; charset=utf-8\r\n" +
+	"\r\n" +
+	"The resume is attached.\r\n" +
+	"--b\r\n" +
+	"Content-Type: application/pdf; name=cv.pdf\r\n" +
+	"Content-Disposition: attachment; filename=cv.pdf\r\n" +
+	"Content-Transfer-Encoding: base64\r\n" +
+	"\r\n" +
+	"JVBERi0xLjQK\r\n" +
+	"--b--\r\n"
+
+func plainMessage(subject string) []byte {
+	return []byte("From: ops@stint.dev\r\nTo: ana@stint.dev\r\nSubject: " + subject + "\r\n\r\nHello there.\r\n")
+}
+
+func TestExamineSearchAndFetch(t *testing.T) {
+	server := imaptest.Start(t, imaptest.Options{})
+	received := time.Date(2026, 12, 3, 9, 42, 0, 0, time.UTC)
+	server.Append(t, "INBOX", []byte(multipartMessage), received, goimap.FlagSeen)
+	server.Append(t, "INBOX", plainMessage("two"), received.Add(time.Minute), goimap.FlagFlagged)
+	server.Append(t, "INBOX", plainMessage("three"), received.Add(2*time.Minute))
+
+	client := dialAndLogin(t, server.Server, server.TLSConfig)
+	assert.False(t, client.SupportsCondStore())
+	assert.False(t, client.SupportsGmail())
+
+	state, err := client.ExamineMailbox(t.Context(), "INBOX")
+	require.NoError(t, err)
+	assert.NotZero(t, state.UIDValidity)
+	assert.Equal(t, imap.MailboxState{UIDValidity: state.UIDValidity, UIDNext: 4, NumMessages: 3}, state)
+
+	uids, err := client.SearchUIDs(t.Context(), 1)
+	require.NoError(t, err)
+	assert.Equal(t, []uint32{1, 2, 3}, uids)
+
+	uids, err = client.SearchUIDs(t.Context(), 3)
+	require.NoError(t, err)
+	assert.Equal(t, []uint32{3}, uids)
+
+	uids, err = client.SearchUIDs(t.Context(), 10)
+	require.NoError(t, err)
+	assert.Empty(t, uids, "the last message is not above 10")
+
+	headers, err := client.FetchHeaders(t.Context(), []uint32{1, 3, 99})
+	require.NoError(t, err)
+	require.Len(t, headers, 2)
+
+	first := headers[0]
+	assert.Equal(t, uint32(1), first.UID)
+	assert.Equal(t, domain.MessageFlags{Seen: true}, first.Flags)
+	assert.True(t, received.Equal(first.InternalDate))
+	assert.Equal(t, int64(len(multipartMessage)), first.Size)
+	assert.Equal(t, "Résumé", first.Envelope.Subject)
+	assert.Equal(t, []mime.Address{{Name: "Lena Hoffmann", Email: "lena@nordicstudio.co"}}, first.Envelope.From)
+	assert.Equal(t, "b2@nordicstudio.co", first.Envelope.MessageID)
+	assert.Equal(t, []string{"a1@stint.dev"}, first.Envelope.InReplyTo)
+	assert.Contains(t, string(first.HeaderFields), "Delivered-To: support@stint.dev")
+	assert.Contains(t, string(first.HeaderFields), "References: <a0@stint.dev> <a1@stint.dev>")
+	assert.NotContains(t, string(first.HeaderFields), "Subject")
+	assert.Nil(t, first.Gmail)
+
+	assert.Equal(t, "multipart/mixed", first.Structure.MediaType)
+	require.Len(t, first.Structure.Parts, 2)
+	assert.Equal(t, []int{1}, first.Structure.Parts[0].Path)
+	assert.Equal(t, "text/plain", first.Structure.Parts[0].MediaType)
+	assert.Equal(t, "utf-8", first.Structure.Parts[0].Params["charset"])
+	assert.Equal(t, []string{"cv.pdf"}, first.Structure.AttachmentNames())
+	assert.Equal(t, "base64", first.Structure.Parts[1].Encoding)
+
+	assert.Equal(t, uint32(3), headers[1].UID)
+	assert.Equal(t, []int{1}, headers[1].Structure.Path)
+	assert.Equal(t, "text/plain", headers[1].Structure.MediaType)
+
+	flags, err := client.FetchFlags(t.Context(), 0)
+	require.NoError(t, err)
+	assert.Equal(t, []imap.MessageFlags{
+		{UID: 1, Flags: domain.MessageFlags{Seen: true}},
+		{UID: 2, Flags: domain.MessageFlags{Flagged: true}},
+		{UID: 3},
+	}, flags)
+
+	structures, err := client.FetchStructures(t.Context(), []uint32{1, 2})
+	require.NoError(t, err)
+	assert.Len(t, structures, 2)
+	assert.Equal(t, first.Structure, structures[1])
+
+	parts, err := client.FetchParts(t.Context(), imap.FetchPartsParams{
+		UIDs:     []uint32{1},
+		Paths:    [][]int{{1}, {2}},
+		MaxBytes: 8,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, map[uint32][][]byte{1: {[]byte("The resu"), []byte("JVBERi0x")}}, parts)
+
+	parts, err = client.FetchParts(t.Context(), imap.FetchPartsParams{UIDs: []uint32{3}, Paths: [][]int{{1}}, MaxBytes: 1 << 20})
+	require.NoError(t, err)
+	assert.Equal(t, "Hello there.\r\n", string(parts[3][0]))
+
+	state, err = client.ExamineMailbox(t.Context(), "INBOX")
+	require.NoError(t, err)
+	flags, err = client.FetchFlags(t.Context(), 0)
+	require.NoError(t, err)
+	assert.False(t, flags[2].Flags.Seen, "fetching never marks mail read")
+}
+
+func TestIdle(t *testing.T) {
+	server := imaptest.Start(t, imaptest.Options{})
+	client := dialAndLogin(t, server.Server, server.TLSConfig)
+
+	_, err := client.ExamineMailbox(t.Context(), "INBOX")
+	require.NoError(t, err)
+
+	start := time.Now()
+	require.NoError(t, client.Idle(t.Context(), 50*time.Millisecond))
+	assert.GreaterOrEqual(t, time.Since(start), 50*time.Millisecond, "nothing changed, so it waits until the timeout")
+
+	done := make(chan error, 1)
+	go func() {
+		done <- client.Idle(t.Context(), time.Minute)
+	}()
+
+	time.Sleep(50 * time.Millisecond)
+	server.Append(t, "INBOX", plainMessage("new"), time.Now())
+
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("idle did not return after new mail")
+	}
+
+	uids, err := client.SearchUIDs(t.Context(), 1)
+	require.NoError(t, err)
+	assert.Equal(t, []uint32{1}, uids, "the connection works after idle")
+}
+
+func TestIdleStopsWhenContextEnds(t *testing.T) {
+	server := imaptest.Start(t, imaptest.Options{})
+	client := dialAndLogin(t, server.Server, server.TLSConfig)
+
+	_, err := client.ExamineMailbox(t.Context(), "INBOX")
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+
+	err = client.Idle(ctx, time.Minute)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 }
