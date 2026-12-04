@@ -58,6 +58,42 @@ func TestApply(t *testing.T) {
 			want:  "[spaces.a]\ncolor = \"blue\"\n",
 		},
 		{
+			name:  "remove a key keeps the other lines",
+			data:  "# my spaces\n[spaces.work]\ncolor = \"blue\" # team color\nsymbol = \"briefcase\"\naliases = [\"a@x.com\"]\n",
+			edits: []config.Edit{config.RemoveKey{Section: "spaces", ID: "work", Key: "symbol"}},
+			want:  "# my spaces\n[spaces.work]\ncolor = \"blue\" # team color\naliases = [\"a@x.com\"]\n",
+		},
+		{
+			name:  "remove a key with its comment and trailing comment",
+			data:  "[spaces.work]\ncolor = \"blue\"\n# the icon\nsymbol = \"briefcase\" # for now\n\n[spaces.side]\ncolor = \"red\"\n",
+			edits: []config.Edit{config.RemoveKey{Section: "spaces", ID: "work", Key: "symbol"}},
+			want:  "[spaces.work]\ncolor = \"blue\"\n\n[spaces.side]\ncolor = \"red\"\n",
+		},
+		{
+			name:  "remove a multi-line array",
+			data:  "[spaces.work]\ncolor = \"blue\"\naliases = [\n  \"a@x.com\", # first\n  \"b@x.com\",\n]\nsymbol = \"briefcase\"\n",
+			edits: []config.Edit{config.RemoveKey{Section: "spaces", ID: "work", Key: "aliases"}},
+			want:  "[spaces.work]\ncolor = \"blue\"\nsymbol = \"briefcase\"\n",
+		},
+		{
+			name:  "remove the last key of the file without a newline",
+			data:  "[spaces.work]\ncolor = \"blue\"\nsymbol = \"briefcase\"",
+			edits: []config.Edit{config.RemoveKey{Section: "spaces", ID: "work", Key: "symbol"}},
+			want:  "[spaces.work]\ncolor = \"blue\"\n",
+		},
+		{
+			name:  "remove a key only from its own table",
+			data:  "[spaces.a]\ncolor = \"blue\"\n\n[spaces.b]\ncolor = \"red\"\n",
+			edits: []config.Edit{config.RemoveKey{Section: "spaces", ID: "b", Key: "color"}},
+			want:  "[spaces.a]\ncolor = \"blue\"\n\n[spaces.b]\n",
+		},
+		{
+			name:  "remove a missing key changes nothing",
+			data:  "[spaces.work]\ncolor = \"blue\"\n",
+			edits: []config.Edit{config.RemoveKey{Section: "spaces", ID: "work", Key: "symbol"}},
+			want:  "[spaces.work]\ncolor = \"blue\"\n",
+		},
+		{
 			name:  "escape a string",
 			data:  "[spaces.work]\nsymbol = \"x\"\n",
 			edits: []config.Edit{config.SetValue{Section: "spaces", ID: "work", Key: "symbol", Value: "a \"b\" \\ c"}},
@@ -91,6 +127,9 @@ func TestApplyFailsOnMissingOrDuplicateTable(t *testing.T) {
 	require.ErrorIs(t, err, config.ErrTableNotFound)
 
 	_, err = config.Apply(data, config.RemoveTable{Section: "spaces", ID: "side"})
+	require.ErrorIs(t, err, config.ErrTableNotFound)
+
+	_, err = config.Apply(data, config.RemoveKey{Section: "spaces", ID: "side", Key: "color"})
 	require.ErrorIs(t, err, config.ErrTableNotFound)
 
 	_, err = config.Apply(data, config.AddTable{Section: "spaces", ID: "work"})

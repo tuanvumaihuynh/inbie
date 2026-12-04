@@ -44,6 +44,14 @@ type RemoveTable struct {
 	ID      string
 }
 
+// RemoveKey removes the key of the table [Section.ID], with the comment lines right
+// above it. A key the table does not have is left alone.
+type RemoveKey struct {
+	Section string
+	ID      string
+	Key     string
+}
+
 // KeyValue is one line of a new table.
 type KeyValue struct {
 	Key   string
@@ -130,6 +138,22 @@ func (e RemoveTable) apply(data []byte, doc *document) ([]byte, error) {
 	}
 
 	return splice(data, start, t.end, ""), nil
+}
+
+func (e RemoveKey) apply(data []byte, doc *document) ([]byte, error) {
+	t := doc.table(e.Section, e.ID)
+	if t == nil {
+		return nil, fmt.Errorf("%s: %w", tableName(e.Section, e.ID), ErrTableNotFound)
+	}
+
+	kv := t.keyValue(e.Key)
+	if kv == nil {
+		return data, nil
+	}
+
+	start := commentStart(data, lineStart(data, kv.start))
+
+	return splice(data, start, lineEnd(data, kv.end), ""), nil
 }
 
 type document struct {
@@ -278,26 +302,58 @@ func quoteKey(key string) string {
 // encodeKeyValue writes key = value the way people write TOML by hand: basic strings
 // in double quotes and arrays on one line.
 func encodeKeyValue(key string, value any) (string, error) {
-	var encoded string
+	encoded, err := encodeValue(value)
+	if err != nil {
+		return "", fmt.Errorf("encode %s: %w", key, err)
+	}
 
+	return quoteKey(key) + " = " + encoded, nil
+}
+
+func encodeValue(value any) (string, error) {
 	switch v := value.(type) {
 	case string:
-		encoded = encodeString(v)
+		return encodeString(v), nil
 	case bool:
-		encoded = strconv.FormatBool(v)
+		return strconv.FormatBool(v), nil
 	case int:
-		encoded = strconv.Itoa(v)
+		return strconv.Itoa(v), nil
 	case []string:
 		items := make([]string, len(v))
 		for i, item := range v {
 			items[i] = encodeString(item)
 		}
-		encoded = "[" + strings.Join(items, ", ") + "]"
-	default:
-		return "", fmt.Errorf("encode %s: unsupported value type %T", key, value)
-	}
 
-	return quoteKey(key) + " = " + encoded, nil
+		return "[" + strings.Join(items, ", ") + "]", nil
+	default:
+		return "", fmt.Errorf("unsupported value type %T", value)
+	}
+}
+
+// sameValue reports whether two values would be written the same, so a nil list and an
+// empty one are equal.
+func sameValue(a, b any) bool {
+	encodedA, errA := encodeValue(a)
+	encodedB, errB := encodeValue(b)
+
+	return errA == nil && errB == nil && encodedA == encodedB
+}
+
+// isEmpty reports whether a value is the zero of its type, which a put leaves out of the
+// file.
+func isEmpty(value any) bool {
+	switch v := value.(type) {
+	case string:
+		return v == ""
+	case bool:
+		return !v
+	case int:
+		return v == 0
+	case []string:
+		return len(v) == 0
+	default:
+		return false
+	}
 }
 
 func encodeString(s string) string {

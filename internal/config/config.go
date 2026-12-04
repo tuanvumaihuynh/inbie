@@ -31,6 +31,27 @@ type Grant struct {
 	OTP    bool     `toml:"otp"`
 }
 
+func (s Space) values() []KeyValue {
+	return []KeyValue{
+		{Key: "color", Value: s.Color},
+		{Key: "symbol", Value: s.Symbol},
+		{Key: "aliases", Value: s.Aliases},
+	}
+}
+
+func (s Split) values() []KeyValue {
+	return []KeyValue{
+		{Key: "from", Value: s.From},
+	}
+}
+
+func (g Grant) values() []KeyValue {
+	return []KeyValue{
+		{Key: "spaces", Value: g.Spaces},
+		{Key: "otp", Value: g.OTP},
+	}
+}
+
 // Colors are the Space colors the app can show.
 var Colors = []string{"blue", "purple", "pink", "red", "orange", "yellow", "green", "teal", "indigo", "gray"}
 
