@@ -142,6 +142,19 @@ func TestLoadReportsProblemsWithLines(t *testing.T) {
 			want: []config.Problem{{Severity: config.SeverityError, Line: 2, Column: 9, Message: `space "work": color must be a string`}},
 		},
 		{
+			name: "dotted key conflict before a key set twice",
+			data: "splits.feeds.from = [\"a@b.com\"]\nsplits.feeds.from.extra = 1\n\n[splits.news]\nfrom = [\"a@b.com\"]\nfrom = [\"b@b.com\"]\n",
+			want: []config.Problem{{Severity: config.SeverityError, Line: 2, Column: 1, Message: "key from is already defined"}},
+		},
+		{
+			name: "quoted table name defined twice",
+			data: "[splits.\"as a value\"]\nfrom = [\"a@b.com\"]\n\n[splits.\"as a value\"]\nfrom = [\"b@b.com\"]\n",
+			want: []config.Problem{
+				{Severity: config.SeverityError, Line: 4, Column: 9, Message: `[splits."as a value"] is defined twice`},
+				{Severity: config.SeverityError, Line: 5, Column: 1, Message: `split "as a value": from is set twice`},
+			},
+		},
+		{
 			name: "section set as a value and a table",
 			data: "splits = { feeds = { from = [\"a@b.com\"] } }\n[splits.news]\nfrom = [\"b@b.com\"]\n",
 			want: []config.Problem{{Severity: config.SeverityError, Line: 2, Column: 2, Message: "key splits already exists as a value"}},

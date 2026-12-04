@@ -29,7 +29,7 @@ func Load(data []byte) (Config, []Problem) {
 	decoder := toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields()
 	if err := decoder.Decode(&cfg); err != nil {
 		if parseErr == nil && isDuplicate(err) {
-			if duplicates := checkDuplicates(doc); len(duplicates) > 0 {
+			if duplicates := checkDuplicates(doc); coversDecodeError(duplicates, err) {
 				return Config{}, append(keyProblems, duplicates...)
 			}
 		}
@@ -81,9 +81,9 @@ func checkKeyNames(doc *document) []Problem {
 }
 
 // isDuplicate reports whether the decoder failed on a key or table header written a
-// second time. go-toml has no error type for it, so its message is matched: "key x is
-// already defined" and "table x already exists". A table reopened after an inline table
-// ("already exists as a value") is left to the decoder's message, which points at it.
+// second time. go-toml has no error type for it, so the end of its message is matched:
+// "key x is already defined" and "table x already exists". A table reopened after an
+// inline table ("already exists as a value") is left to the decoder's message.
 func isDuplicate(err error) bool {
 	var decodeErr *toml.DecodeError
 	if !errors.As(err, &decodeErr) {
@@ -91,11 +91,21 @@ func isDuplicate(err error) bool {
 	}
 
 	message := decodeErr.Error()
-	if strings.Contains(message, "as a value") {
+
+	return strings.HasSuffix(message, "is already defined") || strings.HasSuffix(message, "already exists")
+}
+
+// coversDecodeError reports whether duplicates include one on the line where the decoder
+// stopped, so they explain its error rather than hide a different one.
+func coversDecodeError(duplicates []Problem, err error) bool {
+	var decodeErr *toml.DecodeError
+	if !errors.As(err, &decodeErr) {
 		return false
 	}
 
-	return strings.HasSuffix(message, "is already defined") || strings.HasSuffix(message, "already exists")
+	line, _ := decodeErr.Position()
+
+	return slices.ContainsFunc(duplicates, func(p Problem) bool { return p.Line == line })
 }
 
 // checkDuplicates reports each table header and each key written a second time, at the
