@@ -81,6 +81,26 @@ func TestLoadReportsProblemsWithLines(t *testing.T) {
 			want: []config.Problem{{Severity: config.SeverityError, Line: 2, Column: 1, Message: `grant "agent": there is no space "work"`}},
 		},
 		{
+			name: "key in another case",
+			data: "[spaces.work]\ncolor = \"blue\"\nSymbol = \"house\"\naliases = [\"a@x.com\"]\n",
+			want: []config.Problem{{Severity: config.SeverityError, Line: 3, Column: 1, Message: `write "symbol", not "Symbol"`}},
+		},
+		{
+			name: "section in another case",
+			data: "[Splits.feeds]\nfrom = [\"a@b.com\"]\n",
+			want: []config.Problem{{Severity: config.SeverityError, Line: 1, Column: 2, Message: `write "splits", not "Splits"`}},
+		},
+		{
+			name: "key in another case in an inline table",
+			data: "[splits]\nfeeds = { From = [\"a@b.com\"] }\n",
+			want: []config.Problem{{Severity: config.SeverityError, Line: 2, Column: 11, Message: `write "from", not "From"`}},
+		},
+		{
+			name: "dotted key in another case",
+			data: "splits.feeds.FROM = [\"a@b.com\"]\n",
+			want: []config.Problem{{Severity: config.SeverityError, Line: 1, Column: 14, Message: `write "from", not "FROM"`}},
+		},
+		{
 			name: "bad id",
 			data: "[splits.Feeds]\nfrom = [\"a@b.com\"]\n",
 			want: []config.Problem{{Severity: config.SeverityError, Line: 1, Column: 9, Message: `split "Feeds": an ID is lowercase letters, digits, and dashes`}},

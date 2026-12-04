@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -28,7 +29,51 @@ func Load(data []byte) (Config, []Problem) {
 		return Config{}, []Problem{{Severity: SeverityError, Message: err.Error()}}
 	}
 
-	return cfg, check(cfg, doc)
+	return cfg, append(checkKeyNames(doc), check(cfg, doc)...)
+}
+
+// checkKeyNames reports keys written in another case than their known name. The decoder
+// matches keys without regard to case, but the editor finds them by their exact name.
+func checkKeyNames(doc *document) []Problem {
+	var problems []Problem
+	for _, key := range doc.keys {
+		for i := key.from; i < len(key.path); i++ {
+			name, ok := knownName(key.path, i)
+			if !ok || name == key.path[i] {
+				continue
+			}
+
+			line, column := doc.start(key.ranges[i-key.from])
+			problems = append(problems, Problem{
+				Severity: SeverityError,
+				Line:     line,
+				Column:   column,
+				Message:  fmt.Sprintf("write %q, not %q", name, key.path[i]),
+			})
+		}
+	}
+
+	return problems
+}
+
+// knownName returns the section or rule key that the part of path at index i names when
+// case is ignored.
+func knownName(path []string, i int) (string, bool) {
+	var names []string
+	switch i {
+	case 0:
+		names = slices.Sorted(maps.Keys(ruleNames))
+	case 2:
+		names = ruleKeys(path[0])
+	}
+
+	for _, name := range names {
+		if strings.EqualFold(name, path[i]) {
+			return name, true
+		}
+	}
+
+	return "", false
 }
 
 func decodeProblems(err error) []Problem {

@@ -31,6 +31,33 @@ type Grant struct {
 	OTP    bool     `toml:"otp"`
 }
 
+// ruleNames maps each section of config.toml to the name of one of its rules.
+var ruleNames = map[string]string{
+	"spaces": "space",
+	"splits": "split",
+	"grants": "grant",
+}
+
+// ruleKeys returns the keys a rule of the section can set.
+func ruleKeys(section string) []string {
+	var values []KeyValue
+	switch section {
+	case "spaces":
+		values = Space{}.values()
+	case "splits":
+		values = Split{}.values()
+	case "grants":
+		values = Grant{}.values()
+	}
+
+	keys := make([]string, len(values))
+	for i, kv := range values {
+		keys[i] = kv.Key
+	}
+
+	return keys
+}
+
 func (s Space) values() []KeyValue {
 	return []KeyValue{
 		{Key: "color", Value: s.Color},
