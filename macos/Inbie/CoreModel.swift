@@ -78,8 +78,17 @@ final class CoreModel {
                     coreLogger.notice("the bundled core exited with status \(status)")
                 }
             }
-            if startup == .alreadyRunning {
+            switch startup {
+            case .alreadyRunning:
                 coreLogger.notice("the core is already running")
+            case .notAnswering:
+                // The event stream that follows may wait on a core that never answers, so
+                // say so now; a later config event still brings the window to connected.
+                connection = .notRunning
+                failure = "The core did not answer in time."
+                coreLogger.error("the core did not answer before the startup deadline")
+            case .answering:
+                break
             }
         } catch {
             failure = "The bundled core did not start: \(error.localizedDescription)"
