@@ -2,10 +2,15 @@ name: macOS CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/config-api]
     paths:
       - 'macos/**'
       - 'proto/**'
+      - 'cmd/**'
+      - 'internal/**'
+      - 'pkg/**'
+      - 'go.mod'
+      - 'go.sum'
       - 'Taskfile.yml'
       - '.github/workflows/macos-ci.yaml'
   push:
@@ -13,6 +18,11 @@ on:
     paths:
       - 'macos/**'
       - 'proto/**'
+      - 'cmd/**'
+      - 'internal/**'
+      - 'pkg/**'
+      - 'go.mod'
+      - 'go.sum'
       - 'Taskfile.yml'
       - '.github/workflows/macos-ci.yaml'
 
