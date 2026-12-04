@@ -45,12 +45,129 @@ public nonisolated struct Inbie_V1_StreamEventsResponse: Sendable {
     set {event = .configLoaded(newValue)}
   }
 
+  public var syncProgress: Inbie_V1_SyncProgress {
+    get {
+      if case .syncProgress(let v)? = event {return v}
+      return Inbie_V1_SyncProgress()
+    }
+    set {event = .syncProgress(newValue)}
+  }
+
+  public var threadsChanged: Inbie_V1_ThreadsChanged {
+    get {
+      if case .threadsChanged(let v)? = event {return v}
+      return Inbie_V1_ThreadsChanged()
+    }
+    set {event = .threadsChanged(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Event: Equatable, Sendable {
     case configLoaded(Inbie_V1_ConfigLoaded)
+    case syncProgress(Inbie_V1_SyncProgress)
+    case threadsChanged(Inbie_V1_ThreadsChanged)
 
   }
+
+  public init() {}
+}
+
+/// SyncProgress is how far the sync of one account has come.
+public nonisolated struct Inbie_V1_SyncProgress: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// The account's ID, a decimal integer.
+  public var accountID: String = String()
+
+  public var phase: Inbie_V1_SyncProgress.Phase = .unspecified
+
+  public var done: Int64 = 0
+
+  public var total: Int64 = 0
+
+  /// Why the last attempt failed or the sync is paused; empty otherwise.
+  public var error: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public nonisolated enum Phase: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+    case unspecified // = 0
+
+    /// The core is logging in, or waits to try again after the error.
+    case connecting // = 1
+
+    /// The first sync fetches headers, newest first. Done and total count messages.
+    case headers // = 2
+
+    /// Headers are synced and bodies are fetched, newest first. Done and total count
+    /// messages.
+    case bodies // = 3
+
+    /// Everything is synced, and new mail shows up as it arrives.
+    case idle // = 4
+
+    /// The sync stopped until the problem the error names is fixed. Local mail stays.
+    case paused // = 5
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .unspecified
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .unspecified
+      case 1: self = .connecting
+      case 2: self = .headers
+      case 3: self = .bodies
+      case 4: self = .idle
+      case 5: self = .paused
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .unspecified: return 0
+      case .connecting: return 1
+      case .headers: return 2
+      case .bodies: return 3
+      case .idle: return 4
+      case .paused: return 5
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [Inbie_V1_SyncProgress.Phase] = [
+      .unspecified,
+      .connecting,
+      .headers,
+      .bodies,
+      .idle,
+      .paused,
+    ]
+
+  }
+
+  public init() {}
+}
+
+/// ThreadsChanged names threads whose messages sync added, changed or removed, so the app
+/// reloads the ones it shows. A thread may be gone.
+public nonisolated struct Inbie_V1_ThreadsChanged: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// Decimal integers.
+  public var threadIds: [String] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 }
@@ -107,7 +224,7 @@ nonisolated extension Inbie_V1_StreamEventsRequest: SwiftProtobuf.Message, Swift
 
 nonisolated extension Inbie_V1_StreamEventsResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".StreamEventsResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}config_loaded\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}config_loaded\0\u{3}sync_progress\0\u{3}threads_changed\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -128,6 +245,32 @@ nonisolated extension Inbie_V1_StreamEventsResponse: SwiftProtobuf.Message, Swif
           self.event = .configLoaded(v)
         }
       }()
+      case 2: try {
+        var v: Inbie_V1_SyncProgress?
+        var hadOneofValue = false
+        if let current = self.event {
+          hadOneofValue = true
+          if case .syncProgress(let m) = current {v = m; self.event = nil}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.event = .syncProgress(v)
+        }
+      }()
+      case 3: try {
+        var v: Inbie_V1_ThreadsChanged?
+        var hadOneofValue = false
+        if let current = self.event {
+          hadOneofValue = true
+          if case .threadsChanged(let m) = current {v = m; self.event = nil}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.event = .threadsChanged(v)
+        }
+      }()
       default: break
       }
     }
@@ -138,14 +281,110 @@ nonisolated extension Inbie_V1_StreamEventsResponse: SwiftProtobuf.Message, Swif
     // allocates stack space for every if/case branch local when no optimizations
     // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
     // https://github.com/apple/swift-protobuf/issues/1182
-    try { if case .configLoaded(let v)? = self.event {
+    switch self.event {
+    case .configLoaded?: try {
+      guard case .configLoaded(let v)? = self.event else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
-    } }()
+    }()
+    case .syncProgress?: try {
+      guard case .syncProgress(let v)? = self.event else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+    }()
+    case .threadsChanged?: try {
+      guard case .threadsChanged(let v)? = self.event else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    }()
+    case nil: break
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Inbie_V1_StreamEventsResponse, rhs: Inbie_V1_StreamEventsResponse) -> Bool {
     if lhs.event != rhs.event {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_SyncProgress: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SyncProgress"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}account_id\0\u{1}phase\0\u{1}done\0\u{1}total\0\u{1}error\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.accountID) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.phase) }()
+      case 3: try { try decoder.decodeSingularInt64Field(value: &self.done) }()
+      case 4: try { try decoder.decodeSingularInt64Field(value: &self.total) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.error) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.accountID.isEmpty {
+      try visitor.visitSingularStringField(value: self.accountID, fieldNumber: 1)
+    }
+    if self.phase != .unspecified {
+      try visitor.visitSingularEnumField(value: self.phase, fieldNumber: 2)
+    }
+    if self.done != 0 {
+      try visitor.visitSingularInt64Field(value: self.done, fieldNumber: 3)
+    }
+    if self.total != 0 {
+      try visitor.visitSingularInt64Field(value: self.total, fieldNumber: 4)
+    }
+    if !self.error.isEmpty {
+      try visitor.visitSingularStringField(value: self.error, fieldNumber: 5)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_SyncProgress, rhs: Inbie_V1_SyncProgress) -> Bool {
+    if lhs.accountID != rhs.accountID {return false}
+    if lhs.phase != rhs.phase {return false}
+    if lhs.done != rhs.done {return false}
+    if lhs.total != rhs.total {return false}
+    if lhs.error != rhs.error {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_SyncProgress.Phase: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0PHASE_UNSPECIFIED\0\u{1}PHASE_CONNECTING\0\u{1}PHASE_HEADERS\0\u{1}PHASE_BODIES\0\u{1}PHASE_IDLE\0\u{1}PHASE_PAUSED\0")
+}
+
+nonisolated extension Inbie_V1_ThreadsChanged: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ThreadsChanged"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}thread_ids\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedStringField(value: &self.threadIds) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.threadIds.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.threadIds, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_ThreadsChanged, rhs: Inbie_V1_ThreadsChanged) -> Bool {
+    if lhs.threadIds != rhs.threadIds {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
