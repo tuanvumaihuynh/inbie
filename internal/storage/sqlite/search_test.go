@@ -306,6 +306,25 @@ func TestSearchMessagesRoles(t *testing.T) {
 	}
 }
 
+func TestCountRoleMessagesCountsEachOnce(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	trashRole := domain.MailboxRoleTrash
+	trash := createMailbox(t, sqlite.NewMailboxStore(f.db, gen.Queries{}), domain.Mailbox{AccountID: f.account.ID, Path: "Trash", Role: &trashRole})
+
+	for minutes := range 3 {
+		message := f.testMessage("trashed", testTime(minutes))
+		message.LabelRoles = []domain.MailboxRole{domain.MailboxRoleTrash}
+		id := f.createMessage(t, message)
+		require.NoError(t, f.messages.AddLocation(ctx, domain.Location{MailboxID: trash.ID, UID: int64(minutes) + 1, MessageID: id}))
+	}
+
+	require.Equal(t, 3, sqlite.CountRoleMessages(t, f.db, domain.MailboxRoleTrash), "a label and a mailbox give the role once")
+
+	sqlite.SetSparseRoleSize(t, 2)
+	require.Equal(t, 2, sqlite.CountRoleMessages(t, f.db, domain.MailboxRoleTrash), "the count stops at the sparse size")
+}
+
 func testSearchMessagesRoles(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()

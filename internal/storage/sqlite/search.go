@@ -24,7 +24,7 @@ const (
 	// roleIDs and hasRole take the role twice: a message has a role through a Gmail
 	// label or through a mailbox that holds it.
 	roleIDs = "SELECT message_rowid FROM message_label_roles WHERE role = ?" +
-		" UNION SELECT l.message_rowid FROM mailboxes mb JOIN locations l ON l.account_id = mb.account_id AND l.mailbox_id = mb.id WHERE mb.role = ?"
+		" UNION ALL SELECT l.message_rowid FROM mailboxes mb JOIN locations l ON l.account_id = mb.account_id AND l.mailbox_id = mb.id WHERE mb.role = ?"
 	hasRole = "(EXISTS (SELECT 1 FROM message_label_roles r WHERE r.message_rowid = m.rowid AND r.role = ?)" +
 		" OR EXISTS (SELECT 1 FROM locations l JOIN mailboxes mb ON mb.id = l.mailbox_id WHERE l.message_rowid = m.rowid AND mb.role = ?))"
 )
@@ -124,7 +124,10 @@ func getRoleSize(ctx context.Context, tx *sql.Tx, role domain.MailboxRole) (role
 		size        roleSize
 		first, last *int64
 	)
-	err := tx.QueryRowContext(ctx, "SELECT count(*), min(message_rowid), max(message_rowid) FROM ("+roleIDs+" LIMIT ?)",
+	// A message with the role from both sources counts once. DISTINCT over UNION ALL
+	// keeps each source on its index; a UNION can run as a merge that reads every
+	// location in message order.
+	err := tx.QueryRowContext(ctx, "SELECT count(*), min(message_rowid), max(message_rowid) FROM (SELECT DISTINCT message_rowid FROM ("+roleIDs+") LIMIT ?)",
 		string(role), string(role), sparseRoleSize).Scan(&size.count, &first, &last)
 	if err != nil {
 		return roleSize{}, fmt.Errorf("count role messages: %w", err)
