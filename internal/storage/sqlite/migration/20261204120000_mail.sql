@@ -56,12 +56,12 @@ CREATE TABLE messages (
 CREATE INDEX messages_account_id_message_id_idx ON messages (account_id, message_id);
 CREATE INDEX messages_thread_id_idx ON messages (thread_id);
 
-CREATE TABLE message_roles (
+CREATE TABLE message_label_roles (
     message_rowid INTEGER NOT NULL REFERENCES messages (rowid) ON DELETE CASCADE,
     role          TEXT NOT NULL CHECK (role IN ('inbox', 'sent', 'drafts', 'archive', 'trash', 'all')),
-    CONSTRAINT message_roles_pkey PRIMARY KEY (message_rowid, role)
+    CONSTRAINT message_label_roles_pkey PRIMARY KEY (message_rowid, role)
 ) WITHOUT ROWID;
-CREATE INDEX message_roles_role_message_rowid_idx ON message_roles (role, message_rowid);
+CREATE INDEX message_label_roles_role_message_rowid_idx ON message_label_roles (role, message_rowid);
 
 CREATE TABLE message_addresses (
     message_rowid INTEGER NOT NULL REFERENCES messages (rowid) ON DELETE CASCADE,
@@ -157,7 +157,7 @@ DROP TABLE messages_fts;
 DROP TABLE locations;
 DROP TABLE message_bodies;
 DROP TABLE message_addresses;
-DROP TABLE message_roles;
+DROP TABLE message_label_roles;
 DROP TABLE messages;
 DROP TABLE threads;
 DROP TABLE mailboxes;

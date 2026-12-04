@@ -61,7 +61,7 @@ func TestCreateMessage(t *testing.T) {
 	message.SentAt = &sentAt
 	message.Flags = domain.MessageFlags{Seen: true}
 	message.HasAttachments = true
-	message.Roles = []domain.MailboxRole{domain.MailboxRoleInbox, domain.MailboxRoleAll}
+	message.LabelRoles = []domain.MailboxRole{domain.MailboxRoleInbox, domain.MailboxRoleAll}
 	message.Addresses = append(message.Addresses,
 		domain.Address{Kind: domain.AddressKindTo, Email: "Ops@Stint.dev", Name: "Ops"},
 		domain.Address{Kind: domain.AddressKindDeliveredTo, Email: "hello@stint.dev"},
@@ -75,7 +75,7 @@ func TestCreateMessage(t *testing.T) {
 
 	want := message
 	want.ID = id
-	want.Roles = []domain.MailboxRole{domain.MailboxRoleAll, domain.MailboxRoleInbox}
+	want.LabelRoles = []domain.MailboxRole{domain.MailboxRoleAll, domain.MailboxRoleInbox}
 	want.Addresses = []domain.Address{
 		{Kind: domain.AddressKindDeliveredTo, Email: "hello@stint.dev"},
 		{Kind: domain.AddressKindFrom, Email: "lena@nordicstudio.co", Name: "Lena Hoffmann"},
@@ -299,7 +299,7 @@ func TestMessageBody(t *testing.T) {
 	require.ErrorIs(t, f.messages.DeleteMessageBody(ctx, id), domain.ErrMessageBodyNotFound)
 }
 
-func TestMessageFlagsAndRoles(t *testing.T) {
+func TestMessageFlagsAndLabelRoles(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
 
@@ -308,13 +308,13 @@ func TestMessageFlagsAndRoles(t *testing.T) {
 	require.NoError(t, f.messages.UpdateMessageFlags(ctx, id, domain.MessageFlags{Seen: true, Flagged: true}))
 	require.ErrorIs(t, f.messages.UpdateMessageFlags(ctx, id+1, domain.MessageFlags{}), domain.ErrMessageNotFound)
 
-	require.NoError(t, f.messages.SetMessageRoles(ctx, id, []domain.MailboxRole{domain.MailboxRoleTrash}))
-	require.ErrorIs(t, f.messages.SetMessageRoles(ctx, id+1, []domain.MailboxRole{domain.MailboxRoleTrash}), domain.ErrMessageNotFound)
+	require.NoError(t, f.messages.SetMessageLabelRoles(ctx, id, []domain.MailboxRole{domain.MailboxRoleTrash}))
+	require.ErrorIs(t, f.messages.SetMessageLabelRoles(ctx, id+1, []domain.MailboxRole{domain.MailboxRoleTrash}), domain.ErrMessageNotFound)
 
 	got, err := f.messages.GetMessageByID(ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, domain.MessageFlags{Seen: true, Flagged: true}, got.Flags)
-	require.Equal(t, []domain.MailboxRole{domain.MailboxRoleTrash}, got.Roles)
+	require.Equal(t, []domain.MailboxRole{domain.MailboxRoleTrash}, got.LabelRoles)
 
 	require.Equal(t, []domain.MessageID{id}, ftsMatches(t, f.db, `"license"`), "flags leave the index alone")
 

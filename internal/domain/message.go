@@ -96,8 +96,9 @@ type Message struct {
 	Subject         string
 	// Addresses are in header order within each kind.
 	Addresses []Address
-	// Roles are the roles of the mailboxes, or Gmail labels, that hold the message.
-	Roles []MailboxRole
+	// LabelRoles are the roles Gmail's labels give the message, such as inbox and sent.
+	// The message also has the role of every mailbox that holds it.
+	LabelRoles []MailboxRole
 	// SentAt is the Date header, nil when it is missing or unreadable.
 	SentAt         *time.Time
 	ReceivedAt     time.Time
@@ -199,8 +200,8 @@ type SearchFilter struct {
 	// Seen keeps read mail when true and unread mail when false.
 	Seen    *bool
 	Flagged bool
-	// Role keeps mail in mailboxes with that role. Without Role or Anywhere, mail in the
-	// trash is left out.
+	// Role keeps mail with that role, from a Gmail label or a mailbox that holds it. Mail
+	// in the trash is left out unless Role is trash or Anywhere is set.
 	Role     *MailboxRole
 	Anywhere bool
 	// After keeps mail received at or after it, and Before mail received before it.

@@ -4,10 +4,13 @@ import (
 	"slices"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
+	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite"
+	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqlc"
 )
 
 type searchFixture struct {
@@ -35,7 +38,7 @@ func newSearchFixture(t *testing.T) searchFixture {
 		{Kind: domain.AddressKindFrom, Email: "me@stint.dev", Name: "Vux"},
 		{Kind: domain.AddressKindTo, Email: "lena@nordicstudio.co", Name: "Lena Hoffmann"},
 	}
-	reply.Roles = []domain.MailboxRole{domain.MailboxRoleSent}
+	reply.LabelRoles = []domain.MailboxRole{domain.MailboxRoleSent}
 	reply.Flags.Seen = true
 	f.reply = f.createMessage(t, reply)
 	require.NoError(t, f.messages.PutMessageBody(ctx, domain.MessageBody{
@@ -55,7 +58,7 @@ func newSearchFixture(t *testing.T) searchFixture {
 	require.NoError(t, f.messages.PutMessageBody(ctx, domain.MessageBody{MessageID: f.newsletter, Text: "Three invoices to read."}))
 
 	trashed := f.testMessage("Cheap license", testTime(3))
-	trashed.Roles = []domain.MailboxRole{domain.MailboxRoleTrash}
+	trashed.LabelRoles = []domain.MailboxRole{domain.MailboxRoleTrash}
 	f.trashed = f.createMessage(t, trashed)
 
 	quoted := f.testMessage(`He said "hi" AND left`, testTime(4))
@@ -286,4 +289,58 @@ func TestSearchMessagesInvalid(t *testing.T) {
 		Limit:       10,
 	})
 	require.Error(t, err)
+}
+
+func TestSearchMessagesRoles(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	mailboxes := sqlite.NewMailboxStore(f.db, sqlc.Queries{})
+
+	newMailbox := func(path string, role domain.MailboxRole) domain.Mailbox {
+		mailbox := domain.Mailbox{ID: uuid.NewV7(), AccountID: f.account.ID, Path: path, Role: &role}
+		require.NoError(t, mailboxes.CreateMailbox(ctx, mailbox))
+
+		return mailbox
+	}
+	all := newMailbox("[Gmail]/All Mail", domain.MailboxRoleAll)
+	trash := newMailbox("[Gmail]/Trash", domain.MailboxRoleTrash)
+	sentBox := newMailbox("Sent", domain.MailboxRoleSent)
+
+	create := func(subject string, minutes int, labelRoles []domain.MailboxRole, mailbox domain.Mailbox) domain.MessageID {
+		message := f.testMessage(subject, testTime(minutes))
+		message.LabelRoles = labelRoles
+		id := f.createMessage(t, message)
+		require.NoError(t, f.messages.AddLocation(ctx, domain.Location{MailboxID: mailbox.ID, UID: int64(minutes) + 1, MessageID: id}))
+
+		return id
+	}
+	sent := create("sent", 0, []domain.MailboxRole{domain.MailboxRoleSent}, all)
+	sentTrashed := create("sent then trashed", 1, []domain.MailboxRole{domain.MailboxRoleSent}, trash)
+	trashedByMailbox := create("trashed with no label", 2, nil, trash)
+	sentByMailbox := create("in the sent mailbox", 3, nil, sentBox)
+	trashedByLabel := create("trashed by label", 4, []domain.MailboxRole{domain.MailboxRoleTrash}, all)
+
+	search := func(filter domain.SearchFilter) []domain.MessageID {
+		filter.Limit = 50
+		ids, err := f.search.SearchMessages(ctx, filter)
+		require.NoError(t, err)
+
+		return ids
+	}
+	role := func(r domain.MailboxRole) *domain.MailboxRole { return &r }
+
+	require.Equal(t, []domain.MessageID{sentByMailbox, sent}, search(domain.SearchFilter{}), "trash is left out by label and by mailbox")
+	require.Equal(t, []domain.MessageID{sentByMailbox, sent}, search(domain.SearchFilter{Role: role(domain.MailboxRoleSent)}), "sent mail in the trash is left out")
+	require.Equal(t, []domain.MessageID{trashedByLabel, trashedByMailbox, sentTrashed}, search(domain.SearchFilter{Role: role(domain.MailboxRoleTrash)}))
+	require.Equal(t, []domain.MessageID{sentByMailbox, sentTrashed, sent}, search(domain.SearchFilter{Role: role(domain.MailboxRoleSent), Anywhere: true}))
+	require.Equal(t, []domain.MessageID{trashedByLabel, sentByMailbox, trashedByMailbox, sentTrashed, sent}, search(domain.SearchFilter{Anywhere: true}))
+	require.Equal(t, []domain.MessageID{sentByMailbox, sent}, search(domain.SearchFilter{Words: []string{"sent"}, Role: role(domain.MailboxRoleSent)}), "the index drives the role filter too")
+
+	require.NoError(t, f.messages.DeleteLocation(ctx, trash.ID, 2))
+	require.NoError(t, f.messages.AddLocation(ctx, domain.Location{MailboxID: all.ID, UID: 100, MessageID: sentTrashed}))
+	require.Equal(t, []domain.MessageID{sentByMailbox, sentTrashed, sent}, search(domain.SearchFilter{Role: role(domain.MailboxRoleSent)}), "mail moved out of the trash is back")
+
+	trash.Role = role(domain.MailboxRoleArchive)
+	require.NoError(t, mailboxes.UpdateMailbox(ctx, trash))
+	require.Equal(t, []domain.MessageID{sentByMailbox, trashedByMailbox, sentTrashed, sent}, search(domain.SearchFilter{}), "a mailbox's new role applies at once")
 }

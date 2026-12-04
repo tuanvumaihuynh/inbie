@@ -76,7 +76,7 @@ func (f fixture) testMessage(subject string, receivedAt time.Time) domain.Messag
 			{Kind: domain.AddressKindFrom, Email: "lena@nordicstudio.co", Name: "Lena Hoffmann"},
 			{Kind: domain.AddressKindTo, Email: "me@stint.dev"},
 		},
-		Roles:      []domain.MailboxRole{domain.MailboxRoleInbox},
+		LabelRoles: []domain.MailboxRole{domain.MailboxRoleInbox},
 		ReceivedAt: receivedAt,
 		Size:       1024,
 	}
@@ -108,7 +108,7 @@ func TestMigrateFreshFile(t *testing.T) {
 
 	require.Equal(t, []string{
 		"accounts", "goose_db_version", "locations", "mailboxes", "message_addresses",
-		"message_bodies", "message_roles", "messages", "messages_fts", "threads",
+		"message_bodies", "message_label_roles", "messages", "messages_fts", "threads",
 	}, tables)
 
 	require.NoError(t, sqlite.Migrate(ctx, db), "a second run applies nothing")

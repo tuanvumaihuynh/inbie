@@ -19,6 +19,10 @@ var searchColumns = map[domain.SearchColumn]string{
 const (
 	fromKinds = "'from'"
 	toKinds   = "'to', 'cc', 'bcc', 'delivered_to'"
+	// hasRole takes the role twice: a message has a role through a Gmail label or
+	// through a mailbox that holds it.
+	hasRole = "(EXISTS (SELECT 1 FROM message_label_roles r WHERE r.message_rowid = m.rowid AND r.role = ?)" +
+		" OR EXISTS (SELECT 1 FROM locations l JOIN mailboxes mb ON mb.id = l.mailbox_id WHERE l.message_rowid = m.rowid AND mb.role = ?))"
 )
 
 // SearchStore finds messages through the full-text index.
@@ -158,12 +162,14 @@ func searchQuery(filter domain.SearchFilter) (string, []any, error) {
 		b.WriteString(" AND m.flagged")
 	}
 
-	switch {
-	case filter.Role != nil:
-		b.WriteString(" AND EXISTS (SELECT 1 FROM message_roles r WHERE r.message_rowid = m.rowid AND r.role = ?)")
-		args = append(args, string(*filter.Role))
-	case !filter.Anywhere:
-		b.WriteString(" AND NOT EXISTS (SELECT 1 FROM message_roles r WHERE r.message_rowid = m.rowid AND r.role = 'trash')")
+	if filter.Role != nil {
+		b.WriteString(" AND " + hasRole)
+		args = append(args, string(*filter.Role), string(*filter.Role))
+	}
+
+	if !filter.Anywhere && (filter.Role == nil || *filter.Role != domain.MailboxRoleTrash) {
+		b.WriteString(" AND NOT " + hasRole)
+		args = append(args, string(domain.MailboxRoleTrash), string(domain.MailboxRoleTrash))
 	}
 
 	if filter.After != nil {

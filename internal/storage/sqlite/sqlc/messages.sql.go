@@ -311,40 +311,40 @@ func (q *Queries) MessageGetLastIDBetween(ctx context.Context, db DBTX, arg Mess
 	return last_id, err
 }
 
-const messageRoleCreate = `-- name: MessageRoleCreate :exec
-INSERT INTO message_roles (message_rowid, role)
+const messageLabelRoleCreate = `-- name: MessageLabelRoleCreate :exec
+INSERT INTO message_label_roles (message_rowid, role)
 VALUES (?1, ?2)
 `
 
-type MessageRoleCreateParams struct {
+type MessageLabelRoleCreateParams struct {
 	MessageRowid int64
 	Role         string
 }
 
-func (q *Queries) MessageRoleCreate(ctx context.Context, db DBTX, arg MessageRoleCreateParams) error {
-	_, err := db.ExecContext(ctx, messageRoleCreate, arg.MessageRowid, arg.Role)
+func (q *Queries) MessageLabelRoleCreate(ctx context.Context, db DBTX, arg MessageLabelRoleCreateParams) error {
+	_, err := db.ExecContext(ctx, messageLabelRoleCreate, arg.MessageRowid, arg.Role)
 	return err
 }
 
-const messageRoleDeleteByMessage = `-- name: MessageRoleDeleteByMessage :exec
-DELETE FROM message_roles
+const messageLabelRoleDeleteByMessage = `-- name: MessageLabelRoleDeleteByMessage :exec
+DELETE FROM message_label_roles
 WHERE message_rowid = ?1
 `
 
-func (q *Queries) MessageRoleDeleteByMessage(ctx context.Context, db DBTX, messageRowid int64) error {
-	_, err := db.ExecContext(ctx, messageRoleDeleteByMessage, messageRowid)
+func (q *Queries) MessageLabelRoleDeleteByMessage(ctx context.Context, db DBTX, messageRowid int64) error {
+	_, err := db.ExecContext(ctx, messageLabelRoleDeleteByMessage, messageRowid)
 	return err
 }
 
-const messageRoleListByMessage = `-- name: MessageRoleListByMessage :many
+const messageLabelRoleListByMessage = `-- name: MessageLabelRoleListByMessage :many
 SELECT role
-FROM message_roles
+FROM message_label_roles
 WHERE message_rowid = ?1
 ORDER BY role
 `
 
-func (q *Queries) MessageRoleListByMessage(ctx context.Context, db DBTX, messageRowid int64) ([]string, error) {
-	rows, err := db.QueryContext(ctx, messageRoleListByMessage, messageRowid)
+func (q *Queries) MessageLabelRoleListByMessage(ctx context.Context, db DBTX, messageRowid int64) ([]string, error) {
+	rows, err := db.QueryContext(ctx, messageLabelRoleListByMessage, messageRowid)
 	if err != nil {
 		return nil, err
 	}

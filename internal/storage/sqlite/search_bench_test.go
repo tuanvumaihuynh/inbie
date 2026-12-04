@@ -29,7 +29,7 @@ const (
 	benchRuns     = 50
 	benchP95Limit = 20 * time.Millisecond
 	// benchVersion changes the cached database's name when the generator changes.
-	benchVersion = 1
+	benchVersion = 2
 )
 
 type benchQuery struct {
@@ -225,7 +225,7 @@ type benchMessage struct {
 	subject       string
 	from          benchContact
 	to            []benchContact
-	roles         []domain.MailboxRole
+	role          domain.MailboxRole
 	seen, flagged bool
 	text, quoted  string
 	attachments   []string
@@ -280,13 +280,13 @@ func (c *benchCorpus) next(i int, me benchContact) benchMessage {
 
 	switch n := r.IntN(100); {
 	case sent:
-		m.roles = []domain.MailboxRole{domain.MailboxRoleSent}
+		m.role = domain.MailboxRoleSent
 	case n < 10:
-		m.roles = []domain.MailboxRole{domain.MailboxRoleInbox}
+		m.role = domain.MailboxRoleInbox
 	case n < 13:
-		m.roles = []domain.MailboxRole{domain.MailboxRoleTrash}
+		m.role = domain.MailboxRoleTrash
 	default:
-		m.roles = []domain.MailboxRole{domain.MailboxRoleArchive}
+		m.role = domain.MailboxRoleArchive
 	}
 
 	m.seen = r.IntN(10) != 0
@@ -317,6 +317,18 @@ func buildBenchDB(t *testing.T, path string) {
 	account := testAccount("me@stint.dev")
 	require.NoError(t, sqlite.NewAccountStore(db, sqlc.Queries{}).CreateAccount(ctx, account))
 
+	mailboxes := map[domain.MailboxRole]uuid.UUID{}
+	for path, role := range map[string]domain.MailboxRole{
+		"INBOX":   domain.MailboxRoleInbox,
+		"Sent":    domain.MailboxRoleSent,
+		"Archive": domain.MailboxRoleArchive,
+		"Trash":   domain.MailboxRoleTrash,
+	} {
+		mailbox := domain.Mailbox{ID: uuid.NewV7(), AccountID: account.ID, Path: path, Role: &role}
+		require.NoError(t, sqlite.NewMailboxStore(db, sqlc.Queries{}).CreateMailbox(ctx, mailbox))
+		mailboxes[role] = mailbox.ID
+	}
+
 	me := benchContact{name: "Vux", email: "me@stint.dev"}
 	corpus := newBenchCorpus()
 	received := time.Date(2016, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -328,8 +340,15 @@ func buildBenchDB(t *testing.T, path string) {
 			for i := lo; i < min(lo+batch, benchMessages); i++ {
 				received = received.Add(time.Duration(corpus.r.Int64N(int64(2 * step)))).Truncate(time.Second)
 				m := corpus.next(i, me)
-				if err := insertBenchMessage(ctx, tx, account.ID, domain.FirstMessageID(received)|domain.MessageID(i&0xff), received, m); err != nil {
+				id := domain.FirstMessageID(received) | domain.MessageID(i&0xff)
+				if err := insertBenchMessage(ctx, tx, account.ID, id, received, m); err != nil {
 					return err
+				}
+
+				_, err := tx.ExecContext(ctx, `INSERT INTO locations (account_id, mailbox_id, uid, message_rowid) VALUES (?, ?, ?, ?)`,
+					account.ID.String(), mailboxes[m.role].String(), i+1, int64(id))
+				if err != nil {
+					return fmt.Errorf("insert location: %w", err)
 				}
 			}
 
@@ -388,12 +407,6 @@ func insertBenchMessage(ctx context.Context, tx *sql.Tx, accountID uuid.UUID, id
 		}
 
 		positions[a.Kind]++
-	}
-
-	for _, role := range m.roles {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO message_roles (message_rowid, role) VALUES (?, ?)`, int64(id), string(role)); err != nil {
-			return fmt.Errorf("insert role: %w", err)
-		}
 	}
 
 	_, err = tx.ExecContext(ctx, `INSERT INTO message_bodies (message_rowid, text, quoted, attachments) VALUES (?, ?, ?, ?)`,

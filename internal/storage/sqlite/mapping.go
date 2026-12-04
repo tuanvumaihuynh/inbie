@@ -69,7 +69,7 @@ func messageFromRows(row sqlc.Message, addresses []sqlc.MessageAddressListByMess
 	}
 
 	for _, role := range roles {
-		message.Roles = append(message.Roles, domain.MailboxRole(role))
+		message.LabelRoles = append(message.LabelRoles, domain.MailboxRole(role))
 	}
 
 	return message

@@ -61,7 +61,7 @@ func (s *MessageStore) GetThreadByGmailID(ctx context.Context, accountID uuid.UU
 	return threadFromRow(row), nil
 }
 
-// CreateMessage stores message with its addresses and roles and returns its new ID,
+// CreateMessage stores message with its addresses and label roles and returns its new ID,
 // made from message.ReceivedAt; message.ID is ignored. It returns
 // domain.ErrMessageIDsTaken when the receive second has no free ID left,
 // domain.ErrMessageExists when the account already has its Gmail message ID, and
@@ -121,7 +121,7 @@ func (s *MessageStore) CreateMessage(ctx context.Context, message domain.Message
 			positions[address.Kind]++
 		}
 
-		if err := s.createRoles(ctx, tx, id, message.Roles); err != nil {
+		if err := s.createLabelRoles(ctx, tx, id, message.LabelRoles); err != nil {
 			return err
 		}
 
@@ -154,7 +154,7 @@ func (s *MessageStore) nextMessageID(ctx context.Context, tx *sql.Tx, at time.Ti
 	return 0, domain.ErrMessageIDsTaken
 }
 
-// GetMessageByID returns the message with id, with its addresses and roles, or
+// GetMessageByID returns the message with id, with its addresses and label roles, or
 // domain.ErrMessageNotFound.
 func (s *MessageStore) GetMessageByID(ctx context.Context, id domain.MessageID) (domain.Message, error) {
 	var message domain.Message
@@ -173,9 +173,9 @@ func (s *MessageStore) GetMessageByID(ctx context.Context, id domain.MessageID) 
 			return fmt.Errorf("list message addresses: %w", err)
 		}
 
-		roles, err := s.queries.MessageRoleListByMessage(ctx, tx, int64(id))
+		roles, err := s.queries.MessageLabelRoleListByMessage(ctx, tx, int64(id))
 		if err != nil {
-			return fmt.Errorf("list message roles: %w", err)
+			return fmt.Errorf("list message label roles: %w", err)
 		}
 
 		message = messageFromRows(row, addresses, roles)
@@ -205,21 +205,21 @@ func (s *MessageStore) UpdateMessageFlags(ctx context.Context, id domain.Message
 	return nil
 }
 
-// SetMessageRoles replaces the roles of the message with id, or returns
-// domain.ErrMessageNotFound.
-func (s *MessageStore) SetMessageRoles(ctx context.Context, id domain.MessageID, roles []domain.MailboxRole) error {
+// SetMessageLabelRoles replaces the roles Gmail's labels give the message with id, or
+// returns domain.ErrMessageNotFound.
+func (s *MessageStore) SetMessageLabelRoles(ctx context.Context, id domain.MessageID, roles []domain.MailboxRole) error {
 	return s.db.WithTx(ctx, func(tx *sql.Tx) error {
-		if err := s.queries.MessageRoleDeleteByMessage(ctx, tx, int64(id)); err != nil {
-			return fmt.Errorf("delete message roles: %w", err)
+		if err := s.queries.MessageLabelRoleDeleteByMessage(ctx, tx, int64(id)); err != nil {
+			return fmt.Errorf("delete message label roles: %w", err)
 		}
 
-		return s.createRoles(ctx, tx, id, roles)
+		return s.createLabelRoles(ctx, tx, id, roles)
 	})
 }
 
-func (s *MessageStore) createRoles(ctx context.Context, tx *sql.Tx, id domain.MessageID, roles []domain.MailboxRole) error {
+func (s *MessageStore) createLabelRoles(ctx context.Context, tx *sql.Tx, id domain.MessageID, roles []domain.MailboxRole) error {
 	for _, role := range roles {
-		err := s.queries.MessageRoleCreate(ctx, tx, sqlc.MessageRoleCreateParams{
+		err := s.queries.MessageLabelRoleCreate(ctx, tx, sqlc.MessageLabelRoleCreateParams{
 			MessageRowid: int64(id),
 			Role:         string(role),
 		})
@@ -228,14 +228,14 @@ func (s *MessageStore) createRoles(ctx context.Context, tx *sql.Tx, id domain.Me
 				return domain.ErrMessageNotFound
 			}
 
-			return fmt.Errorf("create message role: %w", err)
+			return fmt.Errorf("create message label role: %w", err)
 		}
 	}
 
 	return nil
 }
 
-// DeleteMessage deletes the message with id, with its body, addresses, roles, and
+// DeleteMessage deletes the message with id, with its body, addresses, label roles, and
 // locations, or returns domain.ErrMessageNotFound.
 func (s *MessageStore) DeleteMessage(ctx context.Context, id domain.MessageID) error {
 	n, err := s.queries.MessageDelete(ctx, s.db.writer, int64(id))

@@ -72,7 +72,7 @@ type MessageBody struct {
 	Html         *string
 }
 
-type MessageRole struct {
+type MessageLabelRole struct {
 	MessageRowid int64
 	Role         string
 }

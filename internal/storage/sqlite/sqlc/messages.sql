@@ -39,17 +39,17 @@ FROM message_addresses
 WHERE message_rowid = @message_rowid
 ORDER BY kind, position;
 
--- name: MessageRoleCreate :exec
-INSERT INTO message_roles (message_rowid, role)
+-- name: MessageLabelRoleCreate :exec
+INSERT INTO message_label_roles (message_rowid, role)
 VALUES (@message_rowid, @role);
 
--- name: MessageRoleDeleteByMessage :exec
-DELETE FROM message_roles
+-- name: MessageLabelRoleDeleteByMessage :exec
+DELETE FROM message_label_roles
 WHERE message_rowid = @message_rowid;
 
--- name: MessageRoleListByMessage :many
+-- name: MessageLabelRoleListByMessage :many
 SELECT role
-FROM message_roles
+FROM message_label_roles
 WHERE message_rowid = @message_rowid
 ORDER BY role;
 
