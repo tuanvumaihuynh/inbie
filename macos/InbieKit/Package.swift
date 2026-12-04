@@ -5,7 +5,9 @@ let package = Package(
     name: "InbieKit",
     platforms: [.macOS(.v26)],
     products: [
-        .library(name: "InbieKit", targets: ["InbieKit"])
+        .library(name: "InbieKit", targets: ["InbieKit"]),
+        .library(name: "InbieMail", targets: ["InbieMail"]),
+        .library(name: "InbieMailMock", targets: ["InbieMailMock"]),
     ],
     dependencies: [
         .package(url: "https://github.com/connectrpc/connect-swift.git", exact: "1.2.3"),
@@ -13,6 +15,10 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-protobuf.git", exact: "1.42.1"),
     ],
     targets: [
+        .target(name: "InbieMail"),
+        .target(name: "InbieMailMock", dependencies: ["InbieMail"]),
+        .testTarget(name: "InbieMailTests", dependencies: ["InbieMail"]),
+        .testTarget(name: "InbieMailMockTests", dependencies: ["InbieMail", "InbieMailMock"]),
         .target(
             name: "InbieKit",
             dependencies: [
