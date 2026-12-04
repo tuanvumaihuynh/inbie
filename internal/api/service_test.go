@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -27,7 +28,8 @@ const configFile = "# Work mail.\n" +
 	"aliases = [\"a@x.com\"]\n"
 
 type testCore struct {
-	service       *api.Service
+	stop          func() error
+	cancel        context.CancelFunc
 	configPath    string
 	configService *config.Service
 	client        *connect.Client
@@ -53,13 +55,19 @@ func startCore(t *testing.T, data string) testCore {
 		configService,
 	)
 
+	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- service.Run(context.Background())
+		done <- service.Run(ctx)
 	}()
-	t.Cleanup(func() {
+
+	stop := sync.OnceValue(func() error {
 		service.Stop()
-		require.NoError(t, <-done)
+		return <-done
+	})
+	t.Cleanup(func() {
+		cancel()
+		require.NoError(t, stop())
 	})
 
 	transport := connecthttp.NewTransport(socket.NewHTTPClient(socketPath), socket.BaseURL)
@@ -72,7 +80,8 @@ func startCore(t *testing.T, data string) testCore {
 	}, 2*time.Second, 10*time.Millisecond)
 
 	return testCore{
-		service:       service,
+		stop:          stop,
+		cancel:        cancel,
 		configPath:    configPath,
 		configService: configService,
 		client:        client,
@@ -202,7 +211,26 @@ func TestStopEndsOpenStreams(t *testing.T) {
 	_, err = stream.Receive()
 	require.NoError(t, err)
 
-	core.service.Stop()
+	start := time.Now()
+	require.NoError(t, core.stop())
+	require.Less(t, time.Since(start), time.Second)
+
+	_, err = stream.Receive()
+	require.ErrorIs(t, err, io.EOF)
+}
+
+func TestCancelEndsOpenStreams(t *testing.T) {
+	core := startCore(t, configFile)
+	events := inbiev1connect.NewEventServiceClient(core.client)
+
+	stream, err := events.StreamEvents(context.Background(), &inbiev1.StreamEventsRequest{})
+	require.NoError(t, err)
+	defer stream.Close()
+
+	_, err = stream.Receive()
+	require.NoError(t, err)
+
+	core.cancel()
 
 	_, err = stream.Receive()
 	require.ErrorIs(t, err, io.EOF)
