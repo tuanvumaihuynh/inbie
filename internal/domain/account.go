@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // AccountID identifies an account. A deleted account's ID is never given to another.
 type AccountID int64
@@ -23,4 +26,12 @@ type Account struct {
 	IMAPSecurity IMAPSecurity
 	Username     string
 	CreatedAt    time.Time
+}
+
+// GmailIMAPHost is the IMAP server of every Gmail account.
+const GmailIMAPHost = "imap.gmail.com"
+
+// IsGmail reports whether the account logs in to Gmail.
+func (a Account) IsGmail() bool {
+	return strings.EqualFold(a.IMAPHost, GmailIMAPHost)
 }
