@@ -90,25 +90,27 @@ struct CoreClientTests {
         // A core that is shutting down: it holds the lock and no longer answers.
         let lock = open(directory.path("inbie.sock.lock"), O_CREAT | O_RDWR, 0o600)
         try #require(lock >= 0)
+        defer { close(lock) }
         try #require(flock(lock, LOCK_EX | LOCK_NB) == 0)
-        let release = Task {
-            try? await Task.sleep(for: .milliseconds(700))
-            close(lock)
-        }
         let next = core(in: directory)
         var starts = 0
 
         try await stopping([next]) {
             let startup = try await next.startUnlessAnswered(
                 by: CoreClient(socketPath: directory.path("inbie.sock")),
-                onStart: { _ in starts += 1 }
+                onStart: { _ in starts += 1 },
+                // The old core lets go once the new one has given way to it.
+                onExit: { status in
+                    if status == CoreProcess.coreRunningStatus {
+                        flock(lock, LOCK_UN)
+                    }
+                }
             )
 
             #expect(startup == .answering)
             #expect(next.isRunning)
             #expect(starts > 1)
         }
-        await release.value
     }
 
     /// Runs `body`, then stops the cores, also when `body` throws.
