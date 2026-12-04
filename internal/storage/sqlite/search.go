@@ -24,7 +24,7 @@ const (
 	// roleIDs and hasRole take the role twice: a message has a role through a Gmail
 	// label or through a mailbox that holds it.
 	roleIDs = "SELECT message_rowid FROM message_label_roles WHERE role = ?" +
-		" UNION ALL SELECT l.message_rowid FROM mailboxes mb JOIN locations l ON l.account_id = mb.account_id AND l.mailbox_id = mb.id WHERE mb.role = ?"
+		" UNION SELECT l.message_rowid FROM mailboxes mb JOIN locations l ON l.account_id = mb.account_id AND l.mailbox_id = mb.id WHERE mb.role = ?"
 	hasRole = "(EXISTS (SELECT 1 FROM message_label_roles r WHERE r.message_rowid = m.rowid AND r.role = ?)" +
 		" OR EXISTS (SELECT 1 FROM locations l JOIN mailboxes mb ON mb.id = l.mailbox_id WHERE l.message_rowid = m.rowid AND mb.role = ?))"
 )

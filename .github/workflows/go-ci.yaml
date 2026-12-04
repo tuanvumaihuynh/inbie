@@ -96,4 +96,3 @@ jobs:
             tools/go.sum
       - uses: go-task/setup-task@v2
       - run: task vuln
-
