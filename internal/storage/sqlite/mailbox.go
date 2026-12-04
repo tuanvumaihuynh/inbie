@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
@@ -67,15 +68,7 @@ func (s *MailboxStore) ListMailboxesByAccount(ctx context.Context, accountID dom
 // UpdateMailbox replaces the role and sync state of mailbox, or returns
 // domain.ErrMailboxNotFound.
 func (s *MailboxStore) UpdateMailbox(ctx context.Context, mailbox domain.Mailbox) error {
-	n, err := s.queries.MailboxUpdate(ctx, s.db.writer, gen.MailboxUpdateParams{
-		ID:              int64(mailbox.ID),
-		Role:            (*string)(mailbox.Role),
-		UidValidity:     mailbox.UIDValidity,
-		UidNext:         mailbox.UIDNext,
-		HighestModseq:   mailbox.HighestModSeq,
-		OldestSyncedUid: mailbox.OldestSyncedUID,
-		SyncedAt:        (*sqltype.Time)(mailbox.SyncedAt),
-	})
+	n, err := s.queries.MailboxUpdate(ctx, s.db.writer, mailboxUpdateParams(mailbox))
 	if err != nil {
 		return fmt.Errorf("update mailbox: %w", err)
 	}
@@ -100,4 +93,27 @@ func (s *MailboxStore) DeleteMailbox(ctx context.Context, id domain.MailboxID) e
 	}
 
 	return nil
+}
+
+// ResetMailbox forgets every message the mailbox holds and saves mailbox's new sync
+// state, as when its UIDVALIDITY changes. It returns domain.ErrMailboxNotFound when the
+// mailbox is gone. The messages stay; DeleteMessagesWithoutLocation removes those left
+// nowhere.
+func (s *MailboxStore) ResetMailbox(ctx context.Context, mailbox domain.Mailbox) error {
+	return s.db.WithTx(ctx, func(tx *sql.Tx) error {
+		if err := s.queries.LocationDeleteByMailbox(ctx, tx, int64(mailbox.ID)); err != nil {
+			return fmt.Errorf("delete locations: %w", err)
+		}
+
+		n, err := s.queries.MailboxUpdate(ctx, tx, mailboxUpdateParams(mailbox))
+		if err != nil {
+			return fmt.Errorf("update mailbox: %w", err)
+		}
+
+		if n == 0 {
+			return domain.ErrMailboxNotFound
+		}
+
+		return nil
+	})
 }

@@ -101,3 +101,70 @@ WHERE mailbox_id = @mailbox_id
 DELETE FROM locations
 WHERE mailbox_id = @mailbox_id
   AND uid = @uid;
+
+-- name: MessageGetIDByGmailID :one
+SELECT rowid
+FROM messages
+WHERE account_id = @account_id
+  AND gmail_message_id = @gmail_message_id;
+
+-- name: MessageListThreadIDsByMessageIDs :many
+SELECT DISTINCT thread_id
+FROM messages
+WHERE account_id = @account_id
+  AND message_id IN (sqlc.slice('message_ids'));
+
+-- name: MessageListThreadIDsByInReplyTo :many
+SELECT DISTINCT thread_id
+FROM messages
+WHERE account_id = @account_id
+  AND in_reply_to = @in_reply_to;
+
+-- name: MessageMoveToThread :exec
+UPDATE messages
+SET thread_id = @to_thread_id
+WHERE thread_id = @from_thread_id;
+
+-- name: MessageGetState :one
+SELECT thread_id, seen, flagged
+FROM messages
+WHERE rowid = @rowid;
+
+-- name: MessageDeleteWithoutLocation :many
+DELETE FROM messages
+WHERE messages.account_id = @account_id
+  AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.message_rowid = messages.rowid)
+RETURNING thread_id;
+
+-- name: MessageListWithoutBody :many
+SELECT m.rowid, l.mailbox_id, l.uid
+FROM messages m
+JOIN locations l ON l.message_rowid = m.rowid
+WHERE m.account_id = @account_id
+  AND m.rowid < @before_id
+  AND NOT EXISTS (SELECT 1 FROM message_bodies b WHERE b.message_rowid = m.rowid)
+ORDER BY m.rowid DESC
+LIMIT @limit;
+
+-- name: MessageListWithoutBodyByThread :many
+SELECT m.rowid, l.mailbox_id, l.uid
+FROM messages m
+JOIN locations l ON l.message_rowid = m.rowid
+WHERE m.thread_id = @thread_id
+  AND NOT EXISTS (SELECT 1 FROM message_bodies b WHERE b.message_rowid = m.rowid)
+ORDER BY m.rowid DESC;
+
+-- name: LocationListUIDsByMailbox :many
+SELECT uid
+FROM locations
+WHERE mailbox_id = @mailbox_id
+ORDER BY uid;
+
+-- name: LocationCountByMailbox :one
+SELECT count(*)
+FROM locations
+WHERE mailbox_id = @mailbox_id;
+
+-- name: LocationDeleteByMailbox :exec
+DELETE FROM locations
+WHERE mailbox_id = @mailbox_id;

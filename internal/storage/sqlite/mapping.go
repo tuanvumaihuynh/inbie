@@ -6,6 +6,7 @@ import (
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/gen"
+	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqltype"
 )
 
 func accountFromRow(row gen.Account) domain.Account {
@@ -86,5 +87,17 @@ func messageBodyFromRow(row gen.MessageBody) domain.MessageBody {
 		Quoted:      row.Quoted,
 		Attachments: attachments,
 		HTML:        row.Html,
+	}
+}
+
+func mailboxUpdateParams(mailbox domain.Mailbox) gen.MailboxUpdateParams {
+	return gen.MailboxUpdateParams{
+		ID:              int64(mailbox.ID),
+		Role:            (*string)(mailbox.Role),
+		UidValidity:     mailbox.UIDValidity,
+		UidNext:         mailbox.UIDNext,
+		HighestModseq:   mailbox.HighestModSeq,
+		OldestSyncedUid: mailbox.OldestSyncedUID,
+		SyncedAt:        (*sqltype.Time)(mailbox.SyncedAt),
 	}
 }

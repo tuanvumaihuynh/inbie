@@ -146,6 +146,30 @@ type Location struct {
 	MessageID MessageID
 }
 
+// LocatedMessage is a message fetched from a mailbox, with the UID it has there.
+type LocatedMessage struct {
+	Message Message
+	UID     int64
+	// GmailThreadID is Gmail's thread ID, nil on other servers.
+	GmailThreadID *int64
+}
+
+// MessageState is what can change on a message a mailbox already holds: its flags, and
+// the roles Gmail's labels give it.
+type MessageState struct {
+	UID        int64
+	Flags      MessageFlags
+	LabelRoles []MailboxRole
+}
+
+// MissingBodyFilter selects an account's messages that have no body yet, newest first.
+type MissingBodyFilter struct {
+	AccountID AccountID
+	// Before keeps messages older than that message, for the next page.
+	Before *MessageID
+	Limit  int
+}
+
 // SearchColumn is a part of a message that a search word can be limited to.
 type SearchColumn string
 

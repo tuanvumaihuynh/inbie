@@ -7,6 +7,7 @@ package gen
 
 import (
 	"context"
+	"strings"
 )
 
 const threadCreate = `-- name: ThreadCreate :one
@@ -27,6 +28,27 @@ func (q *Queries) ThreadCreate(ctx context.Context, db DBTX, arg ThreadCreatePar
 	return id, err
 }
 
+const threadDeleteEmpty = `-- name: ThreadDeleteEmpty :exec
+DELETE FROM threads
+WHERE id IN (/*SLICE:ids*/?)
+  AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = threads.id)
+`
+
+func (q *Queries) ThreadDeleteEmpty(ctx context.Context, db DBTX, ids []int64) error {
+	query := threadDeleteEmpty
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	_, err := db.ExecContext(ctx, query, queryParams...)
+	return err
+}
+
 const threadGetByGmailID = `-- name: ThreadGetByGmailID :one
 SELECT id, account_id, gmail_thread_id
 FROM threads
@@ -41,6 +63,19 @@ type ThreadGetByGmailIDParams struct {
 
 func (q *Queries) ThreadGetByGmailID(ctx context.Context, db DBTX, arg ThreadGetByGmailIDParams) (Thread, error) {
 	row := db.QueryRowContext(ctx, threadGetByGmailID, arg.AccountID, arg.GmailThreadID)
+	var i Thread
+	err := row.Scan(&i.ID, &i.AccountID, &i.GmailThreadID)
+	return i, err
+}
+
+const threadGetByID = `-- name: ThreadGetByID :one
+SELECT id, account_id, gmail_thread_id
+FROM threads
+WHERE id = ?1
+`
+
+func (q *Queries) ThreadGetByID(ctx context.Context, db DBTX, id int64) (Thread, error) {
+	row := db.QueryRowContext(ctx, threadGetByID, id)
 	var i Thread
 	err := row.Scan(&i.ID, &i.AccountID, &i.GmailThreadID)
 	return i, err

@@ -54,6 +54,7 @@ CREATE TABLE messages (
         REFERENCES threads (account_id, id) ON DELETE CASCADE
 ) STRICT;
 CREATE INDEX messages_account_id_message_id_idx ON messages (account_id, message_id);
+CREATE INDEX messages_account_id_in_reply_to_idx ON messages (account_id, in_reply_to);
 CREATE INDEX messages_thread_id_idx ON messages (thread_id);
 
 CREATE TABLE message_label_roles (
