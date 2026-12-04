@@ -114,3 +114,13 @@ func TestMessageAddressText(t *testing.T) {
 	assert.Equal(t, "Lena Hoffmann lena@nordicstudio.co", m.FromText())
 	assert.Equal(t, "support@stint.dev Ops ops@stint.dev me@stint.dev hello@stint.dev", m.ToText())
 }
+
+func TestSearchFilterTrashScope(t *testing.T) {
+	trash, sent := domain.MailboxRoleTrash, domain.MailboxRoleSent
+
+	assert.Equal(t, domain.TrashScopeOutside, domain.SearchFilter{}.TrashScope())
+	assert.Equal(t, domain.TrashScopeOutside, domain.SearchFilter{Role: &sent}.TrashScope())
+	assert.Equal(t, domain.TrashScopeOnly, domain.SearchFilter{Role: &trash}.TrashScope())
+	assert.Equal(t, domain.TrashScopeAll, domain.SearchFilter{Anywhere: true}.TrashScope())
+	assert.Equal(t, domain.TrashScopeAll, domain.SearchFilter{Role: &trash, Anywhere: true}.TrashScope())
+}

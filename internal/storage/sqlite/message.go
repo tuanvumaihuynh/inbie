@@ -957,3 +957,211 @@ func (t threadSet) list() []domain.ThreadID {
 
 	return ids
 }
+
+// snippetChars is how much of a body ListThreadSummaries reads for a snippet, before
+// its white space is folded.
+const snippetChars = 400
+
+// ListThreadSummaries returns a summary of the thread of each message with ids, in the
+// order of ids. A summary counts the thread's messages in trash's scope; a message that
+// is gone is left out.
+func (s *MessageStore) ListThreadSummaries(ctx context.Context, ids []domain.MessageID, trash domain.TrashScope) ([]domain.ThreadSummary, error) {
+	if len(ids) == 0 {
+		return []domain.ThreadSummary{}, nil
+	}
+
+	var summaries []domain.ThreadSummary
+	err := s.db.withReadTx(ctx, func(tx *sql.Tx) error {
+		rows, err := s.queries.MessageListByIDsWithSnippet(ctx, tx, gen.MessageListByIDsWithSnippetParams{
+			SnippetChars: snippetChars,
+			Ids:          int64s(ids),
+		})
+		if err != nil {
+			return fmt.Errorf("list messages by ids: %w", err)
+		}
+
+		byID := make(map[domain.MessageID]gen.MessageListByIDsWithSnippetRow, len(rows))
+		threadIDs := make([]int64, 0, len(rows))
+		for _, row := range rows {
+			byID[domain.MessageID(row.Rowid)] = row
+			threadIDs = append(threadIDs, row.ThreadID)
+		}
+
+		states, err := s.queries.MessageListStatesByThreads(ctx, tx, threadIDs)
+		if err != nil {
+			return fmt.Errorf("list message states by threads: %w", err)
+		}
+
+		byThread := map[domain.ThreadID][]gen.MessageListStatesByThreadsRow{}
+		for _, state := range states {
+			if trash == domain.TrashScopeAll || (state.Trashed != 0) == (trash == domain.TrashScopeOnly) {
+				byThread[domain.ThreadID(state.ThreadID)] = append(byThread[domain.ThreadID(state.ThreadID)], state)
+			}
+		}
+
+		summaries = make([]domain.ThreadSummary, 0, len(ids))
+		for _, id := range ids {
+			row, ok := byID[id]
+			if !ok {
+				continue
+			}
+
+			summaries = append(summaries, threadSummaryFromRows(row, byThread[domain.ThreadID(row.ThreadID)]))
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return summaries, nil
+}
+
+// ListThreadMessages returns the messages of the thread with id, oldest first, each
+// with its addresses and its body when it is stored. It returns domain.ErrThreadNotFound
+// when the thread is gone.
+func (s *MessageStore) ListThreadMessages(ctx context.Context, id domain.ThreadID) ([]domain.ThreadMessage, error) {
+	var messages []domain.ThreadMessage
+	err := s.db.withReadTx(ctx, func(tx *sql.Tx) error {
+		if _, err := s.queries.ThreadGetByID(ctx, tx, int64(id)); err != nil {
+			if isNoRowsError(err) {
+				return domain.ErrThreadNotFound
+			}
+
+			return fmt.Errorf("get thread by id: %w", err)
+		}
+
+		rows, err := s.queries.MessageListByThread(ctx, tx, int64(id))
+		if err != nil {
+			return fmt.Errorf("list messages by thread: %w", err)
+		}
+
+		addresses, err := s.queries.MessageAddressListByThread(ctx, tx, int64(id))
+		if err != nil {
+			return fmt.Errorf("list message addresses by thread: %w", err)
+		}
+
+		bodies, err := s.queries.MessageBodyListByThread(ctx, tx, int64(id))
+		if err != nil {
+			return fmt.Errorf("list message bodies by thread: %w", err)
+		}
+
+		messages = threadMessagesFromRows(rows, addresses, bodies)
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return messages, nil
+}
+
+// contactScanLimit is how many address rows ListContactsByPrefix ranks at most, so a
+// short prefix stays fast.
+const contactScanLimit = 5000
+
+// ListContactsByPrefix returns up to limit addresses that start with prefix, the most
+// used first, each with the latest name it was written with.
+func (s *MessageStore) ListContactsByPrefix(ctx context.Context, prefix string, limit int) ([]domain.Contact, error) {
+	prefix = strings.ToLower(prefix)
+	if prefix == "" {
+		return []domain.Contact{}, nil
+	}
+
+	var contacts []domain.Contact
+	err := s.db.withReadTx(ctx, func(tx *sql.Tx) error {
+		rows, err := s.queries.MessageAddressListEmailsByPrefix(ctx, tx, gen.MessageAddressListEmailsByPrefixParams{
+			Prefix:    prefix,
+			PrefixEnd: prefixEnd(prefix),
+			ScanLimit: contactScanLimit,
+			Limit:     int64(limit),
+		})
+		if err != nil {
+			return fmt.Errorf("list emails by prefix: %w", err)
+		}
+
+		contacts = make([]domain.Contact, 0, len(rows))
+		for _, row := range rows {
+			name, err := s.queries.MessageAddressGetLatestName(ctx, tx, row.Email)
+			if err != nil && !isNoRowsError(err) {
+				return fmt.Errorf("get latest name: %w", err)
+			}
+
+			contacts = append(contacts, domain.Contact{Email: row.Email, Name: name})
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return contacts, nil
+}
+
+// prefixEnd returns the smallest string after every string that starts with prefix.
+// prefix is valid UTF-8, so its last byte is below 0xff.
+func prefixEnd(prefix string) string {
+	b := []byte(prefix)
+	b[len(b)-1]++
+
+	return string(b)
+}
+
+// ListLocationsWithoutBodyByUIDs returns where the messages at uids in the mailbox with
+// mailboxID live, for those that have no body yet, newest first. A UID the mailbox does
+// not hold is left out.
+func (s *MessageStore) ListLocationsWithoutBodyByUIDs(ctx context.Context, mailboxID domain.MailboxID, uids []int64) ([]domain.Location, error) {
+	if len(uids) == 0 {
+		return []domain.Location{}, nil
+	}
+
+	rows, err := s.queries.LocationListWithoutBodyByUIDs(ctx, s.db.reader, gen.LocationListWithoutBodyByUIDsParams{
+		MailboxID: int64(mailboxID),
+		Uids:      uids,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list locations without body by uids: %w", err)
+	}
+
+	locations := make([]domain.Location, 0, len(rows))
+	for _, row := range rows {
+		locations = append(locations, domain.Location{
+			MailboxID: mailboxID,
+			UID:       row.Uid,
+			MessageID: domain.MessageID(row.MessageRowid),
+		})
+	}
+
+	return locations, nil
+}
+
+// ListThreadIDsByMessageIDs returns the threads of the messages with ids, each once.
+func (s *MessageStore) ListThreadIDsByMessageIDs(ctx context.Context, ids []domain.MessageID) ([]domain.ThreadID, error) {
+	if len(ids) == 0 {
+		return []domain.ThreadID{}, nil
+	}
+
+	rows, err := s.queries.MessageListThreadIDsByIDs(ctx, s.db.reader, int64s(ids))
+	if err != nil {
+		return nil, fmt.Errorf("list thread ids by message ids: %w", err)
+	}
+
+	threads := make([]domain.ThreadID, len(rows))
+	for i, id := range rows {
+		threads[i] = domain.ThreadID(id)
+	}
+
+	return threads, nil
+}
+
+func int64s[T ~int64](values []T) []int64 {
+	out := make([]int64, len(values))
+	for i, v := range values {
+		out[i] = int64(v)
+	}
+
+	return out
+}

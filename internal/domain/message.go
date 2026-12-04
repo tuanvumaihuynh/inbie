@@ -197,6 +197,8 @@ type SearchFilter struct {
 	// NotWords must not start any word of the message.
 	NotWords    []string
 	ColumnWords []ColumnWord
+	// NotColumnWords must not start any word of their column.
+	NotColumnWords []ColumnWord
 	// From holds whole addresses that must each be a sender.
 	From []string
 	// To holds whole addresses that must each be a recipient: To, Cc, Bcc, or the
@@ -215,5 +217,29 @@ type SearchFilter struct {
 	Before *time.Time
 	// Cursor keeps mail older than that message, for the next page.
 	Cursor *MessageID
-	Limit  int
+	// Since keeps that message and newer mail.
+	Since *MessageID
+	// ThreadIDs keeps mail of those threads. The result then holds each thread's newest
+	// match only.
+	ThreadIDs []ThreadID
+	Limit     int
+}
+
+// TrashScope returns which messages of a thread count when the thread shows in the
+// list filter selects.
+func (f SearchFilter) TrashScope() TrashScope {
+	switch {
+	case f.Anywhere:
+		return TrashScopeAll
+	case f.Role != nil && *f.Role == MailboxRoleTrash:
+		return TrashScopeOnly
+	default:
+		return TrashScopeOutside
+	}
+}
+
+// MessageMatch is a message a search found, and its thread.
+type MessageMatch struct {
+	ID       MessageID
+	ThreadID ThreadID
 }

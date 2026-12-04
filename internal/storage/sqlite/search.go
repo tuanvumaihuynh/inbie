@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
@@ -44,17 +45,18 @@ func NewSearchStore(db *DB) *SearchStore {
 	return &SearchStore{db: db}
 }
 
-// SearchMessages returns the IDs of the messages filter selects, newest first, at most
-// filter.Limit of them.
-func (s *SearchStore) SearchMessages(ctx context.Context, filter domain.SearchFilter) ([]domain.MessageID, error) {
+// SearchMessages returns the messages filter selects, newest first, at most
+// filter.Limit of them, each with its thread.
+func (s *SearchStore) SearchMessages(ctx context.Context, filter domain.SearchFilter) ([]domain.MessageMatch, error) {
 	if err := checkSearchFilter(filter); err != nil {
 		return nil, fmt.Errorf("check search filter: %w", err)
 	}
 
-	ids := make([]domain.MessageID, 0, filter.Limit)
+	matches := make([]domain.MessageMatch, 0, filter.Limit)
 	err := s.db.withReadTx(ctx, func(tx *sql.Tx) error {
 		var sparse *idRange
-		if filter.Role != nil {
+		// A thread's few messages are checked for the role one by one.
+		if filter.Role != nil && len(filter.ThreadIDs) == 0 {
 			size, err := getRoleSize(ctx, tx, *filter.Role)
 			if err != nil {
 				return err
@@ -77,12 +79,12 @@ func (s *SearchStore) SearchMessages(ctx context.Context, filter domain.SearchFi
 		defer rows.Close()
 
 		for rows.Next() {
-			var id domain.MessageID
-			if err := rows.Scan(&id); err != nil {
-				return fmt.Errorf("scan message id: %w", err)
+			var m domain.MessageMatch
+			if err := rows.Scan(&m.ID, &m.ThreadID); err != nil {
+				return fmt.Errorf("scan message match: %w", err)
 			}
 
-			ids = append(ids, id)
+			matches = append(matches, m)
 		}
 
 		if err := rows.Err(); err != nil {
@@ -95,7 +97,7 @@ func (s *SearchStore) SearchMessages(ctx context.Context, filter domain.SearchFi
 		return nil, err
 	}
 
-	return ids, nil
+	return matches, nil
 }
 
 func checkSearchFilter(filter domain.SearchFilter) error {
@@ -103,7 +105,7 @@ func checkSearchFilter(filter domain.SearchFilter) error {
 		return errors.New("limit must be greater than 0")
 	}
 
-	for _, cw := range filter.ColumnWords {
+	for _, cw := range slices.Concat(filter.ColumnWords, filter.NotColumnWords) {
 		if _, ok := searchColumns[cw.Column]; !ok {
 			return fmt.Errorf("unknown search column %q", cw.Column)
 		}
@@ -145,7 +147,8 @@ func getRoleSize(ctx context.Context, tx *sql.Tx, role domain.MailboxRole) (role
 // themselves; each walks its rows newest first, so the query stops after Limit matches
 // that pass the other filters. sparseRole is the range of IDs of filter.Role's mail when
 // that role has few messages: they are read once, and with nothing else to drive the
-// query, they drive it.
+// query, they drive it. With filter.ThreadIDs, the threads' messages drive it instead,
+// and it returns each thread's newest match.
 func searchQuery(filter domain.SearchFilter, sparseRole *idRange) (string, []any) {
 	var match []string
 	for _, word := range filter.Words {
@@ -157,7 +160,7 @@ func searchQuery(filter domain.SearchFilter, sparseRole *idRange) (string, []any
 	}
 
 	for _, cw := range filter.ColumnWords {
-		match = append(match, searchColumns[cw.Column]+" : "+prefixTerm(cw.Word))
+		match = append(match, columnTerm(cw))
 	}
 
 	var exclude []string
@@ -165,28 +168,52 @@ func searchQuery(filter domain.SearchFilter, sparseRole *idRange) (string, []any
 		exclude = append(exclude, prefixTerm(word))
 	}
 
+	for _, cw := range filter.NotColumnWords {
+		exclude = append(exclude, columnTerm(cw))
+	}
+
+	var expr string
+	if len(match) > 0 {
+		expr = strings.Join(match, " ")
+		for _, term := range exclude {
+			expr += " NOT " + term
+		}
+	}
+
+	bounds := searchBounds(filter, sparseRole)
+
 	var (
 		b    strings.Builder
 		args []any
 	)
 
 	from, to := filter.From, filter.To
-	rowid, groupBy, driven := "m.rowid", false, true
+	rowid, groupBy, driven := "m.rowid", "", true
 	switch {
-	case len(match) > 0:
-		rowid = "messages_fts.rowid"
-		expr := strings.Join(match, " ")
-		for _, term := range exclude {
-			expr += " NOT " + term
+	case len(filter.ThreadIDs) > 0:
+		groupBy = "m.thread_id"
+		b.WriteString("SELECT max(m.rowid) AS newest, m.thread_id FROM messages m WHERE m.thread_id IN (" + placeholders(len(filter.ThreadIDs)) + ")")
+		for _, id := range filter.ThreadIDs {
+			args = append(args, int64(id))
 		}
 
-		b.WriteString("SELECT messages_fts.rowid FROM messages_fts JOIN messages m ON m.rowid = messages_fts.rowid WHERE messages_fts MATCH ?")
+		// The matches are read once, within the bounds; the unary plus keeps the
+		// threads' index in charge.
+		if expr != "" {
+			b.WriteString(" AND +m.rowid IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?")
+			args = append(args, expr)
+			args = writeBounds(&b, args, "rowid", filter, bounds)
+			b.WriteString(")")
+		}
+	case expr != "":
+		rowid = "messages_fts.rowid"
+		b.WriteString("SELECT messages_fts.rowid, m.thread_id FROM messages_fts JOIN messages m ON m.rowid = messages_fts.rowid WHERE messages_fts MATCH ?")
 		args = append(args, expr)
 	case len(from) > 0 || len(to) > 0:
 		// Without words, one whole address drives the query: its index rows are in
 		// message order, so the query stops after Limit messages, however rare the
 		// address is.
-		rowid, groupBy = "a.message_rowid", true
+		rowid, groupBy = "a.message_rowid", "a.message_rowid"
 		kinds := fromKinds
 		email := ""
 		if len(from) > 0 {
@@ -196,14 +223,14 @@ func searchQuery(filter domain.SearchFilter, sparseRole *idRange) (string, []any
 			email, to = to[0], to[1:]
 		}
 
-		b.WriteString("SELECT a.message_rowid FROM message_addresses a JOIN messages m ON m.rowid = a.message_rowid WHERE a.email = ? AND a.kind IN (" + kinds + ")")
+		b.WriteString("SELECT a.message_rowid, m.thread_id FROM message_addresses a JOIN messages m ON m.rowid = a.message_rowid WHERE a.email = ? AND a.kind IN (" + kinds + ")")
 		args = append(args, strings.ToLower(email))
 	default:
 		driven = false
-		b.WriteString("SELECT m.rowid FROM messages m WHERE 1")
+		b.WriteString("SELECT m.rowid, m.thread_id FROM messages m WHERE 1")
 	}
 
-	if len(match) == 0 && len(exclude) > 0 {
+	if expr == "" && len(exclude) > 0 {
 		b.WriteString(" AND m.rowid NOT IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?)")
 		args = append(args, strings.Join(exclude, " OR "))
 	}
@@ -231,7 +258,6 @@ func searchQuery(filter domain.SearchFilter, sparseRole *idRange) (string, []any
 		b.WriteString(" AND m.flagged")
 	}
 
-	var bounds idBounds
 	switch {
 	case filter.Role == nil:
 	case sparseRole != nil:
@@ -245,7 +271,6 @@ func searchQuery(filter domain.SearchFilter, sparseRole *idRange) (string, []any
 		}
 
 		args = append(args, string(*filter.Role), string(*filter.Role))
-		bounds.narrow(sparseRole.first, sparseRole.last)
 	default:
 		b.WriteString(" AND " + hasRole)
 		args = append(args, string(*filter.Role), string(*filter.Role))
@@ -257,11 +282,48 @@ func searchQuery(filter domain.SearchFilter, sparseRole *idRange) (string, []any
 	}
 
 	// The receive time decides; the ID range only lets the driving index skip to the
-	// seconds that can match. A time no ID can hold is before or after all mail.
+	// seconds that can match.
+	if filter.After != nil && bounds.after {
+		b.WriteString(" AND m.received_at >= ?")
+		args = append(args, filter.After.UnixMilli())
+	}
+
+	if filter.Before != nil && bounds.before {
+		b.WriteString(" AND m.received_at < ?")
+		args = append(args, filter.Before.UnixMilli())
+	}
+
+	args = writeBounds(&b, args, rowid, filter, bounds)
+
+	if groupBy != "" {
+		b.WriteString(" GROUP BY " + groupBy)
+	}
+
+	if len(filter.ThreadIDs) > 0 {
+		rowid = "newest"
+	}
+
+	b.WriteString(" ORDER BY " + rowid + " DESC LIMIT ?")
+	args = append(args, filter.Limit)
+
+	return b.String(), args
+}
+
+func columnTerm(cw domain.ColumnWord) string {
+	return searchColumns[cw.Column] + " : " + prefixTerm(cw.Word)
+}
+
+// searchBounds returns the range of IDs filter's dates and sparse role allow. A time no
+// ID can hold is before or after all mail.
+func searchBounds(filter domain.SearchFilter, sparseRole *idRange) idBounds {
+	var bounds idBounds
+	if filter.Role != nil && sparseRole != nil {
+		bounds.narrow(sparseRole.first, sparseRole.last)
+	}
+
 	if filter.After != nil {
 		if ids, ok := domain.MessageIDsAt(*filter.After); ok {
-			b.WriteString(" AND m.received_at >= ?")
-			args = append(args, filter.After.UnixMilli())
+			bounds.after = true
 			bounds.narrow(ids.First, math.MaxInt64)
 		} else if filter.After.After(domain.MaxMessageTime) {
 			bounds.empty = true
@@ -270,14 +332,19 @@ func searchQuery(filter domain.SearchFilter, sparseRole *idRange) (string, []any
 
 	if filter.Before != nil {
 		if ids, ok := domain.MessageIDsAt(*filter.Before); ok {
-			b.WriteString(" AND m.received_at < ?")
-			args = append(args, filter.Before.UnixMilli())
+			bounds.before = true
 			bounds.narrow(math.MinInt64, ids.Last)
 		} else if filter.Before.Before(domain.MinMessageTime) {
 			bounds.empty = true
 		}
 	}
 
+	return bounds
+}
+
+// writeBounds writes the conditions on rowid that keep it within bounds and filter's
+// cursor and since.
+func writeBounds(b *strings.Builder, args []any, rowid string, filter domain.SearchFilter, bounds idBounds) []any {
 	switch {
 	case bounds.empty:
 		b.WriteString(" AND 0")
@@ -291,14 +358,16 @@ func searchQuery(filter domain.SearchFilter, sparseRole *idRange) (string, []any
 		args = append(args, int64(*filter.Cursor))
 	}
 
-	if groupBy {
-		b.WriteString(" GROUP BY a.message_rowid")
+	if filter.Since != nil {
+		b.WriteString(" AND " + rowid + " >= ?")
+		args = append(args, int64(*filter.Since))
 	}
 
-	b.WriteString(" ORDER BY " + rowid + " DESC LIMIT ?")
-	args = append(args, filter.Limit)
+	return args
+}
 
-	return b.String(), args
+func placeholders(n int) string {
+	return strings.TrimSuffix(strings.Repeat("?, ", n), ", ")
 }
 
 // idRange holds the IDs from first to last, both included.
@@ -306,11 +375,13 @@ type idRange struct {
 	first, last domain.MessageID
 }
 
-// idBounds is the range of IDs a query can return.
+// idBounds is the range of IDs a query can return. after and before are set when the
+// filter's dates fall in it.
 type idBounds struct {
-	ids   idRange
-	set   bool
-	empty bool
+	ids           idRange
+	set           bool
+	empty         bool
+	after, before bool
 }
 
 func (b *idBounds) narrow(first, last domain.MessageID) {
@@ -332,4 +403,53 @@ func prefixTerm(word string) string {
 // quoteTerm quotes text as one FTS5 string, so quotes and operators in it are plain text.
 func quoteTerm(text string) string {
 	return `"` + strings.ReplaceAll(text, `"`, `""`) + `"`
+}
+
+// subjectScanFactor is how many recent matches ListRecentSubjects reads per subject it
+// returns, since replies repeat their thread's subject.
+const subjectScanFactor = 4
+
+// ListRecentSubjects returns up to limit subjects with a word that starts with word,
+// without their reply and forward prefixes, each once, from the newest mail outside the
+// trash.
+func (s *SearchStore) ListRecentSubjects(ctx context.Context, word string, limit int) ([]string, error) {
+	subjects := []string{}
+	if strings.TrimSpace(word) == "" || limit <= 0 {
+		return subjects, nil
+	}
+
+	rows, err := s.db.reader.QueryContext(ctx,
+		"SELECT m.subject FROM messages_fts JOIN messages m ON m.rowid = messages_fts.rowid WHERE messages_fts MATCH ? AND NOT "+hasRole+
+			" ORDER BY messages_fts.rowid DESC LIMIT ?",
+		columnTerm(domain.ColumnWord{Column: domain.SearchColumnSubject, Word: word}),
+		string(domain.MailboxRoleTrash), string(domain.MailboxRoleTrash),
+		limit*subjectScanFactor,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list recent subjects: %w", err)
+	}
+	defer rows.Close()
+
+	seen := map[string]bool{}
+	for rows.Next() {
+		var subject string
+		if err := rows.Scan(&subject); err != nil {
+			return nil, fmt.Errorf("scan subject: %w", err)
+		}
+
+		subject = domain.BaseSubject(subject)
+		key := strings.ToLower(subject)
+		if subject == "" || seen[key] || len(subjects) == limit {
+			continue
+		}
+
+		seen[key] = true
+		subjects = append(subjects, subject)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read subjects: %w", err)
+	}
+
+	return subjects, nil
 }

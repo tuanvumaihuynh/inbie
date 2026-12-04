@@ -237,8 +237,13 @@ func (h *harness) messageAt(t *testing.T, path string, uid int64) (domain.Messag
 func (h *harness) searchWords(t *testing.T, words ...string) []domain.MessageID {
 	t.Helper()
 
-	ids, err := h.search.SearchMessages(t.Context(), domain.SearchFilter{Words: words, Anywhere: true, Limit: 50})
+	matches, err := h.search.SearchMessages(t.Context(), domain.SearchFilter{Words: words, Anywhere: true, Limit: 50})
 	require.NoError(t, err)
+
+	ids := make([]domain.MessageID, len(matches))
+	for i, m := range matches {
+		ids[i] = m.ID
+	}
 
 	return ids
 }

@@ -174,3 +174,78 @@ SELECT count(*)
 FROM messages m
 WHERE m.account_id = @account_id
   AND NOT EXISTS (SELECT 1 FROM message_bodies b WHERE b.message_rowid = m.rowid);
+
+-- name: MessageListByIDsWithSnippet :many
+SELECT m.rowid, m.thread_id, m.account_id, m.subject, m.received_at,
+       CAST(coalesce(substr(b.text, 1, @snippet_chars), '') AS TEXT) AS snippet
+FROM messages m
+LEFT JOIN message_bodies b ON b.message_rowid = m.rowid
+WHERE m.rowid IN (sqlc.slice('ids'));
+
+-- name: MessageListStatesByThreads :many
+SELECT m.thread_id, m.rowid, m.seen, m.flagged, m.has_attachments,
+       CAST(EXISTS (SELECT 1 FROM message_label_roles r WHERE r.message_rowid = m.rowid AND r.role = 'trash')
+            OR EXISTS (SELECT 1 FROM locations l JOIN mailboxes mb ON mb.id = l.mailbox_id
+                       WHERE l.message_rowid = m.rowid AND mb.role = 'trash') AS INTEGER) AS trashed,
+       CAST(coalesce(a.email, '') AS TEXT) AS from_email,
+       CAST(coalesce(a.name, '') AS TEXT) AS from_name
+FROM messages m
+LEFT JOIN message_addresses a ON a.message_rowid = m.rowid AND a.kind = 'from' AND a.position = 0
+WHERE m.thread_id IN (sqlc.slice('thread_ids'))
+ORDER BY m.thread_id, m.rowid;
+
+-- name: MessageListByThread :many
+SELECT rowid, account_id, thread_id, gmail_message_id, message_id, in_reply_to, reference_ids,
+       subject, from_text, to_text, sent_at, received_at, size, seen, flagged, has_attachments
+FROM messages
+WHERE thread_id = @thread_id
+ORDER BY rowid;
+
+-- name: MessageAddressListByThread :many
+SELECT a.message_rowid, a.kind, a.position, a.email, a.name
+FROM message_addresses a
+JOIN messages m ON m.rowid = a.message_rowid
+WHERE m.thread_id = @thread_id
+ORDER BY a.message_rowid, a.kind, a.position;
+
+-- name: MessageBodyListByThread :many
+SELECT b.message_rowid, b.text, b.quoted, b.attachments, b.html
+FROM message_bodies b
+JOIN messages m ON m.rowid = b.message_rowid
+WHERE m.thread_id = @thread_id;
+
+-- name: MessageAddressListEmailsByPrefix :many
+SELECT email, CAST(count(*) AS INTEGER) AS uses
+FROM (
+    SELECT email
+    FROM message_addresses
+    WHERE email >= @prefix
+      AND email < @prefix_end
+      AND kind != 'delivered_to'
+    LIMIT @scan_limit
+)
+GROUP BY email
+ORDER BY uses DESC, email
+LIMIT @limit;
+
+-- name: MessageAddressGetLatestName :one
+SELECT name
+FROM message_addresses
+WHERE email = @email
+  AND name != ''
+ORDER BY message_rowid DESC
+LIMIT 1;
+
+-- name: LocationListWithoutBodyByUIDs :many
+SELECT l.message_rowid, l.uid
+FROM locations l
+WHERE l.mailbox_id = @mailbox_id
+  AND l.uid IN (sqlc.slice('uids'))
+  AND NOT EXISTS (SELECT 1 FROM message_bodies b WHERE b.message_rowid = l.message_rowid)
+ORDER BY l.message_rowid DESC;
+
+-- name: MessageListThreadIDsByIDs :many
+SELECT DISTINCT thread_id
+FROM messages
+WHERE rowid IN (sqlc.slice('ids'))
+ORDER BY thread_id;

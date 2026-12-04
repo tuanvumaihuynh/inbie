@@ -124,6 +124,59 @@ func (q *Queries) LocationListUIDsByMailbox(ctx context.Context, db DBTX, mailbo
 	return items, nil
 }
 
+const locationListWithoutBodyByUIDs = `-- name: LocationListWithoutBodyByUIDs :many
+SELECT l.message_rowid, l.uid
+FROM locations l
+WHERE l.mailbox_id = ?1
+  AND l.uid IN (/*SLICE:uids*/?)
+  AND NOT EXISTS (SELECT 1 FROM message_bodies b WHERE b.message_rowid = l.message_rowid)
+ORDER BY l.message_rowid DESC
+`
+
+type LocationListWithoutBodyByUIDsParams struct {
+	MailboxID int64
+	Uids      []int64
+}
+
+type LocationListWithoutBodyByUIDsRow struct {
+	MessageRowid int64
+	Uid          int64
+}
+
+func (q *Queries) LocationListWithoutBodyByUIDs(ctx context.Context, db DBTX, arg LocationListWithoutBodyByUIDsParams) ([]LocationListWithoutBodyByUIDsRow, error) {
+	query := locationListWithoutBodyByUIDs
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.MailboxID)
+	if len(arg.Uids) > 0 {
+		for _, v := range arg.Uids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:uids*/?", strings.Repeat(",?", len(arg.Uids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:uids*/?", "NULL", 1)
+	}
+	rows, err := db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LocationListWithoutBodyByUIDsRow{}
+	for rows.Next() {
+		var i LocationListWithoutBodyByUIDsRow
+		if err := rows.Scan(&i.MessageRowid, &i.Uid); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const messageAddressCreate = `-- name: MessageAddressCreate :exec
 INSERT INTO message_addresses (message_rowid, kind, position, email, name)
 VALUES (?1, ?2, ?3, ?4, ?5)
@@ -146,6 +199,22 @@ func (q *Queries) MessageAddressCreate(ctx context.Context, db DBTX, arg Message
 		arg.Name,
 	)
 	return err
+}
+
+const messageAddressGetLatestName = `-- name: MessageAddressGetLatestName :one
+SELECT name
+FROM message_addresses
+WHERE email = ?1
+  AND name != ''
+ORDER BY message_rowid DESC
+LIMIT 1
+`
+
+func (q *Queries) MessageAddressGetLatestName(ctx context.Context, db DBTX, email string) (string, error) {
+	row := db.QueryRowContext(ctx, messageAddressGetLatestName, email)
+	var name string
+	err := row.Scan(&name)
+	return name, err
 }
 
 const messageAddressListByMessage = `-- name: MessageAddressListByMessage :many
@@ -190,6 +259,98 @@ func (q *Queries) MessageAddressListByMessage(ctx context.Context, db DBTX, mess
 	return items, nil
 }
 
+const messageAddressListByThread = `-- name: MessageAddressListByThread :many
+SELECT a.message_rowid, a.kind, a.position, a.email, a.name
+FROM message_addresses a
+JOIN messages m ON m.rowid = a.message_rowid
+WHERE m.thread_id = ?1
+ORDER BY a.message_rowid, a.kind, a.position
+`
+
+func (q *Queries) MessageAddressListByThread(ctx context.Context, db DBTX, threadID int64) ([]MessageAddress, error) {
+	rows, err := db.QueryContext(ctx, messageAddressListByThread, threadID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MessageAddress{}
+	for rows.Next() {
+		var i MessageAddress
+		if err := rows.Scan(
+			&i.MessageRowid,
+			&i.Kind,
+			&i.Position,
+			&i.Email,
+			&i.Name,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const messageAddressListEmailsByPrefix = `-- name: MessageAddressListEmailsByPrefix :many
+SELECT email, CAST(count(*) AS INTEGER) AS uses
+FROM (
+    SELECT email
+    FROM message_addresses
+    WHERE email >= ?1
+      AND email < ?2
+      AND kind != 'delivered_to'
+    LIMIT ?3
+)
+GROUP BY email
+ORDER BY uses DESC, email
+LIMIT ?4
+`
+
+type MessageAddressListEmailsByPrefixParams struct {
+	Prefix    string
+	PrefixEnd string
+	ScanLimit int64
+	Limit     int64
+}
+
+type MessageAddressListEmailsByPrefixRow struct {
+	Email string
+	Uses  int64
+}
+
+func (q *Queries) MessageAddressListEmailsByPrefix(ctx context.Context, db DBTX, arg MessageAddressListEmailsByPrefixParams) ([]MessageAddressListEmailsByPrefixRow, error) {
+	rows, err := db.QueryContext(ctx, messageAddressListEmailsByPrefix,
+		arg.Prefix,
+		arg.PrefixEnd,
+		arg.ScanLimit,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MessageAddressListEmailsByPrefixRow{}
+	for rows.Next() {
+		var i MessageAddressListEmailsByPrefixRow
+		if err := rows.Scan(&i.Email, &i.Uses); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const messageBodyDelete = `-- name: MessageBodyDelete :execrows
 DELETE FROM message_bodies
 WHERE message_rowid = ?1
@@ -220,6 +381,42 @@ func (q *Queries) MessageBodyGetByMessage(ctx context.Context, db DBTX, messageR
 		&i.Html,
 	)
 	return i, err
+}
+
+const messageBodyListByThread = `-- name: MessageBodyListByThread :many
+SELECT b.message_rowid, b.text, b.quoted, b.attachments, b.html
+FROM message_bodies b
+JOIN messages m ON m.rowid = b.message_rowid
+WHERE m.thread_id = ?1
+`
+
+func (q *Queries) MessageBodyListByThread(ctx context.Context, db DBTX, threadID int64) ([]MessageBody, error) {
+	rows, err := db.QueryContext(ctx, messageBodyListByThread, threadID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MessageBody{}
+	for rows.Next() {
+		var i MessageBody
+		if err := rows.Scan(
+			&i.MessageRowid,
+			&i.Text,
+			&i.Quoted,
+			&i.Attachments,
+			&i.Html,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const messageBodyUpsert = `-- name: MessageBodyUpsert :exec
@@ -527,6 +724,223 @@ func (q *Queries) MessageLabelRoleListByMessage(ctx context.Context, db DBTX, me
 			return nil, err
 		}
 		items = append(items, role)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const messageListByIDsWithSnippet = `-- name: MessageListByIDsWithSnippet :many
+SELECT m.rowid, m.thread_id, m.account_id, m.subject, m.received_at,
+       CAST(coalesce(substr(b.text, 1, ?1), '') AS TEXT) AS snippet
+FROM messages m
+LEFT JOIN message_bodies b ON b.message_rowid = m.rowid
+WHERE m.rowid IN (/*SLICE:ids*/?)
+`
+
+type MessageListByIDsWithSnippetParams struct {
+	SnippetChars int64
+	Ids          []int64
+}
+
+type MessageListByIDsWithSnippetRow struct {
+	Rowid      int64
+	ThreadID   int64
+	AccountID  int64
+	Subject    string
+	ReceivedAt sqltype.Time
+	Snippet    string
+}
+
+func (q *Queries) MessageListByIDsWithSnippet(ctx context.Context, db DBTX, arg MessageListByIDsWithSnippetParams) ([]MessageListByIDsWithSnippetRow, error) {
+	query := messageListByIDsWithSnippet
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.SnippetChars)
+	if len(arg.Ids) > 0 {
+		for _, v := range arg.Ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(arg.Ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MessageListByIDsWithSnippetRow{}
+	for rows.Next() {
+		var i MessageListByIDsWithSnippetRow
+		if err := rows.Scan(
+			&i.Rowid,
+			&i.ThreadID,
+			&i.AccountID,
+			&i.Subject,
+			&i.ReceivedAt,
+			&i.Snippet,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const messageListByThread = `-- name: MessageListByThread :many
+SELECT rowid, account_id, thread_id, gmail_message_id, message_id, in_reply_to, reference_ids,
+       subject, from_text, to_text, sent_at, received_at, size, seen, flagged, has_attachments
+FROM messages
+WHERE thread_id = ?1
+ORDER BY rowid
+`
+
+func (q *Queries) MessageListByThread(ctx context.Context, db DBTX, threadID int64) ([]Message, error) {
+	rows, err := db.QueryContext(ctx, messageListByThread, threadID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Message{}
+	for rows.Next() {
+		var i Message
+		if err := rows.Scan(
+			&i.Rowid,
+			&i.AccountID,
+			&i.ThreadID,
+			&i.GmailMessageID,
+			&i.MessageID,
+			&i.InReplyTo,
+			&i.ReferenceIds,
+			&i.Subject,
+			&i.FromText,
+			&i.ToText,
+			&i.SentAt,
+			&i.ReceivedAt,
+			&i.Size,
+			&i.Seen,
+			&i.Flagged,
+			&i.HasAttachments,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const messageListStatesByThreads = `-- name: MessageListStatesByThreads :many
+SELECT m.thread_id, m.rowid, m.seen, m.flagged, m.has_attachments,
+       CAST(EXISTS (SELECT 1 FROM message_label_roles r WHERE r.message_rowid = m.rowid AND r.role = 'trash')
+            OR EXISTS (SELECT 1 FROM locations l JOIN mailboxes mb ON mb.id = l.mailbox_id
+                       WHERE l.message_rowid = m.rowid AND mb.role = 'trash') AS INTEGER) AS trashed,
+       CAST(coalesce(a.email, '') AS TEXT) AS from_email,
+       CAST(coalesce(a.name, '') AS TEXT) AS from_name
+FROM messages m
+LEFT JOIN message_addresses a ON a.message_rowid = m.rowid AND a.kind = 'from' AND a.position = 0
+WHERE m.thread_id IN (/*SLICE:thread_ids*/?)
+ORDER BY m.thread_id, m.rowid
+`
+
+type MessageListStatesByThreadsRow struct {
+	ThreadID       int64
+	Rowid          int64
+	Seen           bool
+	Flagged        bool
+	HasAttachments bool
+	Trashed        int64
+	FromEmail      string
+	FromName       string
+}
+
+func (q *Queries) MessageListStatesByThreads(ctx context.Context, db DBTX, threadIds []int64) ([]MessageListStatesByThreadsRow, error) {
+	query := messageListStatesByThreads
+	var queryParams []interface{}
+	if len(threadIds) > 0 {
+		for _, v := range threadIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:thread_ids*/?", strings.Repeat(",?", len(threadIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:thread_ids*/?", "NULL", 1)
+	}
+	rows, err := db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MessageListStatesByThreadsRow{}
+	for rows.Next() {
+		var i MessageListStatesByThreadsRow
+		if err := rows.Scan(
+			&i.ThreadID,
+			&i.Rowid,
+			&i.Seen,
+			&i.Flagged,
+			&i.HasAttachments,
+			&i.Trashed,
+			&i.FromEmail,
+			&i.FromName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const messageListThreadIDsByIDs = `-- name: MessageListThreadIDsByIDs :many
+SELECT DISTINCT thread_id
+FROM messages
+WHERE rowid IN (/*SLICE:ids*/?)
+ORDER BY thread_id
+`
+
+func (q *Queries) MessageListThreadIDsByIDs(ctx context.Context, db DBTX, ids []int64) ([]int64, error) {
+	query := messageListThreadIDsByIDs
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var thread_id int64
+		if err := rows.Scan(&thread_id); err != nil {
+			return nil, err
+		}
+		items = append(items, thread_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

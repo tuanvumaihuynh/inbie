@@ -295,7 +295,7 @@ func TestGmailSync(t *testing.T) {
 
 	inbox, err := h.search.SearchMessages(t.Context(), domain.SearchFilter{Role: role(domain.MailboxRoleInbox), Limit: 10})
 	require.NoError(t, err)
-	assert.Equal(t, []domain.MessageID{first.ID}, inbox)
+	assert.Equal(t, []domain.MessageMatch{{ID: first.ID, ThreadID: first.ThreadID}}, inbox)
 
 	// A label-only change shows through CONDSTORE.
 	g.setLabels("[Gmail]/All Mail", 3, `\Inbox`)

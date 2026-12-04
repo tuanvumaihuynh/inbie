@@ -101,3 +101,78 @@ func mailboxUpdateParams(mailbox domain.Mailbox) gen.MailboxUpdateParams {
 		SyncedAt:        (*sqltype.Time)(mailbox.SyncedAt),
 	}
 }
+
+// snippetRunes is the length of a snippet.
+const snippetRunes = 200
+
+func threadSummaryFromRows(row gen.MessageListByIDsWithSnippetRow, states []gen.MessageListStatesByThreadsRow) domain.ThreadSummary {
+	summary := domain.ThreadSummary{
+		ID:           domain.ThreadID(row.ThreadID),
+		AccountID:    domain.AccountID(row.AccountID),
+		MessageID:    domain.MessageID(row.Rowid),
+		Subject:      row.Subject,
+		Snippet:      snippetFromText(row.Snippet),
+		ReceivedAt:   time.Time(row.ReceivedAt),
+		Participants: []domain.Address{},
+		MessageCount: len(states),
+	}
+
+	seen := map[string]bool{}
+	for _, state := range states {
+		summary.Unread = summary.Unread || !state.Seen
+		summary.Flagged = summary.Flagged || state.Flagged
+		summary.HasAttachments = summary.HasAttachments || state.HasAttachments
+		if state.FromEmail == "" || seen[state.FromEmail] {
+			continue
+		}
+
+		seen[state.FromEmail] = true
+		summary.Participants = append(summary.Participants, domain.Address{
+			Kind:  domain.AddressKindFrom,
+			Email: state.FromEmail,
+			Name:  state.FromName,
+		})
+	}
+
+	return summary
+}
+
+// snippetFromText folds the white space of text and cuts it to snippetRunes.
+func snippetFromText(text string) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if runes := []rune(text); len(runes) > snippetRunes {
+		return string(runes[:snippetRunes])
+	}
+
+	return text
+}
+
+func threadMessagesFromRows(rows []gen.Message, addresses []gen.MessageAddress, bodies []gen.MessageBody) []domain.ThreadMessage {
+	byMessage := map[int64][]gen.MessageAddressListByMessageRow{}
+	for _, a := range addresses {
+		byMessage[a.MessageRowid] = append(byMessage[a.MessageRowid], gen.MessageAddressListByMessageRow{
+			Kind:     a.Kind,
+			Position: a.Position,
+			Email:    a.Email,
+			Name:     a.Name,
+		})
+	}
+
+	bodyByMessage := make(map[int64]gen.MessageBody, len(bodies))
+	for _, b := range bodies {
+		bodyByMessage[b.MessageRowid] = b
+	}
+
+	messages := make([]domain.ThreadMessage, 0, len(rows))
+	for _, row := range rows {
+		m := domain.ThreadMessage{Message: messageFromRows(row, byMessage[row.Rowid], nil)}
+		if b, ok := bodyByMessage[row.Rowid]; ok {
+			body := messageBodyFromRow(b)
+			m.Body = &body
+		}
+
+		messages = append(messages, m)
+	}
+
+	return messages
+}

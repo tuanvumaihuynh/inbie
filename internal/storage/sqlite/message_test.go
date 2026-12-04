@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -195,9 +196,9 @@ func TestCreateMessageIDsAtTheEnds(t *testing.T) {
 		require.ErrorIs(t, err, domain.ErrMessageTimeOutOfRange, received)
 	}
 
-	ids, err := f.search.SearchMessages(ctx, domain.SearchFilter{Limit: 10})
+	matches, err := f.search.SearchMessages(ctx, domain.SearchFilter{Limit: 10})
 	require.NoError(t, err)
-	require.Equal(t, []domain.MessageID{last, first}, ids)
+	require.Equal(t, []domain.MessageID{last, first}, matchIDs(matches))
 }
 
 func TestCreateMessageIDsFullSecond(t *testing.T) {
@@ -666,4 +667,216 @@ func exec(ctx context.Context, f fixture, query string, args ...any) error {
 	_, err := sqlite.Writer(f.db).ExecContext(ctx, query, args...)
 
 	return err
+}
+
+func TestListThreadSummaries(t *testing.T) {
+	f := newSyncFixture(t)
+	ctx := t.Context()
+	trashRole := domain.MailboxRoleTrash
+	trash := createMailbox(t, f.mailboxes, domain.Mailbox{AccountID: f.account.ID, Path: "Trash", Role: &trashRole})
+
+	other := domain.Thread{AccountID: f.account.ID}
+	var err error
+	other.ID, err = f.messages.CreateThread(ctx, other)
+	require.NoError(t, err)
+
+	first := f.testMessage("Invoice for December", testTime(0))
+	first.Flags.Seen = true
+	firstID := f.createMessage(t, first)
+	require.NoError(t, f.messages.PutMessageBody(ctx, domain.MessageBody{
+		MessageID: firstID,
+		Text:      "  The license\n\tkey   for " + strings.Repeat("é", 300),
+	}))
+
+	reply := f.testMessage("Re: Invoice for December", testTime(1))
+	reply.Addresses = []domain.Address{
+		{Kind: domain.AddressKindFrom, Email: "me@stint.dev", Name: "Vux"},
+		{Kind: domain.AddressKindFrom, Email: "second@stint.dev", Name: "Second sender"},
+		{Kind: domain.AddressKindTo, Email: "lena@nordicstudio.co"},
+	}
+	reply.Flags = domain.MessageFlags{Seen: true, Flagged: true}
+	replyID := f.createMessage(t, reply)
+	require.NoError(t, f.messages.PutMessageBody(ctx, domain.MessageBody{MessageID: replyID, Text: "Thanks,\n got it."}))
+
+	trashed := f.testMessage("Re: Invoice for December", testTime(2))
+	trashed.Addresses = []domain.Address{{Kind: domain.AddressKindFrom, Email: "spam@example.com"}}
+	trashed.LabelRoles = nil
+	trashed.HasAttachments = true
+	trashedID := f.createMessage(t, trashed)
+	require.NoError(t, f.messages.AddLocation(ctx, domain.Location{MailboxID: trash.ID, UID: 1, MessageID: trashedID}))
+
+	lone := f.testMessage("Lunch", testTime(3))
+	lone.ThreadID = other.ID
+	loneID := f.createMessage(t, lone)
+
+	summaries, err := f.messages.ListThreadSummaries(ctx, []domain.MessageID{loneID, replyID, 12345}, domain.TrashScopeOutside)
+	require.NoError(t, err)
+	require.Len(t, summaries, 2, "a message that is gone is left out")
+
+	assert.Equal(t, domain.ThreadSummary{
+		ID:           other.ID,
+		AccountID:    f.account.ID,
+		MessageID:    loneID,
+		Subject:      "Lunch",
+		Snippet:      "",
+		ReceivedAt:   testTime(3),
+		Participants: []domain.Address{{Kind: domain.AddressKindFrom, Email: "lena@nordicstudio.co", Name: "Lena Hoffmann"}},
+		MessageCount: 1,
+		Unread:       true,
+	}, summaries[0])
+
+	assert.Equal(t, domain.ThreadSummary{
+		ID:         f.thread.ID,
+		AccountID:  f.account.ID,
+		MessageID:  replyID,
+		Subject:    "Re: Invoice for December",
+		Snippet:    "Thanks, got it.",
+		ReceivedAt: testTime(1),
+		Participants: []domain.Address{
+			{Kind: domain.AddressKindFrom, Email: "lena@nordicstudio.co", Name: "Lena Hoffmann"},
+			{Kind: domain.AddressKindFrom, Email: "me@stint.dev", Name: "Vux"},
+		},
+		MessageCount: 2,
+		Flagged:      true,
+	}, summaries[1], "the trashed message does not count")
+
+	summaries, err = f.messages.ListThreadSummaries(ctx, []domain.MessageID{trashedID}, domain.TrashScopeOnly)
+	require.NoError(t, err)
+	require.Len(t, summaries, 1)
+	assert.Equal(t, 1, summaries[0].MessageCount)
+	assert.True(t, summaries[0].Unread)
+	assert.True(t, summaries[0].HasAttachments)
+	assert.Equal(t, []domain.Address{{Kind: domain.AddressKindFrom, Email: "spam@example.com"}}, summaries[0].Participants)
+
+	summaries, err = f.messages.ListThreadSummaries(ctx, []domain.MessageID{firstID}, domain.TrashScopeAll)
+	require.NoError(t, err)
+	require.Len(t, summaries, 1)
+	assert.Equal(t, 3, summaries[0].MessageCount)
+	assert.Len(t, summaries[0].Participants, 3)
+	assert.Equal(t, "The license key for "+strings.Repeat("é", 200-len("The license key for ")), summaries[0].Snippet)
+
+	summaries, err = f.messages.ListThreadSummaries(ctx, nil, domain.TrashScopeOutside)
+	require.NoError(t, err)
+	assert.Empty(t, summaries)
+}
+
+func TestListThreadMessages(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+
+	first := f.testMessage("Invoice", testTime(0))
+	first.Addresses = append(first.Addresses, domain.Address{Kind: domain.AddressKindCc, Email: "ops@stint.dev", Name: "Ops"})
+	firstID := f.createMessage(t, first)
+	html := "<p>Hi</p>"
+	require.NoError(t, f.messages.PutMessageBody(ctx, domain.MessageBody{
+		MessageID:   firstID,
+		Text:        "Hi",
+		Attachments: []string{"a.pdf", "b.png"},
+		HTML:        &html,
+	}))
+
+	replyID := f.createMessage(t, f.testMessage("Re: Invoice", testTime(1)))
+
+	messages, err := f.messages.ListThreadMessages(ctx, f.thread.ID)
+	require.NoError(t, err)
+	require.Len(t, messages, 2)
+
+	assert.Equal(t, firstID, messages[0].Message.ID)
+	assert.Equal(t, "Invoice", messages[0].Message.Subject)
+	assert.ElementsMatch(t, first.Addresses, messages[0].Message.Addresses)
+	require.NotNil(t, messages[0].Body)
+	assert.Equal(t, domain.MessageBody{MessageID: firstID, Text: "Hi", Attachments: []string{"a.pdf", "b.png"}, HTML: &html}, *messages[0].Body)
+
+	assert.Equal(t, replyID, messages[1].Message.ID)
+	assert.Nil(t, messages[1].Body)
+
+	_, err = f.messages.ListThreadMessages(ctx, f.thread.ID+100)
+	require.ErrorIs(t, err, domain.ErrThreadNotFound)
+
+	empty := domain.Thread{AccountID: f.account.ID}
+	empty.ID, err = f.messages.CreateThread(ctx, empty)
+	require.NoError(t, err)
+
+	messages, err = f.messages.ListThreadMessages(ctx, empty.ID)
+	require.NoError(t, err)
+	assert.Empty(t, messages)
+}
+
+func TestListContactsByPrefix(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+
+	add := func(minutes int, addresses ...domain.Address) {
+		message := f.testMessage("contacts", testTime(minutes))
+		message.Addresses = addresses
+		f.createMessage(t, message)
+	}
+	add(0, domain.Address{Kind: domain.AddressKindFrom, Email: "lena@nordicstudio.co", Name: "Lena"})
+	add(1, domain.Address{Kind: domain.AddressKindFrom, Email: "lena@nordicstudio.co", Name: "Lena Hoffmann"},
+		domain.Address{Kind: domain.AddressKindTo, Email: "leo@stint.dev"})
+	add(2, domain.Address{Kind: domain.AddressKindFrom, Email: "lena@nordicstudio.co"},
+		domain.Address{Kind: domain.AddressKindCc, Email: "Leo@stint.dev", Name: "Leo"},
+		domain.Address{Kind: domain.AddressKindDeliveredTo, Email: "lex@stint.dev"})
+	add(3, domain.Address{Kind: domain.AddressKindFrom, Email: "mai@stint.dev", Name: "Mai"})
+
+	contacts, err := f.messages.ListContactsByPrefix(ctx, "LE", 5)
+	require.NoError(t, err)
+	assert.Equal(t, []domain.Contact{
+		{Email: "lena@nordicstudio.co", Name: "Lena Hoffmann"},
+		{Email: "leo@stint.dev", Name: "Leo"},
+	}, contacts, "most used first, with the latest name; the receiving address is not a contact")
+
+	contacts, err = f.messages.ListContactsByPrefix(ctx, "le", 1)
+	require.NoError(t, err)
+	assert.Len(t, contacts, 1)
+
+	contacts, err = f.messages.ListContactsByPrefix(ctx, "zz", 5)
+	require.NoError(t, err)
+	assert.Empty(t, contacts)
+
+	contacts, err = f.messages.ListContactsByPrefix(ctx, "", 5)
+	require.NoError(t, err)
+	assert.Empty(t, contacts)
+}
+
+func TestListLocationsWithoutBodyByUIDs(t *testing.T) {
+	f := newSyncFixture(t)
+	ctx := t.Context()
+
+	other := domain.Thread{AccountID: f.account.ID}
+	var err error
+	other.ID, err = f.messages.CreateThread(ctx, other)
+	require.NoError(t, err)
+
+	var ids []domain.MessageID
+	for i := range 3 {
+		message := f.testMessage("located", testTime(i))
+		if i == 2 {
+			message.ThreadID = other.ID
+		}
+
+		id := f.createMessage(t, message)
+		require.NoError(t, f.messages.AddLocation(ctx, domain.Location{MailboxID: f.inbox.ID, UID: int64(i) + 10, MessageID: id}))
+		ids = append(ids, id)
+	}
+	require.NoError(t, f.messages.PutMessageBody(ctx, domain.MessageBody{MessageID: ids[1], Text: "fetched"}))
+
+	locations, err := f.messages.ListLocationsWithoutBodyByUIDs(ctx, f.inbox.ID, []int64{10, 11, 12, 99})
+	require.NoError(t, err)
+	assert.Equal(t, []domain.Location{
+		{MailboxID: f.inbox.ID, UID: 12, MessageID: ids[2]},
+		{MailboxID: f.inbox.ID, UID: 10, MessageID: ids[0]},
+	}, locations)
+
+	locations, err = f.messages.ListLocationsWithoutBodyByUIDs(ctx, f.archive.ID, []int64{10})
+	require.NoError(t, err)
+	assert.Empty(t, locations)
+
+	threads, err := f.messages.ListThreadIDsByMessageIDs(ctx, ids)
+	require.NoError(t, err)
+	assert.Equal(t, []domain.ThreadID{f.thread.ID, other.ID}, threads)
+
+	threads, err = f.messages.ListThreadIDsByMessageIDs(ctx, nil)
+	require.NoError(t, err)
+	assert.Empty(t, threads)
 }

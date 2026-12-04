@@ -72,6 +72,15 @@ func newSearchFixture(t *testing.T) searchFixture {
 	return f
 }
 
+func matchIDs(matches []domain.MessageMatch) []domain.MessageID {
+	ids := make([]domain.MessageID, len(matches))
+	for i, m := range matches {
+		ids[i] = m.ID
+	}
+
+	return ids
+}
+
 func TestSearchMessages(t *testing.T) {
 	f := newSearchFixture(t)
 	role := func(r domain.MailboxRole) *domain.MailboxRole { return &r }
@@ -147,6 +156,16 @@ func TestSearchMessages(t *testing.T) {
 			name:   "from column matches part of an address",
 			filter: domain.SearchFilter{ColumnWords: []domain.ColumnWord{{Column: domain.SearchColumnFrom, Word: "support"}}},
 			want:   []domain.MessageID{f.quoted},
+		},
+		{
+			name:   "negated column",
+			filter: domain.SearchFilter{Words: []string{"invoice"}, NotColumnWords: []domain.ColumnWord{{Column: domain.SearchColumnSubject, Word: "re"}}},
+			want:   []domain.MessageID{f.newsletter, f.invoice},
+		},
+		{
+			name:   "negated column alone",
+			filter: domain.SearchFilter{NotColumnWords: []domain.ColumnWord{{Column: domain.SearchColumnFrom, Word: "lena"}}},
+			want:   []domain.MessageID{f.quoted, f.newsletter, f.reply},
 		},
 		{
 			name:   "attachments column",
@@ -245,7 +264,7 @@ func TestSearchMessages(t *testing.T) {
 
 			got, err := f.search.SearchMessages(t.Context(), tt.filter)
 			require.NoError(t, err)
-			require.Equal(t, tt.want, got)
+			require.Equal(t, tt.want, matchIDs(got))
 		})
 	}
 }
@@ -265,13 +284,13 @@ func TestSearchMessagesPaging(t *testing.T) {
 		for {
 			page, err := f.search.SearchMessages(t.Context(), filter)
 			require.NoError(t, err)
-			got = append(got, page...)
+			got = append(got, matchIDs(page)...)
 
 			if len(page) < filter.Limit {
 				break
 			}
 
-			filter.Cursor = &page[len(page)-1]
+			filter.Cursor = &page[len(page)-1].ID
 		}
 
 		require.Equal(t, ids, got)
@@ -287,6 +306,12 @@ func TestSearchMessagesInvalid(t *testing.T) {
 	_, err = f.search.SearchMessages(t.Context(), domain.SearchFilter{
 		ColumnWords: []domain.ColumnWord{{Column: "body", Word: "a"}},
 		Limit:       10,
+	})
+	require.EqualError(t, err, `check search filter: unknown search column "body"`)
+
+	_, err = f.search.SearchMessages(t.Context(), domain.SearchFilter{
+		NotColumnWords: []domain.ColumnWord{{Column: "body", Word: "a"}},
+		Limit:          10,
 	})
 	require.EqualError(t, err, `check search filter: unknown search column "body"`)
 }
@@ -353,10 +378,10 @@ func testSearchMessagesRoles(t *testing.T) {
 
 	search := func(filter domain.SearchFilter) []domain.MessageID {
 		filter.Limit = 50
-		ids, err := f.search.SearchMessages(ctx, filter)
+		matches, err := f.search.SearchMessages(ctx, filter)
 		require.NoError(t, err)
 
-		return ids
+		return matchIDs(matches)
 	}
 	role := func(r domain.MailboxRole) *domain.MailboxRole { return &r }
 
@@ -435,8 +460,102 @@ func TestSearchMessagesByReceiveTime(t *testing.T) {
 
 				want := slices.Clone(tt.want)
 				slices.SortFunc(want, func(a, b domain.MessageID) int { return cmp.Compare(b, a) })
-				require.Equal(t, want, got)
+				require.Equal(t, want, matchIDs(got))
 			})
 		}
 	}
+}
+
+func TestSearchMessagesInThreads(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+
+	other := domain.Thread{AccountID: f.account.ID}
+	var err error
+	other.ID, err = f.messages.CreateThread(ctx, other)
+	require.NoError(t, err)
+
+	empty := domain.Thread{AccountID: f.account.ID}
+	empty.ID, err = f.messages.CreateThread(ctx, empty)
+	require.NoError(t, err)
+
+	create := func(thread domain.ThreadID, subject string, minutes int, roles ...domain.MailboxRole) domain.MessageID {
+		message := f.testMessage(subject, testTime(minutes))
+		message.ThreadID = thread
+		message.LabelRoles = roles
+
+		return f.createMessage(t, message)
+	}
+	first := create(f.thread.ID, "invoice one", 0, domain.MailboxRoleInbox)
+	second := create(f.thread.ID, "invoice two", 1, domain.MailboxRoleInbox)
+	sentReply := create(f.thread.ID, "invoice reply", 2, domain.MailboxRoleSent)
+	otherFirst := create(other.ID, "invoice other", 3, domain.MailboxRoleInbox)
+	otherTrashed := create(other.ID, "invoice trashed", 4, domain.MailboxRoleTrash)
+	lunch := create(other.ID, "lunch", 5, domain.MailboxRoleInbox)
+
+	search := func(filter domain.SearchFilter) []domain.MessageMatch {
+		filter.ThreadIDs = []domain.ThreadID{f.thread.ID, other.ID, empty.ID}
+		filter.Limit = 10
+		matches, err := f.search.SearchMessages(ctx, filter)
+		require.NoError(t, err)
+
+		return matches
+	}
+	inbox := domain.MailboxRoleInbox
+
+	require.Equal(t, []domain.MessageMatch{
+		{ID: lunch, ThreadID: other.ID},
+		{ID: sentReply, ThreadID: f.thread.ID},
+	}, search(domain.SearchFilter{}), "each thread once, at its newest message outside the trash")
+	require.Equal(t, []domain.MessageMatch{
+		{ID: otherFirst, ThreadID: other.ID},
+		{ID: second, ThreadID: f.thread.ID},
+	}, search(domain.SearchFilter{Words: []string{"inv"}, Role: &inbox}))
+	require.Equal(t, []domain.MessageMatch{
+		{ID: otherFirst, ThreadID: other.ID},
+	}, search(domain.SearchFilter{Words: []string{"inv"}, Role: &inbox, Since: &otherFirst}), "since keeps the message itself")
+	require.Empty(t, search(domain.SearchFilter{Words: []string{"inv"}, Role: &inbox, Since: &otherTrashed}))
+	require.Equal(t, []domain.MessageMatch{
+		{ID: first, ThreadID: f.thread.ID},
+	}, search(domain.SearchFilter{Words: []string{"inv"}, Cursor: &second, NotWords: []string{"other"}}))
+	require.Equal(t, []domain.MessageMatch{
+		{ID: lunch, ThreadID: other.ID},
+	}, search(domain.SearchFilter{NotWords: []string{"invoice"}}), "negation alone")
+	require.Equal(t, []domain.MessageMatch{
+		{ID: otherTrashed, ThreadID: other.ID},
+	}, search(domain.SearchFilter{Words: []string{"trashed"}, Anywhere: true, From: []string{"lena@nordicstudio.co"}}))
+	require.Equal(t, []domain.MessageMatch{
+		{ID: otherFirst, ThreadID: other.ID},
+		{ID: second, ThreadID: f.thread.ID},
+	}, search(domain.SearchFilter{Words: []string{"inv"}, Role: &inbox, Before: new(testTime(4))}))
+}
+
+func TestListRecentSubjects(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+
+	f.createMessage(t, f.testMessage("Invoice for December", testTime(0)))
+	f.createMessage(t, f.testMessage("Re: Invoice for December", testTime(1)))
+	f.createMessage(t, f.testMessage("FWD: re: invoice for december", testTime(2)))
+	f.createMessage(t, f.testMessage("Invitation to the launch", testTime(3)))
+	f.createMessage(t, f.testMessage("Lunch", testTime(4)))
+	trashed := f.testMessage("Invoice in the trash", testTime(5))
+	trashed.LabelRoles = []domain.MailboxRole{domain.MailboxRoleTrash}
+	f.createMessage(t, trashed)
+
+	subjects, err := f.search.ListRecentSubjects(ctx, "inv", 5)
+	require.NoError(t, err)
+	require.Equal(t, []string{"Invitation to the launch", "invoice for december"}, subjects)
+
+	subjects, err = f.search.ListRecentSubjects(ctx, "inv", 1)
+	require.NoError(t, err)
+	require.Equal(t, []string{"Invitation to the launch"}, subjects)
+
+	subjects, err = f.search.ListRecentSubjects(ctx, " ", 5)
+	require.NoError(t, err)
+	require.Empty(t, subjects)
+
+	subjects, err = f.search.ListRecentSubjects(ctx, `"`, 5)
+	require.NoError(t, err)
+	require.Empty(t, subjects)
 }

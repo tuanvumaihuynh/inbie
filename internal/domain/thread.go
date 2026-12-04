@@ -1,5 +1,10 @@
 package domain
 
+import (
+	"strings"
+	"time"
+)
+
 // ThreadID identifies a thread.
 type ThreadID int64
 
@@ -9,4 +14,64 @@ type Thread struct {
 	AccountID AccountID
 	// GmailThreadID is Gmail's thread ID, nil on other servers.
 	GmailThreadID *int64
+}
+
+// TrashScope says which messages of a thread count: a list of mail outside the trash
+// counts the thread's messages outside it, and the trash counts those in it.
+type TrashScope int
+
+// The trash scopes.
+const (
+	TrashScopeOutside TrashScope = iota
+	TrashScopeOnly
+	TrashScopeAll
+)
+
+// ThreadSummary is a thread as a row of the list shows it: the message that placed it
+// in the list, and what its messages in scope add up to.
+type ThreadSummary struct {
+	ID        ThreadID
+	AccountID AccountID
+	// MessageID is the thread's newest message in the list.
+	MessageID  MessageID
+	Subject    string
+	Snippet    string
+	ReceivedAt time.Time
+	// Participants are the senders, each once, in the order they first wrote.
+	Participants   []Address
+	MessageCount   int
+	Unread         bool
+	Flagged        bool
+	HasAttachments bool
+}
+
+// ThreadMessage is a message of an open thread, with its body when it is stored.
+type ThreadMessage struct {
+	Message Message
+	// Body is nil until the body is fetched.
+	Body *MessageBody
+}
+
+// subjectPrefixes are the reply and forward markers BaseSubject takes off.
+var subjectPrefixes = []string{"re:", "fwd:", "fw:", "aw:", "sv:", "tr:"}
+
+// BaseSubject returns subject without the reply and forward markers in front of it,
+// such as "Re: Fwd: ".
+func BaseSubject(subject string) string {
+	subject = strings.TrimSpace(subject)
+	for {
+		cut := false
+		for _, prefix := range subjectPrefixes {
+			if len(subject) >= len(prefix) && strings.EqualFold(subject[:len(prefix)], prefix) {
+				subject = strings.TrimSpace(subject[len(prefix):])
+				cut = true
+
+				break
+			}
+		}
+
+		if !cut {
+			return subject
+		}
+	}
 }
