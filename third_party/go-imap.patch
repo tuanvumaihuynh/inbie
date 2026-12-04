@@ -152,6 +152,18 @@ diff -ruN a/imapclient/search.go b/imapclient/search.go
  
  	for _, flag := range criteria.Flag {
  		if k := flagSearchKey(flag); k != "" {
+@@ -374,6 +377,11 @@
+ 		}
+ 	}
+ 	for _, s := range criteria.Text {
++		if !isASCII(s) {
++			return false
++		}
++	}
++	for _, s := range criteria.GmailRaw {
+ 		if !isASCII(s) {
+ 			return false
+ 		}
 diff -ruN a/search.go b/search.go
 --- a/search.go
 +++ b/search.go

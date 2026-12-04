@@ -381,6 +381,11 @@ func searchCriteriaIsASCII(criteria *imap.SearchCriteria) bool {
 			return false
 		}
 	}
+	for _, s := range criteria.GmailRaw {
+		if !isASCII(s) {
+			return false
+		}
+	}
 	for _, not := range criteria.Not {
 		if !searchCriteriaIsASCII(&not) {
 			return false
