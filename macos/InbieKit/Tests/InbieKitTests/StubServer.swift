@@ -28,6 +28,7 @@ final class StubServer: Sendable {
     }
 
     private let channel: any Channel
+    private let accepted: NIOLockedValueBox<[any Channel]>
     private let log: NIOLockedValueBox<Log>
 
     var requests: [Request] {
@@ -41,10 +42,13 @@ final class StubServer: Sendable {
     init(socketPath: String, response: Response) async throws {
         let log = NIOLockedValueBox(Log())
         self.log = log
+        let accepted = NIOLockedValueBox<[any Channel]>([])
+        self.accepted = accepted
 
         channel = try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
             .childChannelInitializer { channel in
-                channel.eventLoop.makeCompletedFuture {
+                accepted.withLockedValue { $0.append(channel) }
+                return channel.eventLoop.makeCompletedFuture {
                     // The pipelining assistance stops reading while an answer is open, so the
                     // server would not see the client close the connection.
                     try channel.pipeline.syncOperations.configureHTTPServerPipeline(withPipeliningAssistance: false)
@@ -55,8 +59,14 @@ final class StubServer: Sendable {
             .get()
     }
 
+    /// Stops listening, then closes every connection that was accepted.
     func stop() async throws {
         try await channel.close()
+        for connection in accepted.withLockedValue({ $0 }) {
+            // Closing a connection the client already closed fails, and that is fine.
+            connection.close(promise: nil)
+            try await connection.closeFuture.get()
+        }
     }
 
     private final class Handler: ChannelInboundHandler {
