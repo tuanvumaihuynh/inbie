@@ -18,6 +18,7 @@ vars:
     -X {{.BUILD_PKG}}.BuildDate={{.BUILD_DATE}}
   SOCKET: '{{.SOCKET | default "bin/inbie.sock"}}'
   CONFIG: '{{.CONFIG | default "bin/config.toml"}}'
+  DATA_DIR: '{{.DATA_DIR | default "bin/data"}}'
 
 includes:
   proto:
@@ -53,10 +54,10 @@ tasks:
       - go build -ldflags '{{.LDFLAGS}}' -o bin/inbie ./cmd/inbie
 
   run:
-    desc: 'Run the core on a test socket and config in bin/: task run -- [flags]'
+    desc: 'Run the core on a test socket, config and database in bin/: task run -- [flags]'
     cmds:
       - mkdir -p bin
-      - go run -ldflags '{{.LDFLAGS}}' ./cmd/inbie server run --socket {{.SOCKET}} --config {{.CONFIG}} {{.CLI_ARGS}}
+      - go run -ldflags '{{.LDFLAGS}}' ./cmd/inbie server run --socket {{.SOCKET}} --config {{.CONFIG}} --data-dir {{.DATA_DIR}} {{.CLI_ARGS}}
 
   cli:
     desc: 'Run the CLI against the test socket: task cli -- status'

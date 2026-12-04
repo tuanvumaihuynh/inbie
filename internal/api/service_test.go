@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -17,6 +18,8 @@ import (
 	"github.com/tuanvumaihuynh/inbie/internal/api"
 	"github.com/tuanvumaihuynh/inbie/internal/build"
 	"github.com/tuanvumaihuynh/inbie/internal/config"
+	"github.com/tuanvumaihuynh/inbie/internal/domain"
+	"github.com/tuanvumaihuynh/inbie/internal/service/account"
 	"github.com/tuanvumaihuynh/inbie/internal/socket"
 	inbiev1 "github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1"
 	"github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1/inbiev1connect"
@@ -28,12 +31,58 @@ const configFile = "# Work mail.\n" +
 	"aliases = [\"a@x.com\"]\n"
 
 type testCore struct {
-	stop          func() error
-	cancel        context.CancelFunc
-	socketPath    string
-	configPath    string
-	configService *config.Service
-	client        *connect.Client
+	stop           func() error
+	cancel         context.CancelFunc
+	socketPath     string
+	configPath     string
+	configService  *config.Service
+	accountService *memoryAccountService
+	client         *connect.Client
+}
+
+// memoryAccountService keeps accounts in memory and checks no login.
+type memoryAccountService struct {
+	mu       sync.Mutex
+	accounts []domain.Account
+}
+
+func (s *memoryAccountService) ListAccounts(context.Context) ([]domain.Account, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return slices.Clone(s.accounts), nil
+}
+
+func (s *memoryAccountService) AddAccount(_ context.Context, params account.AddAccountParams) (domain.Account, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	a := domain.Account{
+		ID:           domain.AccountID(len(s.accounts) + 1),
+		Email:        params.Email,
+		IMAPHost:     params.IMAPHost,
+		IMAPPort:     params.IMAPPort,
+		IMAPSecurity: params.IMAPSecurity,
+		Username:     params.Username,
+		CreatedAt:    time.Date(2026, 12, 4, 9, 30, 0, 0, time.UTC),
+	}
+	s.accounts = append(s.accounts, a)
+
+	return a, nil
+}
+
+func (s *memoryAccountService) RemoveAccount(_ context.Context, id domain.AccountID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for i, a := range s.accounts {
+		if a.ID == id {
+			s.accounts = slices.Delete(s.accounts, i, i+1)
+			return nil
+		}
+	}
+
+	return account.ErrAccountNotFound
 }
 
 // startCore serves the API on a socket, with a config service for a file holding data.
@@ -49,11 +98,14 @@ func startCore(t *testing.T, data string) testCore {
 	configService := config.New(configPath, logger)
 	require.NoError(t, configService.Load(context.Background()))
 
+	accountService := &memoryAccountService{}
+
 	socketPath := filepath.Join(shortTempDir(t), "inbie.sock")
 	service := api.New(
 		api.Config{SocketPath: socketPath},
 		logger,
 		configService,
+		accountService,
 	)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -81,12 +133,13 @@ func startCore(t *testing.T, data string) testCore {
 	}, 2*time.Second, 10*time.Millisecond)
 
 	return testCore{
-		stop:          stop,
-		cancel:        cancel,
-		socketPath:    socketPath,
-		configPath:    configPath,
-		configService: configService,
-		client:        client,
+		stop:           stop,
+		cancel:         cancel,
+		socketPath:     socketPath,
+		configPath:     configPath,
+		configService:  configService,
+		accountService: accountService,
+		client:         client,
 	}
 }
 
@@ -106,6 +159,7 @@ func TestRunRefusesASecondCoreOnTheSocket(t *testing.T) {
 		api.Config{SocketPath: core.socketPath},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		core.configService,
+		core.accountService,
 	)
 
 	// A second core that got the socket would serve until this ends.
@@ -256,6 +310,37 @@ func TestCancelEndsOpenStreams(t *testing.T) {
 
 	_, err = stream.Receive()
 	require.ErrorIs(t, err, io.EOF)
+}
+
+func TestAccountServiceOverSocket(t *testing.T) {
+	core := startCore(t, "")
+	client := inbiev1connect.NewAccountServiceClient(core.client)
+
+	added, err := client.AddAccount(context.Background(), &inbiev1.AddAccountRequest{
+		Email:        "ana@stint.dev",
+		ImapHost:     "mail.stint.dev",
+		ImapPort:     993,
+		ImapSecurity: inbiev1.ImapSecurity_IMAP_SECURITY_TLS,
+		Username:     "ana",
+		Password:     "s3cret",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "1", added.GetAccount().GetId())
+
+	list, err := client.ListAccounts(context.Background(), &inbiev1.ListAccountsRequest{})
+	require.NoError(t, err)
+	require.Len(t, list.GetAccounts(), 1)
+	require.Equal(t, "ana@stint.dev", list.GetAccounts()[0].GetEmail())
+
+	_, err = client.RemoveAccount(context.Background(), &inbiev1.RemoveAccountRequest{Id: "1"})
+	require.NoError(t, err)
+
+	_, err = client.RemoveAccount(context.Background(), &inbiev1.RemoveAccountRequest{Id: "1"})
+	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+
+	list, err = client.ListAccounts(context.Background(), &inbiev1.ListAccountsRequest{})
+	require.NoError(t, err)
+	require.Empty(t, list.GetAccounts())
 }
 
 // shortTempDir returns a folder under /tmp, because the default temp folder on macOS

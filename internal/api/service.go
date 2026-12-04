@@ -11,6 +11,8 @@ import (
 	"connectrpc.com/connect/v2/connecthttp"
 
 	"github.com/tuanvumaihuynh/inbie/internal/config"
+	"github.com/tuanvumaihuynh/inbie/internal/domain"
+	"github.com/tuanvumaihuynh/inbie/internal/service/account"
 	"github.com/tuanvumaihuynh/inbie/internal/socket"
 	"github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1/inbiev1connect"
 )
@@ -33,11 +35,19 @@ type ConfigService interface {
 	DeleteGrant(ctx context.Context, id string) error
 }
 
+// AccountService adds, lists and removes the IMAP accounts.
+type AccountService interface {
+	ListAccounts(ctx context.Context) ([]domain.Account, error)
+	AddAccount(ctx context.Context, params account.AddAccountParams) (domain.Account, error)
+	RemoveAccount(ctx context.Context, id domain.AccountID) error
+}
+
 // Service serves the core's Connect API on a Unix socket.
 type Service struct {
-	cfg           Config
-	logger        *slog.Logger
-	configService ConfigService
+	cfg            Config
+	logger         *slog.Logger
+	configService  ConfigService
+	accountService AccountService
 
 	stopped  chan struct{}
 	stopOnce sync.Once
@@ -48,12 +58,14 @@ func New(
 	cfg Config,
 	logger *slog.Logger,
 	configService ConfigService,
+	accountService AccountService,
 ) *Service {
 	return &Service{
-		cfg:           cfg,
-		logger:        logger,
-		configService: configService,
-		stopped:       make(chan struct{}),
+		cfg:            cfg,
+		logger:         logger,
+		configService:  configService,
+		accountService: accountService,
+		stopped:        make(chan struct{}),
 	}
 }
 
@@ -88,6 +100,10 @@ func (s *Service) newHandler() http.Handler {
 	inbiev1connect.RegisterConfigServiceHandler(server, configHandler{
 		logger:        s.logger,
 		configService: s.configService,
+	})
+	inbiev1connect.RegisterAccountServiceHandler(server, accountHandler{
+		logger:         s.logger,
+		accountService: s.accountService,
 	})
 	inbiev1connect.RegisterEventServiceHandler(server, eventHandler{
 		configService: s.configService,
