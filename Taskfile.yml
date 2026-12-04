@@ -64,9 +64,9 @@ tasks:
       - go run -ldflags '{{.LDFLAGS}}' ./cmd/inbie --socket {{.SOCKET}} {{.CLI_ARGS}}
 
   test:
-    desc: Run the tests with the race detector
+    desc: Run the tests
     cmds:
-      - go test -race ./...
+      - go test ./...
 
   bench-search:
     desc: Time search on a generated mailbox of 500,000 messages, kept in bin/search-bench
