@@ -27,6 +27,10 @@ func newRootCommand() *cobra.Command {
 		newServerCommand(&opts),
 		newStatusCommand(&opts),
 		newConfigCommand(),
+		newSpacesCommand(&opts),
+		newSplitsCommand(&opts),
+		newGrantsCommand(&opts),
+		newEventsCommand(&opts),
 	)
 
 	return cmd

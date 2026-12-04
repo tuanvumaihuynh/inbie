@@ -52,6 +52,17 @@ Check a file without the core:
 inbie config --check
 ```
 
+List rules with `inbie spaces`, `inbie splits`, or `inbie grants`. Use `set <id>` to create or replace a rule and `rm <id>` to remove it.
+
+```sh
+inbie spaces set work --color blue --symbol briefcase --alias hello@app1.com
+inbie splits set feeds --from '*@example.com'
+inbie grants set agent --space work --otp
+inbie events
+```
+
+Pass `--json` to a list command or `inbie events` for one JSON object per line. Press Ctrl-C to stop watching events.
+
 ## Development
 
 See the [developer guide](contribute/developer-guide.md).

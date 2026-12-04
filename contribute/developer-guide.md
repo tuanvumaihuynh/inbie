@@ -15,6 +15,8 @@ task setup    # download the modules and build the Go tools
 task build    # build bin/inbie
 task run      # run the core on bin/inbie.sock with bin/config.toml
 task cli -- status
+task cli -- spaces
+task cli -- events
 task test     # tests with the race detector
 task lint     # golangci-lint
 task tidy     # fail when go.mod or go.sum is not tidy
