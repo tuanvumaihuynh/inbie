@@ -1,0 +1,44 @@
+version: '3'
+
+vars:
+  SWIFT_SOURCES: Inbie InbieKit/Package.swift InbieKit/Sources InbieKit/Tests
+  # Xcode keeps its own copy of the resolved versions inside the generated project.
+  XCODE_RESOLVED_DIR: Inbie.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
+
+tasks:
+  gen:
+    desc: Generate Inbie.xcodeproj
+    cmds:
+      - xcodegen generate --quiet
+      - mkdir -p {{.XCODE_RESOLVED_DIR}}
+      - cp InbieKit/Package.resolved {{.XCODE_RESOLVED_DIR}}/Package.resolved
+
+  build:
+    desc: Build Inbie.app, with the core inside, into bin/DerivedData/
+    cmds:
+      - task: gen
+      - >-
+        xcodebuild build -quiet -project Inbie.xcodeproj -scheme Inbie -configuration Debug
+        -destination "platform=macOS,arch=$(uname -m)" -derivedDataPath ../bin/DerivedData CODE_SIGNING_ALLOWED=NO
+
+  test:
+    desc: Build the core and run the InbieKit tests
+    cmds:
+      - task: :build
+      - swift test --package-path InbieKit
+
+  lint:
+    desc: Run swift format lint
+    cmds:
+      - swift format lint --strict --recursive --parallel {{.SWIFT_SOURCES}}
+
+  format:
+    desc: Format the Swift code
+    cmds:
+      - swift format --in-place --recursive --parallel {{.SWIFT_SOURCES}}
+
+  open:
+    desc: Generate Inbie.xcodeproj and open it in Xcode
+    cmds:
+      - task: gen
+      - open Inbie.xcodeproj

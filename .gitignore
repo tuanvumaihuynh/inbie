@@ -7,7 +7,10 @@ go.work.sum
 *.test
 *.out
 
-# Xcode
+# Swift and Xcode
+.build/
+.swiftpm/
+macos/Inbie.xcodeproj/
 xcuserdata/
 DerivedData/
 *.xcuserstate

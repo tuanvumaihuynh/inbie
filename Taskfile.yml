@@ -22,6 +22,9 @@ includes:
   proto:
     taskfile: ./proto/Taskfile.yml
     dir: ./proto
+  macos:
+    taskfile: ./macos/Taskfile.yml
+    dir: ./macos
 
 tasks:
   setup:
