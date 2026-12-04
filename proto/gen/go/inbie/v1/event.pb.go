@@ -298,8 +298,9 @@ func (x *SyncProgress) GetError() string {
 	return ""
 }
 
-// ThreadsChanged names threads whose messages sync added, changed or removed, so the app
-// reloads the ones it shows. A thread may be gone.
+// ThreadsChanged names threads whose messages sync added, changed or removed, or whose
+// bodies a server search downloaded, so the app reloads the ones it shows, and runs a
+// search again when it shows one. A thread may be gone.
 type ThreadsChanged struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Decimal integers.

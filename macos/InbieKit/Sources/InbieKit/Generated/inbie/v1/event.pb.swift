@@ -157,8 +157,9 @@ public nonisolated struct Inbie_V1_SyncProgress: Sendable {
   public init() {}
 }
 
-/// ThreadsChanged names threads whose messages sync added, changed or removed, so the app
-/// reloads the ones it shows. A thread may be gone.
+/// ThreadsChanged names threads whose messages sync added, changed or removed, or whose
+/// bodies a server search downloaded, so the app reloads the ones it shows, and runs a
+/// search again when it shows one. A thread may be gone.
 public nonisolated struct Inbie_V1_ThreadsChanged: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for

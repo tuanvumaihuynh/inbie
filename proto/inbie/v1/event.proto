@@ -49,8 +49,9 @@ message SyncProgress {
   string error = 5;
 }
 
-// ThreadsChanged names threads whose messages sync added, changed or removed, so the app
-// reloads the ones it shows. A thread may be gone.
+// ThreadsChanged names threads whose messages sync added, changed or removed, or whose
+// bodies a server search downloaded, so the app reloads the ones it shows, and runs a
+// search again when it shows one. A thread may be gone.
 message ThreadsChanged {
   // Decimal integers.
   repeated string thread_ids = 1;
