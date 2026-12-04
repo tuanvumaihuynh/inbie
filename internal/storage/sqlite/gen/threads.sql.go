@@ -7,24 +7,24 @@ package gen
 
 import (
 	"context"
-
-	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqltype"
 )
 
-const threadCreate = `-- name: ThreadCreate :exec
-INSERT INTO threads (id, account_id, gmail_thread_id)
-VALUES (?1, ?2, ?3)
+const threadCreate = `-- name: ThreadCreate :one
+INSERT INTO threads (account_id, gmail_thread_id)
+VALUES (?1, ?2)
+RETURNING id
 `
 
 type ThreadCreateParams struct {
-	ID            sqltype.UUID
-	AccountID     sqltype.UUID
+	AccountID     int64
 	GmailThreadID *int64
 }
 
-func (q *Queries) ThreadCreate(ctx context.Context, db DBTX, arg ThreadCreateParams) error {
-	_, err := db.ExecContext(ctx, threadCreate, arg.ID, arg.AccountID, arg.GmailThreadID)
-	return err
+func (q *Queries) ThreadCreate(ctx context.Context, db DBTX, arg ThreadCreateParams) (int64, error) {
+	row := db.QueryRowContext(ctx, threadCreate, arg.AccountID, arg.GmailThreadID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const threadGetByGmailID = `-- name: ThreadGetByGmailID :one
@@ -35,7 +35,7 @@ WHERE account_id = ?1
 `
 
 type ThreadGetByGmailIDParams struct {
-	AccountID     sqltype.UUID
+	AccountID     int64
 	GmailThreadID *int64
 }
 

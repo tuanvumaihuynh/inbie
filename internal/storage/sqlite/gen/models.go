@@ -9,7 +9,7 @@ import (
 )
 
 type Account struct {
-	ID           sqltype.UUID
+	ID           int64
 	Email        string
 	ImapHost     string
 	ImapPort     int64
@@ -19,15 +19,15 @@ type Account struct {
 }
 
 type Location struct {
-	AccountID    sqltype.UUID
-	MailboxID    sqltype.UUID
+	AccountID    int64
+	MailboxID    int64
 	Uid          int64
 	MessageRowid int64
 }
 
 type Mailbox struct {
-	ID              sqltype.UUID
-	AccountID       sqltype.UUID
+	ID              int64
+	AccountID       int64
 	Path            string
 	Role            *string
 	UidValidity     int64
@@ -39,8 +39,8 @@ type Mailbox struct {
 
 type Message struct {
 	Rowid          int64
-	AccountID      sqltype.UUID
-	ThreadID       sqltype.UUID
+	AccountID      int64
+	ThreadID       int64
 	GmailMessageID *int64
 	MessageID      *string
 	InReplyTo      *string
@@ -87,7 +87,7 @@ type MessagesFt struct {
 }
 
 type Thread struct {
-	ID            sqltype.UUID
-	AccountID     sqltype.UUID
+	ID            int64
+	AccountID     int64
 	GmailThreadID *int64
 }

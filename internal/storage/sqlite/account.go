@@ -3,7 +3,6 @@ package sqlite
 import (
 	"context"
 	"fmt"
-	"uuid"
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/gen"
@@ -21,11 +20,10 @@ func NewAccountStore(db *DB, queries gen.Queries) *AccountStore {
 	return &AccountStore{db: db, queries: queries}
 }
 
-// CreateAccount stores account. It returns domain.ErrAccountExists when an account
-// already has its email.
-func (s *AccountStore) CreateAccount(ctx context.Context, account domain.Account) error {
-	err := s.queries.AccountCreate(ctx, s.db.writer, gen.AccountCreateParams{
-		ID:           sqltype.UUID(account.ID),
+// CreateAccount stores account and returns its new ID; account.ID is ignored. It returns
+// domain.ErrAccountExists when an account already has its email.
+func (s *AccountStore) CreateAccount(ctx context.Context, account domain.Account) (domain.AccountID, error) {
+	id, err := s.queries.AccountCreate(ctx, s.db.writer, gen.AccountCreateParams{
 		Email:        account.Email,
 		ImapHost:     account.IMAPHost,
 		ImapPort:     int64(account.IMAPPort),
@@ -35,18 +33,18 @@ func (s *AccountStore) CreateAccount(ctx context.Context, account domain.Account
 	})
 	if err != nil {
 		if isUniqueError(err, "accounts.email") {
-			return domain.ErrAccountExists
+			return 0, domain.ErrAccountExists
 		}
 
-		return fmt.Errorf("create account: %w", err)
+		return 0, fmt.Errorf("create account: %w", err)
 	}
 
-	return nil
+	return domain.AccountID(id), nil
 }
 
 // GetAccountByID returns the account with id, or domain.ErrAccountNotFound.
-func (s *AccountStore) GetAccountByID(ctx context.Context, id uuid.UUID) (domain.Account, error) {
-	row, err := s.queries.AccountGetByID(ctx, s.db.reader, sqltype.UUID(id))
+func (s *AccountStore) GetAccountByID(ctx context.Context, id domain.AccountID) (domain.Account, error) {
+	row, err := s.queries.AccountGetByID(ctx, s.db.reader, int64(id))
 	if err != nil {
 		if isNoRowsError(err) {
 			return domain.Account{}, domain.ErrAccountNotFound
@@ -75,8 +73,8 @@ func (s *AccountStore) ListAccounts(ctx context.Context) ([]domain.Account, erro
 
 // DeleteAccount deletes the account with id and all of its mail, or returns
 // domain.ErrAccountNotFound.
-func (s *AccountStore) DeleteAccount(ctx context.Context, id uuid.UUID) error {
-	n, err := s.queries.AccountDelete(ctx, s.db.writer, sqltype.UUID(id))
+func (s *AccountStore) DeleteAccount(ctx context.Context, id domain.AccountID) error {
+	n, err := s.queries.AccountDelete(ctx, s.db.writer, int64(id))
 	if err != nil {
 		return fmt.Errorf("delete account: %w", err)
 	}

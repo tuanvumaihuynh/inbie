@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-	"uuid"
 
 	"github.com/stretchr/testify/require"
 
@@ -48,17 +47,20 @@ func newFixture(t *testing.T) fixture {
 		search:   sqlite.NewSearchStore(db),
 		account:  testAccount("me@stint.dev"),
 	}
-	f.thread = domain.Thread{ID: uuid.NewV7(), AccountID: f.account.ID}
 
-	require.NoError(t, f.accounts.CreateAccount(t.Context(), f.account))
-	require.NoError(t, f.messages.CreateThread(t.Context(), f.thread))
+	var err error
+	f.account.ID, err = f.accounts.CreateAccount(t.Context(), f.account)
+	require.NoError(t, err)
+
+	f.thread = domain.Thread{AccountID: f.account.ID}
+	f.thread.ID, err = f.messages.CreateThread(t.Context(), f.thread)
+	require.NoError(t, err)
 
 	return f
 }
 
 func testAccount(email string) domain.Account {
 	return domain.Account{
-		ID:           uuid.NewV7(),
 		Email:        email,
 		IMAPHost:     "imap.stint.dev",
 		IMAPPort:     993,
@@ -90,6 +92,16 @@ func (f fixture) createMessage(t *testing.T, message domain.Message) domain.Mess
 	require.NoError(t, err)
 
 	return id
+}
+
+func createMailbox(t *testing.T, mailboxes *sqlite.MailboxStore, mailbox domain.Mailbox) domain.Mailbox {
+	t.Helper()
+
+	var err error
+	mailbox.ID, err = mailboxes.CreateMailbox(t.Context(), mailbox)
+	require.NoError(t, err)
+
+	return mailbox
 }
 
 func TestMigrateFreshFile(t *testing.T) {
@@ -211,7 +223,9 @@ func TestWithTxRollsBack(t *testing.T) {
 	})
 	require.ErrorIs(t, err, domain.ErrAccountNotFound)
 
-	require.NoError(t, f.accounts.CreateAccount(t.Context(), other))
+	_, err = f.accounts.CreateAccount(t.Context(), other)
+	require.NoError(t, err)
+
 	accounts, err := f.accounts.ListAccounts(t.Context())
 	require.NoError(t, err)
 	require.Len(t, accounts, 2)

@@ -3,7 +3,6 @@ package sqlite_test
 import (
 	"testing"
 	"time"
-	"uuid"
 
 	"github.com/stretchr/testify/require"
 
@@ -18,31 +17,21 @@ func TestMailboxStore(t *testing.T) {
 	mailboxes := sqlite.NewMailboxStore(f.db, gen.Queries{})
 
 	inbox := domain.MailboxRoleInbox
-	mailbox := domain.Mailbox{
-		ID:          uuid.NewV7(),
+	mailbox := createMailbox(t, mailboxes, domain.Mailbox{
 		AccountID:   f.account.ID,
 		Path:        "INBOX",
 		Role:        &inbox,
 		UIDValidity: 7,
 		UIDNext:     1,
-	}
-	require.NoError(t, mailboxes.CreateMailbox(ctx, mailbox))
+	})
 
-	duplicate := mailbox
-	duplicate.ID = uuid.NewV7()
-	require.ErrorIs(t, mailboxes.CreateMailbox(ctx, duplicate), domain.ErrMailboxExists)
-
-	sameID := mailbox
-	sameID.Path = "Elsewhere"
-	err := mailboxes.CreateMailbox(ctx, sameID)
-	require.NotErrorIs(t, err, domain.ErrMailboxExists, "a taken id is not a taken path")
-	require.ErrorContains(t, err, "create mailbox: ")
-	require.ErrorContains(t, err, "UNIQUE constraint failed: mailboxes.account_id, mailboxes.id")
+	_, err := mailboxes.CreateMailbox(ctx, mailbox)
+	require.ErrorIs(t, err, domain.ErrMailboxExists)
 
 	orphan := mailbox
-	orphan.ID = uuid.NewV7()
-	orphan.AccountID = uuid.NewV7()
-	require.ErrorIs(t, mailboxes.CreateMailbox(ctx, orphan), domain.ErrAccountNotFound)
+	orphan.AccountID = f.account.ID + 1
+	_, err = mailboxes.CreateMailbox(ctx, orphan)
+	require.ErrorIs(t, err, domain.ErrAccountNotFound)
 
 	oldest := int64(4200)
 	syncedAt := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)

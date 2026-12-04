@@ -5,7 +5,6 @@ import (
 	"slices"
 	"testing"
 	"time"
-	"uuid"
 
 	"github.com/stretchr/testify/require"
 
@@ -313,10 +312,7 @@ func testSearchMessagesRoles(t *testing.T) {
 	mailboxes := sqlite.NewMailboxStore(f.db, gen.Queries{})
 
 	newMailbox := func(path string, role domain.MailboxRole) domain.Mailbox {
-		mailbox := domain.Mailbox{ID: uuid.NewV7(), AccountID: f.account.ID, Path: path, Role: &role}
-		require.NoError(t, mailboxes.CreateMailbox(ctx, mailbox))
-
-		return mailbox
+		return createMailbox(t, mailboxes, domain.Mailbox{AccountID: f.account.ID, Path: path, Role: &role})
 	}
 	all := newMailbox("[Gmail]/All Mail", domain.MailboxRoleAll)
 	trash := newMailbox("[Gmail]/Trash", domain.MailboxRoleTrash)

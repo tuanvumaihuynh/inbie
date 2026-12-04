@@ -2,7 +2,6 @@ package sqlite_test
 
 import (
 	"testing"
-	"uuid"
 
 	"github.com/stretchr/testify/require"
 
@@ -17,18 +16,14 @@ func TestAccountStore(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, f.account, got)
 
-	duplicate := testAccount(f.account.Email)
-	require.ErrorIs(t, f.accounts.CreateAccount(ctx, duplicate), domain.ErrAccountExists)
-
-	sameID := f.account
-	sameID.Email = "different@stint.dev"
-	err = f.accounts.CreateAccount(ctx, sameID)
-	require.NotErrorIs(t, err, domain.ErrAccountExists, "a taken id is not a taken email")
-	require.ErrorContains(t, err, "create account: ")
-	require.ErrorContains(t, err, "UNIQUE constraint failed: accounts.id")
+	_, err = f.accounts.CreateAccount(ctx, testAccount(f.account.Email))
+	require.ErrorIs(t, err, domain.ErrAccountExists)
 
 	other := testAccount("alpha@stint.dev")
-	require.NoError(t, f.accounts.CreateAccount(ctx, other))
+	other.ID = f.account.ID
+	other.ID, err = f.accounts.CreateAccount(ctx, other)
+	require.NoError(t, err)
+	require.NotEqual(t, f.account.ID, other.ID, "the database picks the id")
 
 	accounts, err := f.accounts.ListAccounts(ctx)
 	require.NoError(t, err)
@@ -37,8 +32,21 @@ func TestAccountStore(t *testing.T) {
 	require.NoError(t, f.accounts.DeleteAccount(ctx, other.ID))
 	require.ErrorIs(t, f.accounts.DeleteAccount(ctx, other.ID), domain.ErrAccountNotFound)
 
-	_, err = f.accounts.GetAccountByID(ctx, uuid.NewV7())
+	_, err = f.accounts.GetAccountByID(ctx, other.ID)
 	require.ErrorIs(t, err, domain.ErrAccountNotFound)
+}
+
+func TestDeletedAccountIDIsNotReused(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+
+	last, err := f.accounts.CreateAccount(ctx, testAccount("last@stint.dev"))
+	require.NoError(t, err)
+	require.NoError(t, f.accounts.DeleteAccount(ctx, last))
+
+	next, err := f.accounts.CreateAccount(ctx, testAccount("next@stint.dev"))
+	require.NoError(t, err)
+	require.Greater(t, next, last, "the highest id stays taken after its account is deleted")
 }
 
 func TestDeleteAccountDeletesItsMail(t *testing.T) {

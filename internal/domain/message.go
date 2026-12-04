@@ -4,7 +4,6 @@ import (
 	"math"
 	"strings"
 	"time"
-	"uuid"
 )
 
 // MessageID identifies a message and sorts messages by the second the server received
@@ -68,8 +67,8 @@ type Address struct {
 // Message is one email, stored once per account however many mailboxes hold it.
 type Message struct {
 	ID        MessageID
-	AccountID uuid.UUID
-	ThreadID  uuid.UUID
+	AccountID AccountID
+	ThreadID  ThreadID
 	// GmailMessageID is Gmail's message ID, nil on other servers.
 	GmailMessageID *int64
 	// MessageIDHeader is the Message-ID header, nil when the mail has none.
@@ -142,7 +141,7 @@ type MessageBody struct {
 
 // Location is where a message lives on the server.
 type Location struct {
-	MailboxID uuid.UUID
+	MailboxID MailboxID
 	UID       int64
 	MessageID MessageID
 }

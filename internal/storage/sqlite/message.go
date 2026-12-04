@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"uuid"
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/gen"
@@ -24,34 +23,34 @@ func NewMessageStore(db *DB, queries gen.Queries) *MessageStore {
 	return &MessageStore{db: db, queries: queries}
 }
 
-// CreateThread stores thread. It returns domain.ErrThreadExists when the account already
-// has its Gmail thread ID, and domain.ErrAccountNotFound when the account is gone.
-func (s *MessageStore) CreateThread(ctx context.Context, thread domain.Thread) error {
-	err := s.queries.ThreadCreate(ctx, s.db.writer, gen.ThreadCreateParams{
-		ID:            sqltype.UUID(thread.ID),
-		AccountID:     sqltype.UUID(thread.AccountID),
+// CreateThread stores thread and returns its new ID; thread.ID is ignored. It returns
+// domain.ErrThreadExists when the account already has its Gmail thread ID, and
+// domain.ErrAccountNotFound when the account is gone.
+func (s *MessageStore) CreateThread(ctx context.Context, thread domain.Thread) (domain.ThreadID, error) {
+	id, err := s.queries.ThreadCreate(ctx, s.db.writer, gen.ThreadCreateParams{
+		AccountID:     int64(thread.AccountID),
 		GmailThreadID: thread.GmailThreadID,
 	})
 	if err != nil {
 		if isUniqueError(err, "threads.account_id, threads.gmail_thread_id") {
-			return domain.ErrThreadExists
+			return 0, domain.ErrThreadExists
 		}
 
 		if isForeignKeyError(err) {
-			return domain.ErrAccountNotFound
+			return 0, domain.ErrAccountNotFound
 		}
 
-		return fmt.Errorf("create thread: %w", err)
+		return 0, fmt.Errorf("create thread: %w", err)
 	}
 
-	return nil
+	return domain.ThreadID(id), nil
 }
 
 // GetThreadByGmailID returns the thread of the account with accountID that has Gmail's
 // thread ID gmailThreadID, or domain.ErrThreadNotFound.
-func (s *MessageStore) GetThreadByGmailID(ctx context.Context, accountID uuid.UUID, gmailThreadID int64) (domain.Thread, error) {
+func (s *MessageStore) GetThreadByGmailID(ctx context.Context, accountID domain.AccountID, gmailThreadID int64) (domain.Thread, error) {
 	row, err := s.queries.ThreadGetByGmailID(ctx, s.db.reader, gen.ThreadGetByGmailIDParams{
-		AccountID:     sqltype.UUID(accountID),
+		AccountID:     int64(accountID),
 		GmailThreadID: &gmailThreadID,
 	})
 	if err != nil {
@@ -83,8 +82,8 @@ func (s *MessageStore) CreateMessage(ctx context.Context, message domain.Message
 
 		err = s.queries.MessageCreate(ctx, tx, gen.MessageCreateParams{
 			Rowid:          int64(id),
-			AccountID:      sqltype.UUID(message.AccountID),
-			ThreadID:       sqltype.UUID(message.ThreadID),
+			AccountID:      int64(message.AccountID),
+			ThreadID:       int64(message.ThreadID),
 			GmailMessageID: message.GmailMessageID,
 			MessageID:      message.MessageIDHeader,
 			InReplyTo:      message.InReplyTo,
@@ -142,8 +141,8 @@ func (s *MessageStore) CreateMessage(ctx context.Context, message domain.Message
 
 // missingAccountOrThread names what a message's broken foreign key points to: its
 // account, or a thread of that account.
-func (s *MessageStore) missingAccountOrThread(ctx context.Context, tx *sql.Tx, accountID uuid.UUID) error {
-	_, err := s.queries.AccountGetByID(ctx, tx, sqltype.UUID(accountID))
+func (s *MessageStore) missingAccountOrThread(ctx context.Context, tx *sql.Tx, accountID domain.AccountID) error {
+	_, err := s.queries.AccountGetByID(ctx, tx, int64(accountID))
 	if err != nil {
 		if isNoRowsError(err) {
 			return domain.ErrAccountNotFound
@@ -383,7 +382,7 @@ func (s *MessageStore) missingMessageOrBody(ctx context.Context, tx *sql.Tx, id 
 // the mailbox's account has no such message.
 func (s *MessageStore) AddLocation(ctx context.Context, location domain.Location) error {
 	n, err := s.queries.LocationCreate(ctx, s.db.writer, gen.LocationCreateParams{
-		MailboxID:    sqltype.UUID(location.MailboxID),
+		MailboxID:    int64(location.MailboxID),
 		Uid:          location.UID,
 		MessageRowid: int64(location.MessageID),
 	})
@@ -408,9 +407,9 @@ func (s *MessageStore) AddLocation(ctx context.Context, location domain.Location
 
 // GetMessageIDByLocation returns the ID of the message at uid in the mailbox with
 // mailboxID, or domain.ErrLocationNotFound.
-func (s *MessageStore) GetMessageIDByLocation(ctx context.Context, mailboxID uuid.UUID, uid int64) (domain.MessageID, error) {
+func (s *MessageStore) GetMessageIDByLocation(ctx context.Context, mailboxID domain.MailboxID, uid int64) (domain.MessageID, error) {
 	id, err := s.queries.LocationGetMessageID(ctx, s.db.reader, gen.LocationGetMessageIDParams{
-		MailboxID: sqltype.UUID(mailboxID),
+		MailboxID: int64(mailboxID),
 		Uid:       uid,
 	})
 	if err != nil {
@@ -426,9 +425,9 @@ func (s *MessageStore) GetMessageIDByLocation(ctx context.Context, mailboxID uui
 
 // DeleteLocation forgets the message at uid in the mailbox with mailboxID, or returns
 // domain.ErrLocationNotFound. The message stays.
-func (s *MessageStore) DeleteLocation(ctx context.Context, mailboxID uuid.UUID, uid int64) error {
+func (s *MessageStore) DeleteLocation(ctx context.Context, mailboxID domain.MailboxID, uid int64) error {
 	n, err := s.queries.LocationDelete(ctx, s.db.writer, gen.LocationDeleteParams{
-		MailboxID: sqltype.UUID(mailboxID),
+		MailboxID: int64(mailboxID),
 		Uid:       uid,
 	})
 	if err != nil {

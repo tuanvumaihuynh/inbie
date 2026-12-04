@@ -1,6 +1,7 @@
--- name: ThreadCreate :exec
-INSERT INTO threads (id, account_id, gmail_thread_id)
-VALUES (@id, @account_id, @gmail_thread_id);
+-- name: ThreadCreate :one
+INSERT INTO threads (account_id, gmail_thread_id)
+VALUES (@account_id, @gmail_thread_id)
+RETURNING id;
 
 -- name: ThreadGetByGmailID :one
 SELECT id, account_id, gmail_thread_id

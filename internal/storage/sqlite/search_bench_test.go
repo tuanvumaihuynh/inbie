@@ -15,7 +15,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"uuid"
 
 	"github.com/stretchr/testify/require"
 
@@ -29,7 +28,7 @@ const (
 	benchRuns     = 50
 	benchP95Limit = 20 * time.Millisecond
 	// benchVersion changes the cached database's name when the generator changes.
-	benchVersion = 3
+	benchVersion = 4
 )
 
 type benchQuery struct {
@@ -163,7 +162,7 @@ type benchContact struct {
 }
 
 type benchThread struct {
-	id      uuid.UUID
+	id      domain.ThreadID
 	subject string
 	body    string
 }
@@ -233,7 +232,7 @@ func (c *benchCorpus) bodySize() int {
 }
 
 type benchMessage struct {
-	threadID      uuid.UUID
+	threadID      domain.ThreadID
 	subject       string
 	from          benchContact
 	to            []benchContact
@@ -280,7 +279,7 @@ func (c *benchCorpus) next(i int, me benchContact) benchMessage {
 		m.quoted = th.body[:min(len(th.body), 4000)]
 		th.body = m.text
 	} else {
-		m.threadID = uuid.NewV7()
+		m.threadID = domain.ThreadID(len(c.threads) + 1)
 		m.subject = strings.TrimSpace(c.text(20 + r.IntN(40)))
 		if r.IntN(10) == 0 {
 			m.subject = "Weekly newsletter: " + m.subject
@@ -326,10 +325,10 @@ func buildBenchDB(t *testing.T, path string) {
 	require.NoError(t, err)
 	require.NoError(t, sqlite.Migrate(ctx, db))
 
-	account := testAccount("me@stint.dev")
-	require.NoError(t, sqlite.NewAccountStore(db, gen.Queries{}).CreateAccount(ctx, account))
+	accountID, err := sqlite.NewAccountStore(db, gen.Queries{}).CreateAccount(ctx, testAccount("me@stint.dev"))
+	require.NoError(t, err)
 
-	mailboxes := map[domain.MailboxRole]uuid.UUID{}
+	mailboxes := map[domain.MailboxRole]domain.MailboxID{}
 	for path, role := range map[string]domain.MailboxRole{
 		"INBOX":   domain.MailboxRoleInbox,
 		"Sent":    domain.MailboxRoleSent,
@@ -337,9 +336,7 @@ func buildBenchDB(t *testing.T, path string) {
 		"Trash":   domain.MailboxRoleTrash,
 		"Drafts":  domain.MailboxRoleDrafts,
 	} {
-		mailbox := domain.Mailbox{ID: uuid.NewV7(), AccountID: account.ID, Path: path, Role: &role}
-		require.NoError(t, sqlite.NewMailboxStore(db, gen.Queries{}).CreateMailbox(ctx, mailbox))
-		mailboxes[role] = mailbox.ID
+		mailboxes[role] = createMailbox(t, sqlite.NewMailboxStore(db, gen.Queries{}), domain.Mailbox{AccountID: accountID, Path: path, Role: &role}).ID
 	}
 
 	me := benchContact{name: "Vux", email: "me@stint.dev"}
@@ -359,12 +356,12 @@ func buildBenchDB(t *testing.T, path string) {
 				}
 
 				id := ids.First + domain.MessageID(i%domain.MessageIDsPerSecond)
-				if err := insertBenchMessage(ctx, tx, account.ID, id, received, m); err != nil {
+				if err := insertBenchMessage(ctx, tx, accountID, id, received, m); err != nil {
 					return err
 				}
 
 				_, err := tx.ExecContext(ctx, `INSERT INTO locations (account_id, mailbox_id, uid, message_rowid) VALUES (?, ?, ?, ?)`,
-					account.ID.String(), mailboxes[m.role].String(), i+1, int64(id))
+					int64(accountID), int64(mailboxes[m.role]), i+1, int64(id))
 				if err != nil {
 					return fmt.Errorf("insert location: %w", err)
 				}
@@ -395,9 +392,9 @@ func removeDB(path string) error {
 	return nil
 }
 
-func insertBenchMessage(ctx context.Context, tx *sql.Tx, accountID uuid.UUID, id domain.MessageID, received time.Time, m benchMessage) error {
+func insertBenchMessage(ctx context.Context, tx *sql.Tx, accountID domain.AccountID, id domain.MessageID, received time.Time, m benchMessage) error {
 	if m.newThread {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO threads (id, account_id) VALUES (?, ?)`, m.threadID.String(), accountID.String()); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO threads (id, account_id) VALUES (?, ?)`, int64(m.threadID), int64(accountID)); err != nil {
 			return fmt.Errorf("insert thread: %w", err)
 		}
 	}
@@ -410,7 +407,7 @@ func insertBenchMessage(ctx context.Context, tx *sql.Tx, accountID uuid.UUID, id
 
 	_, err := tx.ExecContext(ctx, `INSERT INTO messages (rowid, account_id, thread_id, reference_ids, subject, from_text, to_text,
 		received_at, size, seen, flagged, has_attachments) VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?)`,
-		int64(id), accountID.String(), m.threadID.String(), m.subject, message.FromText(), message.ToText(),
+		int64(id), int64(accountID), int64(m.threadID), m.subject, message.FromText(), message.ToText(),
 		received.UnixMilli(), len(m.text)+len(m.quoted)+500, m.seen, m.flagged, len(m.attachments) > 0)
 	if err != nil {
 		return fmt.Errorf("insert message: %w", err)

@@ -9,7 +9,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-	"uuid"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -94,12 +93,12 @@ func TestCreateMessage(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrMessageExists)
 
 	orphan := f.testMessage("orphan", testTime(1))
-	orphan.ThreadID = uuid.NewV7()
+	orphan.ThreadID = f.thread.ID + 1
 	_, err = f.messages.CreateMessage(ctx, orphan)
 	require.ErrorIs(t, err, domain.ErrThreadNotFound)
 
 	noAccount := f.testMessage("no account", testTime(1))
-	noAccount.AccountID = uuid.NewV7()
+	noAccount.AccountID = f.account.ID + 1
 	_, err = f.messages.CreateMessage(ctx, noAccount)
 	require.ErrorIs(t, err, domain.ErrAccountNotFound)
 
@@ -226,7 +225,7 @@ func TestCreateMessageIDsFullSecond(t *testing.T) {
 		t.Helper()
 
 		require.NoError(t, exec(ctx, f, `INSERT INTO messages (rowid, account_id, thread_id, reference_ids, subject, from_text, to_text, received_at, size, seen, flagged, has_attachments)
-VALUES (?, ?, ?, '', 'raw', '', '', ?, 0, 0, 0, 0)`, int64(id), f.account.ID.String(), f.thread.ID.String(), at.UnixMilli()))
+VALUES (?, ?, ?, '', 'raw', '', '', ?, 0, 0, 0, 0)`, int64(id), int64(f.account.ID), int64(f.thread.ID), at.UnixMilli()))
 	}
 
 	insertMessageAt(ids.Last)
@@ -246,7 +245,7 @@ func TestGetFreeMessageID(t *testing.T) {
 	// free one runs on a short range.
 	for id := int64(100); id <= 110; id++ {
 		require.NoError(t, exec(ctx, f, `INSERT INTO messages (rowid, account_id, thread_id, reference_ids, subject, from_text, to_text, received_at, size, seen, flagged, has_attachments)
-VALUES (?, ?, ?, '', '', '', '', 0, 0, 0, 0, 0)`, id, f.account.ID.String(), f.thread.ID.String()))
+VALUES (?, ?, ?, '', '', '', '', 0, 0, 0, 0, 0)`, id, int64(f.account.ID), int64(f.thread.ID)))
 	}
 
 	freeID := func(first, last int64) (int64, error) {
@@ -311,23 +310,21 @@ func TestReferencesStayInOneAccount(t *testing.T) {
 	ctx := t.Context()
 	mailboxes := sqlite.NewMailboxStore(f.db, gen.Queries{})
 
-	other := testAccount("other@stint.dev")
-	require.NoError(t, f.accounts.CreateAccount(ctx, other))
-	otherThread := domain.Thread{ID: uuid.NewV7(), AccountID: other.ID}
-	require.NoError(t, f.messages.CreateThread(ctx, otherThread))
-	otherMailbox := domain.Mailbox{ID: uuid.NewV7(), AccountID: other.ID, Path: "INBOX"}
-	require.NoError(t, mailboxes.CreateMailbox(ctx, otherMailbox))
-	mailbox := domain.Mailbox{ID: uuid.NewV7(), AccountID: f.account.ID, Path: "INBOX"}
-	require.NoError(t, mailboxes.CreateMailbox(ctx, mailbox))
+	otherID, err := f.accounts.CreateAccount(ctx, testAccount("other@stint.dev"))
+	require.NoError(t, err)
+	otherThreadID, err := f.messages.CreateThread(ctx, domain.Thread{AccountID: otherID})
+	require.NoError(t, err)
+	otherMailbox := createMailbox(t, mailboxes, domain.Mailbox{AccountID: otherID, Path: "INBOX"})
+	mailbox := createMailbox(t, mailboxes, domain.Mailbox{AccountID: f.account.ID, Path: "INBOX"})
 
 	crossed := f.testMessage("crossed", testTime(0))
-	crossed.ThreadID = otherThread.ID
-	_, err := f.messages.CreateMessage(ctx, crossed)
+	crossed.ThreadID = otherThreadID
+	_, err = f.messages.CreateMessage(ctx, crossed)
 	require.ErrorIs(t, err, domain.ErrThreadNotFound)
 
 	id := f.createMessage(t, f.testMessage("mine", testTime(1)))
 	require.ErrorIs(t, f.messages.AddLocation(ctx, domain.Location{MailboxID: otherMailbox.ID, UID: 1, MessageID: id}), domain.ErrMessageNotFound)
-	require.ErrorIs(t, f.messages.AddLocation(ctx, domain.Location{MailboxID: uuid.NewV7(), UID: 1, MessageID: id}), domain.ErrMailboxNotFound)
+	require.ErrorIs(t, f.messages.AddLocation(ctx, domain.Location{MailboxID: mailbox.ID + 1, UID: 1, MessageID: id}), domain.ErrMailboxNotFound)
 	require.ErrorIs(t, f.messages.AddLocation(ctx, domain.Location{MailboxID: mailbox.ID, UID: 1, MessageID: id + 1}), domain.ErrMessageNotFound)
 	require.NoError(t, f.messages.AddLocation(ctx, domain.Location{MailboxID: mailbox.ID, UID: 1, MessageID: id}))
 
@@ -339,23 +336,23 @@ func TestReferencesStayInOneAccount(t *testing.T) {
 		{
 			name:  "message in another account's thread",
 			query: `UPDATE messages SET thread_id = ? WHERE rowid = ?`,
-			args:  []any{otherThread.ID.String(), int64(id)},
+			args:  []any{int64(otherThreadID), int64(id)},
 		},
 		{
 			name:  "location in another account's mailbox",
 			query: `INSERT INTO locations (account_id, mailbox_id, uid, message_rowid) VALUES (?, ?, 2, ?)`,
-			args:  []any{f.account.ID.String(), otherMailbox.ID.String(), int64(id)},
+			args:  []any{int64(f.account.ID), int64(otherMailbox.ID), int64(id)},
 		},
 		{
 			name:  "location of another account's message",
 			query: `INSERT INTO locations (account_id, mailbox_id, uid, message_rowid) VALUES (?, ?, 2, ?)`,
-			args:  []any{other.ID.String(), otherMailbox.ID.String(), int64(id)},
+			args:  []any{int64(otherID), int64(otherMailbox.ID), int64(id)},
 		},
 	} {
 		require.ErrorContains(t, exec(ctx, f, tt.query, tt.args...), "FOREIGN KEY constraint failed", tt.name)
 	}
 
-	require.NoError(t, f.accounts.DeleteAccount(ctx, other.ID))
+	require.NoError(t, f.accounts.DeleteAccount(ctx, otherID))
 
 	gotID, err := f.messages.GetMessageIDByLocation(ctx, mailbox.ID, 1)
 	require.NoError(t, err, "deleting another account keeps this account's mail")
@@ -367,8 +364,11 @@ func TestThreadStore(t *testing.T) {
 	ctx := t.Context()
 
 	gmailThreadID := int64(1781234567890123456)
-	thread := domain.Thread{ID: uuid.NewV7(), AccountID: f.account.ID, GmailThreadID: &gmailThreadID}
-	require.NoError(t, f.messages.CreateThread(ctx, thread))
+	thread := domain.Thread{AccountID: f.account.ID, GmailThreadID: &gmailThreadID}
+	var err error
+	thread.ID, err = f.messages.CreateThread(ctx, thread)
+	require.NoError(t, err)
+	require.NotEqual(t, f.thread.ID, thread.ID)
 
 	got, err := f.messages.GetThreadByGmailID(ctx, f.account.ID, gmailThreadID)
 	require.NoError(t, err)
@@ -377,13 +377,11 @@ func TestThreadStore(t *testing.T) {
 	_, err = f.messages.GetThreadByGmailID(ctx, f.account.ID, 1)
 	require.ErrorIs(t, err, domain.ErrThreadNotFound)
 
-	require.ErrorIs(t, f.messages.CreateThread(ctx, domain.Thread{ID: uuid.NewV7(), AccountID: uuid.NewV7()}), domain.ErrAccountNotFound)
-	require.ErrorIs(t, f.messages.CreateThread(ctx, domain.Thread{ID: uuid.NewV7(), AccountID: f.account.ID, GmailThreadID: &gmailThreadID}), domain.ErrThreadExists)
+	_, err = f.messages.CreateThread(ctx, domain.Thread{AccountID: f.account.ID + 1})
+	require.ErrorIs(t, err, domain.ErrAccountNotFound)
 
-	err = f.messages.CreateThread(ctx, f.thread)
-	require.NotErrorIs(t, err, domain.ErrThreadExists, "a taken id is not a taken gmail id")
-	require.ErrorContains(t, err, "create thread: ")
-	require.ErrorContains(t, err, "UNIQUE constraint failed: threads.account_id, threads.id")
+	_, err = f.messages.CreateThread(ctx, domain.Thread{AccountID: f.account.ID, GmailThreadID: &gmailThreadID})
+	require.ErrorIs(t, err, domain.ErrThreadExists)
 }
 
 func TestMessageBody(t *testing.T) {
@@ -650,7 +648,7 @@ func TestReplaceMessageKeepsIndex(t *testing.T) {
 			require.NoError(t, exec(ctx, f, `INSERT OR REPLACE INTO messages (
 	rowid, account_id, thread_id, gmail_message_id, reference_ids,
 	subject, from_text, to_text, received_at, size, seen, flagged, has_attachments
-) VALUES (?, ?, ?, ?, '', 'newterm', '', '', 0, 0, 0, 0, 0)`, int64(newID), f.account.ID.String(), f.thread.ID.String(), tt.gmailID))
+) VALUES (?, ?, ?, ?, '', 'newterm', '', '', 0, 0, 0, 0, 0)`, int64(newID), int64(f.account.ID), int64(f.thread.ID), tt.gmailID))
 
 			require.Empty(t, ftsMatches(t, f.db, "oldterm"))
 			require.Empty(t, ftsMatches(t, f.db, "oldbody"))

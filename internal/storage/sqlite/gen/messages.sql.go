@@ -21,7 +21,7 @@ WHERE id = ?3
 type LocationCreateParams struct {
 	Uid          int64
 	MessageRowid int64
-	MailboxID    sqltype.UUID
+	MailboxID    int64
 }
 
 func (q *Queries) LocationCreate(ctx context.Context, db DBTX, arg LocationCreateParams) (int64, error) {
@@ -39,7 +39,7 @@ WHERE mailbox_id = ?1
 `
 
 type LocationDeleteParams struct {
-	MailboxID sqltype.UUID
+	MailboxID int64
 	Uid       int64
 }
 
@@ -59,7 +59,7 @@ WHERE mailbox_id = ?1
 `
 
 type LocationGetMessageIDParams struct {
-	MailboxID sqltype.UUID
+	MailboxID int64
 	Uid       int64
 }
 
@@ -209,8 +209,8 @@ INSERT INTO messages (
 
 type MessageCreateParams struct {
 	Rowid          int64
-	AccountID      sqltype.UUID
-	ThreadID       sqltype.UUID
+	AccountID      int64
+	ThreadID       int64
 	GmailMessageID *int64
 	MessageID      *string
 	InReplyTo      *string

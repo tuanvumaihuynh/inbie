@@ -1,9 +1,9 @@
 package domain
 
-import (
-	"time"
-	"uuid"
-)
+import "time"
+
+// AccountID identifies an account. A deleted account's ID is never given to another.
+type AccountID int64
 
 // IMAPSecurity is how a connection to an IMAP server is encrypted.
 type IMAPSecurity string
@@ -16,7 +16,7 @@ const (
 
 // Account is one IMAP login. Its password lives in the Keychain.
 type Account struct {
-	ID           uuid.UUID
+	ID           AccountID
 	Email        string
 	IMAPHost     string
 	IMAPPort     int

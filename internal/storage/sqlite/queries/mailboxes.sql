@@ -1,6 +1,7 @@
--- name: MailboxCreate :exec
-INSERT INTO mailboxes (id, account_id, path, role, uid_validity, uid_next, highest_modseq, oldest_synced_uid, synced_at)
-VALUES (@id, @account_id, @path, @role, @uid_validity, @uid_next, @highest_modseq, @oldest_synced_uid, @synced_at);
+-- name: MailboxCreate :one
+INSERT INTO mailboxes (account_id, path, role, uid_validity, uid_next, highest_modseq, oldest_synced_uid, synced_at)
+VALUES (@account_id, @path, @role, @uid_validity, @uid_next, @highest_modseq, @oldest_synced_uid, @synced_at)
+RETURNING id;
 
 -- name: MailboxListByAccount :many
 SELECT id, account_id, path, role, uid_validity, uid_next, highest_modseq, oldest_synced_uid, synced_at

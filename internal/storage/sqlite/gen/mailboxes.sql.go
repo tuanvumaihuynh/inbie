@@ -11,14 +11,14 @@ import (
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqltype"
 )
 
-const mailboxCreate = `-- name: MailboxCreate :exec
-INSERT INTO mailboxes (id, account_id, path, role, uid_validity, uid_next, highest_modseq, oldest_synced_uid, synced_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+const mailboxCreate = `-- name: MailboxCreate :one
+INSERT INTO mailboxes (account_id, path, role, uid_validity, uid_next, highest_modseq, oldest_synced_uid, synced_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+RETURNING id
 `
 
 type MailboxCreateParams struct {
-	ID              sqltype.UUID
-	AccountID       sqltype.UUID
+	AccountID       int64
 	Path            string
 	Role            *string
 	UidValidity     int64
@@ -28,9 +28,8 @@ type MailboxCreateParams struct {
 	SyncedAt        *sqltype.Time
 }
 
-func (q *Queries) MailboxCreate(ctx context.Context, db DBTX, arg MailboxCreateParams) error {
-	_, err := db.ExecContext(ctx, mailboxCreate,
-		arg.ID,
+func (q *Queries) MailboxCreate(ctx context.Context, db DBTX, arg MailboxCreateParams) (int64, error) {
+	row := db.QueryRowContext(ctx, mailboxCreate,
 		arg.AccountID,
 		arg.Path,
 		arg.Role,
@@ -40,7 +39,9 @@ func (q *Queries) MailboxCreate(ctx context.Context, db DBTX, arg MailboxCreateP
 		arg.OldestSyncedUid,
 		arg.SyncedAt,
 	)
-	return err
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const mailboxDelete = `-- name: MailboxDelete :execrows
@@ -48,7 +49,7 @@ DELETE FROM mailboxes
 WHERE id = ?1
 `
 
-func (q *Queries) MailboxDelete(ctx context.Context, db DBTX, id sqltype.UUID) (int64, error) {
+func (q *Queries) MailboxDelete(ctx context.Context, db DBTX, id int64) (int64, error) {
 	result, err := db.ExecContext(ctx, mailboxDelete, id)
 	if err != nil {
 		return 0, err
@@ -63,7 +64,7 @@ WHERE account_id = ?1
 ORDER BY path
 `
 
-func (q *Queries) MailboxListByAccount(ctx context.Context, db DBTX, accountID sqltype.UUID) ([]Mailbox, error) {
+func (q *Queries) MailboxListByAccount(ctx context.Context, db DBTX, accountID int64) ([]Mailbox, error) {
 	rows, err := db.QueryContext(ctx, mailboxListByAccount, accountID)
 	if err != nil {
 		return nil, err
@@ -114,7 +115,7 @@ type MailboxUpdateParams struct {
 	HighestModseq   int64
 	OldestSyncedUid *int64
 	SyncedAt        *sqltype.Time
-	ID              sqltype.UUID
+	ID              int64
 }
 
 func (q *Queries) MailboxUpdate(ctx context.Context, db DBTX, arg MailboxUpdateParams) (int64, error) {

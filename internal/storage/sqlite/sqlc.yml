@@ -11,16 +11,6 @@ sql:
         emit_pointers_for_null_types: true
         emit_empty_slices: true
         overrides:
-          - column: "*.id"
-            go_type: &uuid
-              import: "github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqltype"
-              type: "UUID"
-          - column: "*.account_id"
-            go_type: *uuid
-          - column: "*.thread_id"
-            go_type: *uuid
-          - column: "*.mailbox_id"
-            go_type: *uuid
           - column: "accounts.created_at"
             go_type: &time
               import: "github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqltype"

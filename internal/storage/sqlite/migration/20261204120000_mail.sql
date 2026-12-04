@@ -1,6 +1,7 @@
 -- +goose Up
+-- AUTOINCREMENT never reissues a deleted account's ID, which keys its Keychain item.
 CREATE TABLE accounts (
-    id            TEXT PRIMARY KEY,
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
     email         TEXT NOT NULL UNIQUE,
     imap_host     TEXT NOT NULL,
     imap_port     INTEGER NOT NULL,
@@ -10,8 +11,8 @@ CREATE TABLE accounts (
 );
 
 CREATE TABLE mailboxes (
-    id                TEXT PRIMARY KEY,
-    account_id        TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    id                INTEGER PRIMARY KEY,
+    account_id        INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
     path              TEXT NOT NULL,
     role              TEXT CHECK (role IN ('inbox', 'sent', 'drafts', 'archive', 'trash', 'all')),
     uid_validity      INTEGER NOT NULL,
@@ -24,8 +25,8 @@ CREATE TABLE mailboxes (
 );
 
 CREATE TABLE threads (
-    id              TEXT PRIMARY KEY,
-    account_id      TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    id              INTEGER PRIMARY KEY,
+    account_id      INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
     gmail_thread_id INTEGER,
     CONSTRAINT threads_account_id_gmail_thread_id_key UNIQUE (account_id, gmail_thread_id),
     CONSTRAINT threads_account_id_id_key UNIQUE (account_id, id)
@@ -33,8 +34,8 @@ CREATE TABLE threads (
 
 CREATE TABLE messages (
     rowid            INTEGER PRIMARY KEY,
-    account_id       TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
-    thread_id        TEXT NOT NULL,
+    account_id       INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    thread_id        INTEGER NOT NULL,
     gmail_message_id INTEGER,
     message_id       TEXT,
     in_reply_to      TEXT,
@@ -83,8 +84,8 @@ CREATE TABLE message_bodies (
 );
 
 CREATE TABLE locations (
-    account_id    TEXT NOT NULL,
-    mailbox_id    TEXT NOT NULL,
+    account_id    INTEGER NOT NULL,
+    mailbox_id    INTEGER NOT NULL,
     uid           INTEGER NOT NULL,
     message_rowid INTEGER NOT NULL,
     CONSTRAINT locations_pkey PRIMARY KEY (mailbox_id, uid),

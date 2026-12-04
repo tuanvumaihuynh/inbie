@@ -11,13 +11,13 @@ import (
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqltype"
 )
 
-const accountCreate = `-- name: AccountCreate :exec
-INSERT INTO accounts (id, email, imap_host, imap_port, imap_security, username, created_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+const accountCreate = `-- name: AccountCreate :one
+INSERT INTO accounts (email, imap_host, imap_port, imap_security, username, created_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+RETURNING id
 `
 
 type AccountCreateParams struct {
-	ID           sqltype.UUID
 	Email        string
 	ImapHost     string
 	ImapPort     int64
@@ -26,9 +26,8 @@ type AccountCreateParams struct {
 	CreatedAt    sqltype.Time
 }
 
-func (q *Queries) AccountCreate(ctx context.Context, db DBTX, arg AccountCreateParams) error {
-	_, err := db.ExecContext(ctx, accountCreate,
-		arg.ID,
+func (q *Queries) AccountCreate(ctx context.Context, db DBTX, arg AccountCreateParams) (int64, error) {
+	row := db.QueryRowContext(ctx, accountCreate,
 		arg.Email,
 		arg.ImapHost,
 		arg.ImapPort,
@@ -36,7 +35,9 @@ func (q *Queries) AccountCreate(ctx context.Context, db DBTX, arg AccountCreateP
 		arg.Username,
 		arg.CreatedAt,
 	)
-	return err
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const accountDelete = `-- name: AccountDelete :execrows
@@ -44,7 +45,7 @@ DELETE FROM accounts
 WHERE id = ?1
 `
 
-func (q *Queries) AccountDelete(ctx context.Context, db DBTX, id sqltype.UUID) (int64, error) {
+func (q *Queries) AccountDelete(ctx context.Context, db DBTX, id int64) (int64, error) {
 	result, err := db.ExecContext(ctx, accountDelete, id)
 	if err != nil {
 		return 0, err
@@ -58,7 +59,7 @@ FROM accounts
 WHERE id = ?1
 `
 
-func (q *Queries) AccountGetByID(ctx context.Context, db DBTX, id sqltype.UUID) (Account, error) {
+func (q *Queries) AccountGetByID(ctx context.Context, db DBTX, id int64) (Account, error) {
 	row := db.QueryRowContext(ctx, accountGetByID, id)
 	var i Account
 	err := row.Scan(

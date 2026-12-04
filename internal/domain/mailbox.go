@@ -1,9 +1,9 @@
 package domain
 
-import (
-	"time"
-	"uuid"
-)
+import "time"
+
+// MailboxID identifies a mailbox.
+type MailboxID int64
 
 // MailboxRole is what a mailbox is for, from the server's SPECIAL-USE attributes.
 type MailboxRole string
@@ -20,8 +20,8 @@ const (
 
 // Mailbox is an IMAP folder of an account and how far it is synced.
 type Mailbox struct {
-	ID        uuid.UUID
-	AccountID uuid.UUID
+	ID        MailboxID
+	AccountID AccountID
 	Path      string
 	// Role is nil for a folder with no special use.
 	Role          *MailboxRole
