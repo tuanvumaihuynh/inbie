@@ -5,9 +5,9 @@ struct QueryTests {
     @Test(arguments: [
         (MailScope.allInboxes, 25),
         (.space("personal"), 5),
-        (.space("work"), 7),
-        (.space("lumen"), 7),
-        (.space("kite"), 4),
+        (.space("work"), 6),
+        (.space("lumen"), 6),
+        (.space("kite"), 6),
         (.flagged, 2),
         (.mailbox(.inbox), 25),
         (.mailbox(.sent), 7),
@@ -65,7 +65,7 @@ struct QueryTests {
         ("ledgerleaf.test", ["lumen-payout", "lumen-code"]),
         ("connection pool", ["work-pool"]),
         ("canoe", ["personal-trip"]),
-        ("environment variable", ["lumen-build"]),
+        ("Vulnerability Check", ["kite-ci"]),
         ("ops@kitemail", ["kite-incident"]),
         ("payout", ["lumen-payout"]),
         ("clients", ["work-contract"]),
@@ -84,7 +84,7 @@ struct QueryTests {
         #expect(try await store.threadIDs(.space("lumen"), label: "invoice", search: "seat") == ["lumen-invoice"])
         #expect(try await store.threadIDs(.space("lumen"), unreadOnly: true, search: "refund").isEmpty)
         #expect(try await store.threadIDs(.space("lumen"), search: "refund") == ["lumen-refund"])
-        #expect(try await store.threadIDs(.space("lumen"), search: "  ").count == 7)
+        #expect(try await store.threadIDs(.space("lumen"), search: "  ").count == 6)
     }
 
     @Test
@@ -92,7 +92,7 @@ struct QueryTests {
         let counts = try await makeStore().unreadCounts()
 
         #expect(counts.allInboxes == 12)
-        #expect(counts.spaces == ["personal": 2, "work": 3, "lumen": 4, "kite": 3])
+        #expect(counts.spaces == ["personal": 2, "work": 3, "lumen": 3, "kite": 4])
         #expect(counts.flagged == 2)
         #expect(counts.mailboxes == [.inbox: 12, .trash: 1])
     }

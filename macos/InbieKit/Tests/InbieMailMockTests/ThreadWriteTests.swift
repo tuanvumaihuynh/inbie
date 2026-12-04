@@ -78,7 +78,7 @@ struct ThreadWriteTests {
 
         try await store.move(["old-account"], toSpace: nil)
         #expect(try await store.summary("old-account")?.spaceID == nil)
-        #expect(try await store.threadIDs(.space("work")).count == 7)
+        #expect(try await store.threadIDs(.space("work")).count == 6)
     }
 
     @Test

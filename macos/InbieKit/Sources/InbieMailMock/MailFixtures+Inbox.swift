@@ -207,22 +207,20 @@ extension MailFixtures {
                 ]
             ),
             thread(
-                "lumen-build",
+                "kite-ci",
                 [
                     Message(
-                        id: "lumen-build-1",
-                        threadID: "lumen-build",
-                        from: Address(name: "Buildbarn", email: "builds@buildbarn.test"),
-                        to: [Address(name: "Lumen", email: "alerts@lumenapp.test")],
-                        deliveredTo: "alerts@lumenapp.test",
-                        subject: "Production build failed on lumen-web",
+                        id: "kite-ci-1",
+                        threadID: "kite-ci",
+                        from: Address(name: "Codeharbor", email: "notifications@codeharbor.test"),
+                        to: [Address(name: "John at Kite", email: "hello@kitemail.test")],
+                        deliveredTo: "hello@kitemail.test",
+                        subject: "[john/kite] Run failed: CI - main (abc1234)",
                         date: ago(41),
                         isSeen: false,
                         mailbox: .inbox,
                         labelIDs: ["alerts", "alert"],
-                        body: .html(
-                            "<p>The production build failed for <strong>lumen-web</strong>.</p><ul><li>Branch: <code>main</code></li><li>Error: a required environment variable is missing</li></ul><p>The previous deployment is still live.</p>"
-                        )
+                        body: .html(FixtureDocument.ciFailure.markup)
                     )
                 ]
             ),
@@ -310,23 +308,34 @@ extension MailFixtures {
                 ]
             ),
             thread(
-                "work-review",
+                "kite-pr",
                 [
                     Message(
-                        id: "work-review-1",
-                        threadID: "work-review",
-                        from: Address(name: "Codeharbor", email: "notifications@codeharbor.test"),
-                        to: [Address(name: "John Doe", email: "john.doe@northwind.test")],
-                        deliveredTo: "john.doe@northwind.test",
-                        subject: "Review requested: graceful shutdown (#845)",
+                        id: "kite-pr-1",
+                        threadID: "kite-pr",
+                        from: Address(name: "Sam Rivera", email: "notifications@codeharbor.test"),
+                        to: [Address(name: "John at Kite", email: "hello@kitemail.test")],
+                        deliveredTo: "hello@kitemail.test",
+                        subject: "[john/kite] Retry failed uploads with backoff (PR #12)",
+                        date: ago(140),
+                        isSeen: true,
+                        mailbox: .inbox,
+                        labelIDs: ["updates", "pr"],
+                        body: .plain("I opened this for the upload retries. The bot should look at it first.")
+                    ),
+                    Message(
+                        id: "kite-pr-2",
+                        threadID: "kite-pr",
+                        from: Address(name: "reviewbot", email: "notifications@codeharbor.test"),
+                        to: [Address(name: "John at Kite", email: "hello@kitemail.test")],
+                        deliveredTo: "hello@kitemail.test",
+                        subject: "Re: [john/kite] Retry failed uploads with backoff (PR #12)",
                         date: ago(77),
                         isSeen: true,
                         mailbox: .inbox,
                         labelIDs: ["updates", "pr"],
-                        body: .html(
-                            "<p><strong>Priya Nair</strong> requested your review on <code>ledger#845</code>.</p><p>Drain in-flight consumers before closing the database pool.</p>"
-                        )
-                    )
+                        body: .html(FixtureDocument.pullRequestReview.markup)
+                    ),
                 ]
             ),
             thread(
@@ -348,22 +357,32 @@ extension MailFixtures {
                 ]
             ),
             thread(
-                "personal-letter",
+                "personal-receipt",
                 [
                     Message(
-                        id: "personal-letter-1",
-                        threadID: "personal-letter",
-                        from: Address(name: "The Small Teams Letter", email: "letter@smallteams.test"),
-                        to: [Address(name: "John Doe", email: "jd@johndoe.test")],
-                        deliveredTo: "jd@johndoe.test",
-                        subject: "How tiny teams win against large incumbents",
+                        id: "personal-receipt-1",
+                        threadID: "personal-receipt",
+                        from: Address(name: "Fernlight Labs Inc", email: "invoice+statements@paylane.test"),
+                        to: [Address(name: "John Doe", email: "john@example.com")],
+                        deliveredTo: "john@example.com",
+                        subject: "Your receipt from Fernlight Labs Inc #3816-0542",
                         date: ago(86),
                         isSeen: false,
                         mailbox: .inbox,
-                        labelIDs: ["feeds"],
-                        body: .html(
-                            "<h1>How tiny teams win</h1><p>Opinionated apps built by two or three people keep their customers longer.</p><p>Three patterns showed up in every interview.</p>"
-                        )
+                        labelIDs: ["updates", "invoice"],
+                        body: .html(FixtureDocument.receipt.markup),
+                        attachments: [
+                            Attachment(
+                                id: "personal-receipt-1-invoice",
+                                fileName: "Invoice-QX7D2M4P-0007.pdf",
+                                byteCount: 48128
+                            ),
+                            Attachment(
+                                id: "personal-receipt-1-receipt",
+                                fileName: "Receipt-3816-0542.pdf",
+                                byteCount: 52224
+                            ),
+                        ]
                     )
                 ]
             ),
@@ -385,9 +404,14 @@ extension MailFixtures {
                             """
                             Been running the beta all week. Spaces finally tamed my catch-all domain. Is support for more servers planned?
 
+                            I attached a screenshot of my sidebar.
+
                             Alex
                             """
-                        )
+                        ),
+                        attachments: [
+                            Attachment(id: "kite-feedback-1-file", fileName: "kite-sidebar.png", byteCount: 339968)
+                        ]
                     )
                 ]
             ),

@@ -118,20 +118,20 @@ extension MailFixtures {
                 ]
             ),
             thread(
-                "personal-books",
+                "personal-pricing",
                 [
                     Message(
-                        id: "personal-books-1",
-                        threadID: "personal-books",
-                        from: Address(name: "Paper Lantern Books", email: "orders@paperlantern.test"),
+                        id: "personal-pricing-1",
+                        threadID: "personal-pricing",
+                        from: Address(name: "Edgeport", email: "noreply@notify.edgeport.test"),
                         to: [Address(name: "John Doe", email: "john@example.com")],
                         deliveredTo: "john@example.com",
-                        subject: "Your book order has shipped",
+                        subject: "[Notice] Edgeport Insights pricing changes starting February 1, 2027",
                         date: ago(4380),
                         isSeen: true,
                         mailbox: .inbox,
                         labelIDs: ["updates"],
-                        body: .html("<p>Your order has shipped and should arrive on <strong>Friday</strong>.</p>")
+                        body: .html(FixtureDocument.pricingNotice.markup)
                     )
                 ]
             ),

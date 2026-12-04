@@ -16,7 +16,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "InbieMail"),
-        .target(name: "InbieMailMock", dependencies: ["InbieMail"]),
+        .target(name: "InbieMailMock", dependencies: ["InbieMail"], resources: [.copy("Resources/Fixtures")]),
         .testTarget(name: "InbieMailTests", dependencies: ["InbieMail"]),
         .testTarget(name: "InbieMailMockTests", dependencies: ["InbieMail", "InbieMailMock"]),
         .target(

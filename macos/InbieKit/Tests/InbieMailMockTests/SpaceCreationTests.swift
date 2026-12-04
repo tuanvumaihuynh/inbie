@@ -18,7 +18,7 @@ struct SpaceCreationTests {
         #expect(space.name == "Help Desk")
         #expect(try await store.spaces().last == space)
         #expect(try await store.threadIDs(.space(space.id)).count == 5)
-        #expect(try await store.threadIDs(.space("lumen")).count == 4)
+        #expect(try await store.threadIDs(.space("lumen")).count == 3)
         let identity = try await store.identities().first { $0.address == "support@lumenapp.test" }
         #expect(identity?.spaceID == space.id)
     }
