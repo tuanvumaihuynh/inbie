@@ -124,11 +124,20 @@ func TestServeStopsWhenTheContextEnds(t *testing.T) {
 func TestServeFinishesARequestInFlight(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
-	srv := startServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := startServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		close(started)
-		<-release
+		select {
+		case <-release:
+		case <-r.Context().Done():
+			return
+		}
 		_, _ = io.WriteString(w, "done")
 	}))
+
+	// Registered after startServer, so it runs first and frees a handler left waiting
+	// when an assertion below fails.
+	releaseOnce := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(releaseOnce)
 
 	got := make(chan string, 1)
 	go func() {
@@ -147,7 +156,7 @@ func TestServeFinishesARequestInFlight(t *testing.T) {
 		return err != nil
 	}, 2*time.Second, 10*time.Millisecond, "the listener stayed open")
 
-	close(release)
+	releaseOnce()
 
 	select {
 	case body := <-got:

@@ -35,35 +35,47 @@ func Serve(ctx context.Context, listener net.Listener, handler http.Handler, sto
 	case <-stopped:
 	case <-ctx.Done():
 	case err := <-served:
-		return fmt.Errorf("serve http: %w", errors.Join(err, srv.Close(), closeListener(listener)))
+		return fmt.Errorf("serve http: %w", errors.Join(err, srv.Close()))
 	}
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-	defer cancel()
-
-	shutdownErr := srv.Shutdown(shutdownCtx)
-	if shutdownErr != nil {
-		shutdownErr = errors.Join(shutdownErr, srv.Close())
-	}
-
-	// Shutdown can finish before the goroutine starts serving; Serve then returns at once,
-	// closing listener, and waiting for it keeps the listener from closing later.
-	if err := <-served; err != nil && !errors.Is(err, http.ErrServerClosed) {
-		shutdownErr = errors.Join(shutdownErr, err)
-	}
-
-	if err := errors.Join(shutdownErr, closeListener(listener)); err != nil {
+	if err := shutdown(srv, served); err != nil {
 		return fmt.Errorf("shutdown http: %w", err)
 	}
 
 	return nil
 }
 
-// closeListener closes listener unless http.Server already has.
-func closeListener(listener net.Listener) error {
-	if err := listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-		return fmt.Errorf("close listener: %w", err)
+// shutdown stops srv gracefully and returns once srv.Serve has returned, which closes the
+// listener. Shutdown can finish before srv.Serve takes the listener, so it waits for
+// served either way. When srv.Serve fails for good during the shutdown, the open
+// connections are closed at once rather than waited for.
+func shutdown(srv *http.Server, served <-chan error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+
+	shutdownDone := make(chan error, 1)
+	go func() {
+		shutdownDone <- srv.Shutdown(ctx)
+	}()
+
+	var shutdownErr, serveErr error
+	select {
+	case shutdownErr = <-shutdownDone:
+		serveErr = <-served
+	case serveErr = <-served:
+		if !errors.Is(serveErr, http.ErrServerClosed) {
+			serveErr = errors.Join(serveErr, srv.Close())
+		}
+		shutdownErr = <-shutdownDone
 	}
 
-	return nil
+	if shutdownErr != nil {
+		shutdownErr = errors.Join(shutdownErr, srv.Close())
+	}
+
+	if errors.Is(serveErr, http.ErrServerClosed) {
+		serveErr = nil
+	}
+
+	return errors.Join(shutdownErr, serveErr)
 }
