@@ -93,6 +93,7 @@ CREATE TABLE locations (
     CONSTRAINT locations_account_id_message_rowid_fkey FOREIGN KEY (account_id, message_rowid)
         REFERENCES messages (account_id, rowid) ON DELETE CASCADE
 ) WITHOUT ROWID;
+CREATE INDEX locations_account_id_mailbox_id_message_rowid_idx ON locations (account_id, mailbox_id, message_rowid);
 CREATE INDEX locations_message_rowid_idx ON locations (message_rowid);
 
 CREATE VIRTUAL TABLE messages_fts USING fts5(

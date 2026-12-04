@@ -38,7 +38,7 @@ type benchQuery struct {
 }
 
 func benchQueries() []benchQuery {
-	sent := domain.MailboxRoleSent
+	sent, drafts, trash := domain.MailboxRoleSent, domain.MailboxRoleDrafts, domain.MailboxRoleTrash
 
 	return []benchQuery{
 		{name: "rare word", filter: domain.SearchFilter{Words: []string{"zyzzyva"}}},
@@ -50,6 +50,12 @@ func benchQueries() []benchQuery {
 		{name: "word and negation", filter: domain.SearchFilter{Words: []string{"invoice"}, NotWords: []string{"project"}}},
 		{name: "negation alone", filter: domain.SearchFilter{NotWords: []string{"newsletter"}}},
 		{name: "word in sent", filter: domain.SearchFilter{Words: []string{"invoice"}, Role: &sent}},
+		{name: "sent", filter: domain.SearchFilter{Role: &sent}},
+		{name: "empty drafts", filter: domain.SearchFilter{Role: &drafts}},
+		{name: "word in empty drafts", filter: domain.SearchFilter{Words: []string{"invoice"}, Role: &drafts}},
+		{name: "trash", filter: domain.SearchFilter{Role: &trash}},
+		{name: "word in trash", filter: domain.SearchFilter{Words: []string{"invoice"}, Role: &trash}},
+		{name: "unread in trash", filter: domain.SearchFilter{Role: &trash, Seen: new(false)}},
 	}
 }
 
@@ -289,7 +295,7 @@ func (c *benchCorpus) next(i int, me benchContact) benchMessage {
 		m.role = domain.MailboxRoleSent
 	case n < 10:
 		m.role = domain.MailboxRoleInbox
-	case n < 13:
+	case n < 11:
 		m.role = domain.MailboxRoleTrash
 	default:
 		m.role = domain.MailboxRoleArchive
@@ -329,6 +335,7 @@ func buildBenchDB(t *testing.T, path string) {
 		"Sent":    domain.MailboxRoleSent,
 		"Archive": domain.MailboxRoleArchive,
 		"Trash":   domain.MailboxRoleTrash,
+		"Drafts":  domain.MailboxRoleDrafts,
 	} {
 		mailbox := domain.Mailbox{ID: uuid.NewV7(), AccountID: account.ID, Path: path, Role: &role}
 		require.NoError(t, sqlite.NewMailboxStore(db, sqlc.Queries{}).CreateMailbox(ctx, mailbox))

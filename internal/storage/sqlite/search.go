@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"math"
@@ -20,11 +21,18 @@ var searchColumns = map[domain.SearchColumn]string{
 const (
 	fromKinds = "'from'"
 	toKinds   = "'to', 'cc', 'bcc', 'delivered_to'"
-	// hasRole takes the role twice: a message has a role through a Gmail label or
-	// through a mailbox that holds it.
+	// roleIDs and hasRole take the role twice: a message has a role through a Gmail
+	// label or through a mailbox that holds it.
+	roleIDs = "SELECT message_rowid FROM message_label_roles WHERE role = ?" +
+		" UNION ALL SELECT l.message_rowid FROM mailboxes mb JOIN locations l ON l.account_id = mb.account_id AND l.mailbox_id = mb.id WHERE mb.role = ?"
 	hasRole = "(EXISTS (SELECT 1 FROM message_label_roles r WHERE r.message_rowid = m.rowid AND r.role = ?)" +
 		" OR EXISTS (SELECT 1 FROM locations l JOIN mailboxes mb ON mb.id = l.mailbox_id WHERE l.message_rowid = m.rowid AND mb.role = ?))"
 )
+
+// sparseRoleSize is the number of messages under which a role is read whole and its
+// IDs checked from memory. A role with more messages is common enough that walking
+// messages newest first and checking each one's role finds a page quickly.
+var sparseRoleSize = 10_000
 
 // SearchStore finds messages through the full-text index.
 type SearchStore struct {
@@ -39,42 +47,103 @@ func NewSearchStore(db *DB) *SearchStore {
 // SearchMessages returns the IDs of the messages filter selects, newest first, at most
 // filter.Limit of them.
 func (s *SearchStore) SearchMessages(ctx context.Context, filter domain.SearchFilter) ([]domain.MessageID, error) {
-	query, args, err := searchQuery(filter)
-	if err != nil {
-		return nil, fmt.Errorf("build search query: %w", err)
+	if err := checkSearchFilter(filter); err != nil {
+		return nil, fmt.Errorf("check search filter: %w", err)
 	}
-
-	rows, err := s.db.reader.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("search messages: %w", err)
-	}
-	defer rows.Close()
 
 	ids := make([]domain.MessageID, 0, filter.Limit)
-	for rows.Next() {
-		var id domain.MessageID
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("scan message id: %w", err)
+	err := s.db.withReadTx(ctx, func(tx *sql.Tx) error {
+		var sparse *idRange
+		if filter.Role != nil {
+			size, err := getRoleSize(ctx, tx, *filter.Role)
+			if err != nil {
+				return err
+			}
+
+			if size.count == 0 {
+				return nil
+			}
+
+			if size.count < sparseRoleSize {
+				sparse = &size.ids
+			}
 		}
 
-		ids = append(ids, id)
-	}
+		query, args := searchQuery(filter, sparse)
+		rows, err := tx.QueryContext(ctx, query, args...)
+		if err != nil {
+			return fmt.Errorf("search messages: %w", err)
+		}
+		defer rows.Close()
 
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read search results: %w", err)
+		for rows.Next() {
+			var id domain.MessageID
+			if err := rows.Scan(&id); err != nil {
+				return fmt.Errorf("scan message id: %w", err)
+			}
+
+			ids = append(ids, id)
+		}
+
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("read search results: %w", err)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	return ids, nil
 }
 
-// searchQuery builds the SQL of filter. With words to match, the full-text index drives
-// the query and walks its rows newest first, so the query stops after Limit matches
-// that pass the other filters.
-func searchQuery(filter domain.SearchFilter) (string, []any, error) {
+func checkSearchFilter(filter domain.SearchFilter) error {
 	if filter.Limit <= 0 {
-		return "", nil, errors.New("limit must be greater than 0")
+		return errors.New("limit must be greater than 0")
 	}
 
+	for _, cw := range filter.ColumnWords {
+		if _, ok := searchColumns[cw.Column]; !ok {
+			return fmt.Errorf("unknown search column %q", cw.Column)
+		}
+	}
+
+	return nil
+}
+
+// roleSize is how many messages have a role, up to sparseRoleSize, and the range of
+// their IDs when there are fewer.
+type roleSize struct {
+	count int
+	ids   idRange
+}
+
+func getRoleSize(ctx context.Context, tx *sql.Tx, role domain.MailboxRole) (roleSize, error) {
+	var (
+		size        roleSize
+		first, last *int64
+	)
+	err := tx.QueryRowContext(ctx, "SELECT count(*), min(message_rowid), max(message_rowid) FROM ("+roleIDs+" LIMIT ?)",
+		string(role), string(role), sparseRoleSize).Scan(&size.count, &first, &last)
+	if err != nil {
+		return roleSize{}, fmt.Errorf("count role messages: %w", err)
+	}
+
+	if first != nil && last != nil {
+		size.ids = idRange{first: domain.MessageID(*first), last: domain.MessageID(*last)}
+	}
+
+	return size, nil
+}
+
+// searchQuery builds the SQL of filter. Words to match drive the query from the
+// full-text index, else one whole address drives it from its index, else the messages
+// themselves; each walks its rows newest first, so the query stops after Limit matches
+// that pass the other filters. sparseRole is the range of IDs of filter.Role's mail when
+// that role has few messages: they are read once, and with nothing else to drive the
+// query, they drive it.
+func searchQuery(filter domain.SearchFilter, sparseRole *idRange) (string, []any) {
 	var match []string
 	for _, word := range filter.Words {
 		match = append(match, prefixTerm(word))
@@ -85,12 +154,7 @@ func searchQuery(filter domain.SearchFilter) (string, []any, error) {
 	}
 
 	for _, cw := range filter.ColumnWords {
-		column, ok := searchColumns[cw.Column]
-		if !ok {
-			return "", nil, fmt.Errorf("unknown search column %q", cw.Column)
-		}
-
-		match = append(match, column+" : "+prefixTerm(cw.Word))
+		match = append(match, searchColumns[cw.Column]+" : "+prefixTerm(cw.Word))
 	}
 
 	var exclude []string
@@ -104,7 +168,7 @@ func searchQuery(filter domain.SearchFilter) (string, []any, error) {
 	)
 
 	from, to := filter.From, filter.To
-	rowid, groupBy := "m.rowid", false
+	rowid, groupBy, driven := "m.rowid", false, true
 	switch {
 	case len(match) > 0:
 		rowid = "messages_fts.rowid"
@@ -132,6 +196,7 @@ func searchQuery(filter domain.SearchFilter) (string, []any, error) {
 		b.WriteString("SELECT a.message_rowid FROM message_addresses a JOIN messages m ON m.rowid = a.message_rowid WHERE a.email = ? AND a.kind IN (" + kinds + ")")
 		args = append(args, strings.ToLower(email))
 	default:
+		driven = false
 		b.WriteString("SELECT m.rowid FROM messages m WHERE 1")
 	}
 
@@ -163,7 +228,22 @@ func searchQuery(filter domain.SearchFilter) (string, []any, error) {
 		b.WriteString(" AND m.flagged")
 	}
 
-	if filter.Role != nil {
+	var bounds idBounds
+	switch {
+	case filter.Role == nil:
+	case sparseRole != nil:
+		// The unary plus keeps a driving index in charge: looking up each of the
+		// role's IDs in the full-text index would merge a prefix's whole list once
+		// per ID.
+		if driven {
+			b.WriteString(" AND +m.rowid IN (" + roleIDs + ")")
+		} else {
+			b.WriteString(" AND m.rowid IN (" + roleIDs + ")")
+		}
+
+		args = append(args, string(*filter.Role), string(*filter.Role))
+		bounds.narrow(sparseRole.first, sparseRole.last)
+	default:
 		b.WriteString(" AND " + hasRole)
 		args = append(args, string(*filter.Role), string(*filter.Role))
 	}
@@ -173,7 +253,6 @@ func searchQuery(filter domain.SearchFilter) (string, []any, error) {
 		args = append(args, string(domain.MailboxRoleTrash), string(domain.MailboxRoleTrash))
 	}
 
-	var bounds idBounds
 	// The receive time decides; the ID range only lets the driving index skip to the
 	// seconds that can match. A time no ID can hold is before or after all mail.
 	if filter.After != nil {
@@ -216,7 +295,7 @@ func searchQuery(filter domain.SearchFilter) (string, []any, error) {
 	b.WriteString(" ORDER BY " + rowid + " DESC LIMIT ?")
 	args = append(args, filter.Limit)
 
-	return b.String(), args, nil
+	return b.String(), args
 }
 
 // idRange holds the IDs from first to last, both included.

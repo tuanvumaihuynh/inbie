@@ -283,16 +283,31 @@ func TestSearchMessagesInvalid(t *testing.T) {
 	f := newFixture(t)
 
 	_, err := f.search.SearchMessages(t.Context(), domain.SearchFilter{Words: []string{"a"}})
-	require.EqualError(t, err, "build search query: limit must be greater than 0")
+	require.EqualError(t, err, "check search filter: limit must be greater than 0")
 
 	_, err = f.search.SearchMessages(t.Context(), domain.SearchFilter{
 		ColumnWords: []domain.ColumnWord{{Column: "body", Word: "a"}},
 		Limit:       10,
 	})
-	require.EqualError(t, err, `build search query: unknown search column "body"`)
+	require.EqualError(t, err, `check search filter: unknown search column "body"`)
 }
 
 func TestSearchMessagesRoles(t *testing.T) {
+	for _, tt := range []struct {
+		name           string
+		sparseRoleSize int
+	}{
+		{name: "roles read whole", sparseRoleSize: 10_000},
+		{name: "roles checked per message", sparseRoleSize: 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			sqlite.SetSparseRoleSize(t, tt.sparseRoleSize)
+			testSearchMessagesRoles(t)
+		})
+	}
+}
+
+func testSearchMessagesRoles(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
 	mailboxes := sqlite.NewMailboxStore(f.db, sqlc.Queries{})
@@ -336,6 +351,12 @@ func TestSearchMessagesRoles(t *testing.T) {
 	require.Equal(t, []domain.MessageID{sentByMailbox, sentTrashed, sent}, search(domain.SearchFilter{Role: role(domain.MailboxRoleSent), Anywhere: true}))
 	require.Equal(t, []domain.MessageID{trashedByLabel, sentByMailbox, trashedByMailbox, sentTrashed, sent}, search(domain.SearchFilter{Anywhere: true}))
 	require.Equal(t, []domain.MessageID{sentByMailbox, sent}, search(domain.SearchFilter{Words: []string{"sent"}, Role: role(domain.MailboxRoleSent)}), "the index drives the role filter too")
+	require.Equal(t, []domain.MessageID{sent}, search(domain.SearchFilter{Role: role(domain.MailboxRoleSent), Cursor: &sentByMailbox}))
+	require.Equal(t, []domain.MessageID{trashedByLabel, trashedByMailbox, sentTrashed}, search(domain.SearchFilter{From: []string{"lena@nordicstudio.co"}, Role: role(domain.MailboxRoleTrash)}))
+	require.Equal(t, []domain.MessageID{sentTrashed}, search(domain.SearchFilter{Role: role(domain.MailboxRoleTrash), Before: new(testTime(2))}))
+	require.Equal(t, []domain.MessageID{trashedByLabel}, search(domain.SearchFilter{Words: []string{"trashed"}, Role: role(domain.MailboxRoleTrash), After: new(testTime(3))}))
+	require.Empty(t, search(domain.SearchFilter{Role: role(domain.MailboxRoleDrafts)}), "no mail has the role")
+	require.Empty(t, search(domain.SearchFilter{Words: []string{"sent"}, Role: role(domain.MailboxRoleDrafts)}))
 
 	require.NoError(t, f.messages.DeleteLocation(ctx, trash.ID, 2))
 	require.NoError(t, f.messages.AddLocation(ctx, domain.Location{MailboxID: all.ID, UID: 100, MessageID: sentTrashed}))
