@@ -97,3 +97,27 @@ jobs:
       - uses: go-task/setup-task@v2
       - run: task vuln
 
+  bench-search:
+    name: Search Benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - uses: go-task/setup-task@v2
+      - uses: actions/cache/restore@v6
+        id: search-bench-cache
+        with:
+          path: bin/search-bench
+          key: search-bench-${{ hashFiles('internal/storage/sqlite/search_bench_test.go', 'internal/storage/sqlite/migration/*.sql') }}
+      - run: task bench-search
+      - uses: actions/cache/save@v6
+        if: always() && steps.search-bench-cache.outputs.cache-hit != 'true' && hashFiles('bin/search-bench/*.db') != ''
+        with:
+          path: bin/search-bench
+          key: search-bench-${{ hashFiles('internal/storage/sqlite/search_bench_test.go', 'internal/storage/sqlite/migration/*.sql') }}

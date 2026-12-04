@@ -6,7 +6,7 @@
 - [Task](https://taskfile.dev)
 - For the Mac app: Xcode 26 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 
-The Go tools (golangci-lint, govulncheck, buf) are pinned in `tools/go.mod` and run through `go tool`. No other Go tool is installed globally.
+The Go tools (golangci-lint, govulncheck, buf, sqlc) are pinned in `tools/go.mod` and run through `go tool`. No other Go tool is installed globally.
 
 ## Development
 
@@ -22,7 +22,20 @@ task vuln     # govulncheck
 task check    # lint, test, tidy and vuln
 ```
 
-Every tool call runs with `GOWORK=off`, because `go tool -modfile` does not work in workspace mode.
+Every tool call runs with `GOWORK=off`, because `go tool -modfile` does not work in workspace mode, and with `CGO_ENABLED=0`: the core has no cgo, so it cross-compiles with plain `go build`.
+
+## Database
+
+The core keeps mail in one SQLite file through `modernc.org/sqlite`, a SQLite build in pure Go. The schema is in `internal/storage/sqlite/migration/`, and `sqlite.Migrate` applies it with goose. Each phase adds its tables in a migration of its own.
+
+sqlc generates the Go code of every query except search, which is written by hand in `internal/storage/sqlite/search.go`.
+
+```sh
+task sqlc-gen       # generate the query code after changing a .sql file
+task bench-search   # time search on 500,000 generated messages
+```
+
+`task bench-search` builds the mailbox into `bin/search-bench/` once, which takes a few minutes, and reuses it until the generator or a migration changes. It fails when any query's p95 is over 20 ms; CI runs it too.
 
 ## Layout
 

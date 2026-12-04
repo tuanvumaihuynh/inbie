@@ -68,6 +68,13 @@ tasks:
     cmds:
       - go test -race ./...
 
+  bench-search:
+    desc: Time search on a generated mailbox of 500,000 messages, kept in bin/search-bench
+    env:
+      INBIE_SEARCH_BENCH_DIR: '{{.ROOT_DIR}}/bin/search-bench'
+    cmds:
+      - go test -run '^TestSearchBenchmark$' -count=1 -v -timeout 60m ./internal/storage/sqlite/
+
   lint:
     desc: Run golangci-lint
     cmds:
