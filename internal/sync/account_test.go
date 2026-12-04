@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	gosync "sync"
 	"testing"
 	"time"
@@ -42,6 +43,8 @@ type fakeGmail struct {
 	mailboxes []*fakeMailbox
 	hidden    map[string]bool
 	modSeq    uint64
+	// searches are the server searches, as "mailbox: query".
+	searches []string
 }
 
 func ptr[T any](v T) *T {
@@ -178,6 +181,23 @@ func (c *fakeClient) SearchUIDs(_ context.Context, from uint32) ([]uint32, error
 	var uids []uint32
 	for _, m := range c.selected.messages {
 		if m.uid >= from {
+			uids = append(uids, m.uid)
+		}
+	}
+
+	return uids, nil
+}
+
+// SearchMessages matches the raw query against the subjects, as X-GM-RAW would.
+func (c *fakeClient) SearchMessages(_ context.Context, query imap.SearchQuery) ([]uint32, error) {
+	c.g.mu.Lock()
+	defer c.g.mu.Unlock()
+
+	c.g.searches = append(c.g.searches, c.selected.path+": "+query.Raw)
+
+	var uids []uint32
+	for _, m := range c.selected.messages {
+		if strings.Contains(strings.ToLower(m.subject), strings.ToLower(query.Raw)) {
 			uids = append(uids, m.uid)
 		}
 	}
@@ -341,4 +361,64 @@ func TestGmailSync(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return h.count(t, `SELECT count(*) FROM messages`) == 3
 	}, waitFor, 10*time.Millisecond)
+}
+
+func (g *fakeGmail) searched() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	return slices.Clone(g.searches)
+}
+
+func TestGmailServerSearch(t *testing.T) {
+	h := newHarness(t, nil)
+	g := newFakeGmail()
+	h.dialer = g
+
+	g.add("[Gmail]/All Mail", 1, 10, `\Inbox`)
+	g.add("[Gmail]/All Mail", 2, 10)
+	g.add("[Gmail]/All Mail", 3, 11)
+	g.add("[Gmail]/Trash", 4, 12)
+
+	cfg := testConfig()
+	cfg.BodyLimit = 0
+	service, _ := h.start(t, t.Context(), cfg, h.messages)
+	sub := service.Subscribe(t.Context())
+	waitForPhase(t, sub, sync.PhaseIdle)
+	sub.Take()
+	require.Zero(t, h.count(t, `SELECT count(*) FROM message_bodies`), "no body under a limit of 0")
+
+	first, _ := h.messageAt(t, "[Gmail]/All Mail", 1)
+	third, _ := h.messageAt(t, "[Gmail]/All Mail", 3)
+
+	// Subjects are "Gmail <id>"; the query matches messages 1 and 3 and the one in the
+	// trash, which is left out.
+	service.SearchServer(sync.SearchServerParams{Query: "gmail", Filter: domain.SearchFilter{Words: []string{"gmail"}}})
+	threads := waitForThreads(t, sub)
+	assert.ElementsMatch(t, []domain.ThreadID{first.ThreadID, third.ThreadID}, threads)
+	assert.Equal(t, 3, h.count(t, `SELECT count(*) FROM message_bodies`))
+	assert.Equal(t, []string{"[Gmail]/All Mail: gmail"}, g.searched())
+
+	trashed, _ := h.messageAt(t, "[Gmail]/Trash", 1)
+	service.SearchServer(sync.SearchServerParams{Query: "gmail 4", Filter: domain.SearchFilter{Anywhere: true}})
+	assert.Equal(t, []domain.ThreadID{trashed.ThreadID}, waitForThreads(t, sub))
+	assert.Equal(t, 4, h.count(t, `SELECT count(*) FROM message_bodies`))
+	assert.ElementsMatch(t, []string{"[Gmail]/All Mail: gmail", "[Gmail]/All Mail: gmail 4", "[Gmail]/Trash: gmail 4"}, g.searched())
+}
+
+// waitForThreads waits until sub reports changed threads.
+func waitForThreads(t *testing.T, sub *sync.Subscription) []domain.ThreadID {
+	t.Helper()
+
+	deadline := time.After(waitFor)
+	for {
+		select {
+		case <-sub.Ready():
+			if events := sub.Take(); len(events.Threads) > 0 {
+				return events.Threads
+			}
+		case <-deadline:
+			t.Fatal("no changed threads")
+		}
+	}
 }

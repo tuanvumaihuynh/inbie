@@ -531,3 +531,49 @@ func TestFetchThreadBodies(t *testing.T) {
 
 	require.ErrorIs(t, service.FetchThreadBodies(t.Context(), 9999), domain.ErrThreadNotFound)
 }
+
+func TestServerSearch(t *testing.T) {
+	h := newHarness(t, []goimap.ListData{
+		{Mailbox: "INBOX", Delim: '/'},
+		{Mailbox: "Sent", Delim: '/', Attrs: []goimap.MailboxAttr{goimap.MailboxAttrSent}},
+		{Mailbox: "Trash", Delim: '/', Attrs: []goimap.MailboxAttr{goimap.MailboxAttrTrash}},
+	})
+	appendMessages(t, h.server, "INBOX", 0, 20)
+	h.server.Append(t, "Sent", testMessage(20), receivedBase)
+	h.server.Append(t, "Trash", testMessage(21), receivedBase)
+
+	cfg := testConfig()
+	cfg.BodyLimit = 0
+	service, _ := h.start(t, t.Context(), cfg, h.messages)
+	sub := service.Subscribe(t.Context())
+	waitForPhase(t, sub, sync.PhaseIdle)
+	sub.Take()
+	require.Zero(t, h.count(t, `SELECT count(*) FROM message_bodies`))
+
+	fifth, ok := h.messageAt(t, "INBOX", 6)
+	require.True(t, ok)
+
+	service.SearchServer(sync.SearchServerParams{Filter: domain.SearchFilter{Words: []string{"bodyword5"}}})
+	assert.Equal(t, []domain.ThreadID{fifth.ThreadID}, waitForThreads(t, sub))
+	assert.Equal(t, 1, h.count(t, `SELECT count(*) FROM message_bodies`))
+	assert.Equal(t, []domain.MessageID{fifth.ID}, h.searchWords(t, "bodyword5"), "the fetched body is searchable")
+
+	// The view's role picks the mailbox; the trash joins only when asked for.
+	sent := domain.MailboxRoleSent
+	service.SearchServer(sync.SearchServerParams{Filter: domain.SearchFilter{Words: []string{"common"}, Role: &sent}})
+	waitForThreads(t, sub)
+	assert.Equal(t, 2, h.count(t, `SELECT count(*) FROM message_bodies`))
+
+	service.SearchServer(sync.SearchServerParams{Filter: domain.SearchFilter{Words: []string{"bodyword21"}}})
+	service.SearchServer(sync.SearchServerParams{Filter: domain.SearchFilter{Words: []string{"bodyword21"}, Anywhere: true}})
+	waitForThreads(t, sub)
+	assert.Equal(t, 3, h.count(t, `SELECT count(*) FROM message_bodies`))
+}
+
+func TestServerSearchAfterStop(t *testing.T) {
+	h := newHarness(t, []goimap.ListData{{Mailbox: "INBOX", Delim: '/'}})
+	service, stop := h.start(t, t.Context(), testConfig(), h.messages)
+	stop()
+
+	service.SearchServer(sync.SearchServerParams{Filter: domain.SearchFilter{Words: []string{"x"}}})
+}

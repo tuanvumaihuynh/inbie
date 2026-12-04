@@ -1,10 +1,12 @@
 package sync
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -309,4 +311,122 @@ func uidFromInt(v int64) uint32 {
 	}
 
 	return uint32(v)
+}
+
+// maxServerMatches is how many matches of a server search, newest first, get their
+// bodies fetched in each account.
+const maxServerMatches = 500
+
+// searchServer runs params on the account's server in the mailboxes the filter can
+// match, and fetches the bodies of the newest matches stored without one.
+func (a *accountSync) searchServer(ctx context.Context, params SearchServerParams) error {
+	mailboxes, err := a.s.mailboxStore.ListMailboxesByAccount(ctx, a.account.ID)
+	if err != nil {
+		return fmt.Errorf("list mailboxes: %w", err)
+	}
+
+	client, err := a.connect(ctx)
+	if err != nil {
+		return err
+	}
+	defer a.disconnect(ctx, client)
+
+	gmail := client.SupportsGmail()
+	if gmail && strings.TrimSpace(params.Query) == "" {
+		return nil
+	}
+
+	query := imap.SearchQuery{Raw: params.Query, Filter: params.Filter}
+	seen := map[domain.MessageID]bool{}
+	var found []domain.Location
+	for _, mb := range searchMailboxes(mailboxes, params.Filter, gmail) {
+		if _, err := client.ExamineMailbox(ctx, mb.Path); err != nil {
+			return err
+		}
+
+		uids, err := client.SearchMessages(ctx, query)
+		if err != nil {
+			return err
+		}
+
+		// UIDs grow with arrival, so the highest are the newest.
+		uids = uids[max(0, len(uids)-maxServerMatches):]
+		stored := make([]int64, len(uids))
+		for i, uid := range uids {
+			stored[i] = int64(uid)
+		}
+
+		locations, err := a.s.messageStore.ListLocationsWithoutBodyByUIDs(ctx, mb.ID, stored)
+		if err != nil {
+			return fmt.Errorf("list locations without body: %w", err)
+		}
+
+		for _, loc := range locations {
+			if !seen[loc.MessageID] {
+				seen[loc.MessageID] = true
+				found = append(found, loc)
+			}
+		}
+	}
+
+	if len(found) == 0 {
+		return nil
+	}
+
+	slices.SortFunc(found, func(x, y domain.Location) int { return cmp.Compare(y.MessageID, x.MessageID) })
+	found = found[:min(len(found), maxServerMatches)]
+
+	saved, fetchErr := a.fetchBodies(ctx, client, found)
+	if saved > 0 {
+		ids := make([]domain.MessageID, len(found))
+		for i, loc := range found {
+			ids[i] = loc.MessageID
+		}
+
+		threads, err := a.s.messageStore.ListThreadIDsByMessageIDs(ctx, ids)
+		if err != nil {
+			return errors.Join(fetchErr, fmt.Errorf("list thread ids: %w", err))
+		}
+
+		a.s.publishThreads(threads)
+	}
+
+	if fetchErr != nil {
+		return fmt.Errorf("fetch bodies: %w", fetchErr)
+	}
+
+	return nil
+}
+
+// searchMailboxes returns the mailboxes a server search of filter looks in. Gmail's All
+// Mail holds everything outside the trash, and Gmail's labels give the other roles. On
+// other servers the mailboxes with the filter's role are searched, or every mailbox
+// but the trash. The trash joins for in:trash and in:anywhere.
+func searchMailboxes(mailboxes []domain.Mailbox, filter domain.SearchFilter, gmail bool) []domain.Mailbox {
+	scope := filter.TrashScope()
+
+	var picked []domain.Mailbox
+	for _, mb := range mailboxes {
+		trash := mb.Role != nil && *mb.Role == domain.MailboxRoleTrash
+		switch {
+		case trash:
+			if scope == domain.TrashScopeOutside {
+				continue
+			}
+		case scope == domain.TrashScopeOnly:
+			continue
+		case gmail:
+			if mb.Role == nil || *mb.Role != domain.MailboxRoleAll {
+				continue
+			}
+		case filter.Role != nil && !filter.Anywhere:
+			if mb.Role == nil || *mb.Role != *filter.Role {
+				continue
+			}
+		}
+
+		picked = append(picked, mb)
+	}
+
+	return picked
 }

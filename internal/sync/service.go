@@ -90,6 +90,8 @@ type MessageStore interface {
 	CountMessagesWithoutBody(ctx context.Context, accountID domain.AccountID) (int64, error)
 	ListMessagesWithoutBody(ctx context.Context, filter domain.MissingBodyFilter) ([]domain.Location, error)
 	ListThreadMessagesWithoutBody(ctx context.Context, threadID domain.ThreadID) ([]domain.Location, error)
+	ListLocationsWithoutBodyByUIDs(ctx context.Context, mailboxID domain.MailboxID, uids []int64) ([]domain.Location, error)
+	ListThreadIDsByMessageIDs(ctx context.Context, ids []domain.MessageID) ([]domain.ThreadID, error)
 	GetThreadByID(ctx context.Context, id domain.ThreadID) (domain.Thread, error)
 	PutMessageBody(ctx context.Context, body domain.MessageBody) error
 	GetMessageBodiesSize(ctx context.Context) (int64, error)
@@ -108,6 +110,7 @@ type IMAPClient interface {
 	SupportsIdle() bool
 	ExamineMailbox(ctx context.Context, path string) (imap.MailboxState, error)
 	SearchUIDs(ctx context.Context, from uint32) ([]uint32, error)
+	SearchMessages(ctx context.Context, query imap.SearchQuery) ([]uint32, error)
 	FetchHeaders(ctx context.Context, uids []uint32) ([]imap.MessageHeader, error)
 	FetchFlags(ctx context.Context, changedSince uint64) ([]imap.MessageFlags, error)
 	FetchStructures(ctx context.Context, uids []uint32) (map[uint32]mime.Part, error)
@@ -153,6 +156,11 @@ type Service struct {
 	stopped  chan struct{}
 	stopOnce sync.Once
 
+	// searchCtx ends when the service stops; server searches run under it.
+	searchCtx  context.Context
+	stopSearch context.CancelFunc
+	searches   sync.WaitGroup
+
 	// bodyBytes is how many bytes of bodies the database holds.
 	bodyBytes atomic.Int64
 
@@ -160,6 +168,8 @@ type Service struct {
 	running       map[domain.AccountID]*accountSync
 	statuses      map[domain.AccountID]*accountStatus
 	subscriptions map[*Subscription]struct{}
+	// cancelSearch stops the server search that runs, nil when none was started.
+	cancelSearch context.CancelFunc
 }
 
 // New creates the sync service. It does nothing until Run.
@@ -172,6 +182,8 @@ func New(
 	keychain Keychain,
 	dialer Dialer,
 ) *Service {
+	searchCtx, stopSearch := context.WithCancel(context.Background())
+
 	return &Service{
 		cfg:           cfg,
 		logger:        logger,
@@ -182,6 +194,8 @@ func New(
 		dialer:        dialer,
 		changed:       make(chan struct{}, 1),
 		stopped:       make(chan struct{}),
+		searchCtx:     searchCtx,
+		stopSearch:    stopSearch,
 		running:       map[domain.AccountID]*accountSync{},
 		statuses:      map[domain.AccountID]*accountStatus{},
 		subscriptions: map[*Subscription]struct{}{},
@@ -198,7 +212,11 @@ func (s *Service) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	defer func() {
 		cancel()
+		s.mu.Lock()
+		s.stopSearch()
+		s.mu.Unlock()
 		wg.Wait()
+		s.searches.Wait()
 	}()
 
 	size, err := s.messageStore.GetMessageBodiesSize(ctx)
@@ -227,6 +245,68 @@ func (s *Service) Run(ctx context.Context) error {
 // Stop ends Run. It is safe to call more than once, and before Run.
 func (s *Service) Stop() {
 	s.stopOnce.Do(func() { close(s.stopped) })
+}
+
+// serverSearchTimeout limits a server search, so a server that stops answering does not
+// hold a connection open.
+const serverSearchTimeout = 5 * time.Minute
+
+// SearchServerParams is a search to run on every account's server.
+type SearchServerParams struct {
+	// Query is what the person typed; Gmail gets it as it is.
+	Query string
+	// Filter is the parsed query, for other servers, and to pick the mailboxes.
+	Filter domain.SearchFilter
+}
+
+// SearchServer searches every account's server in the background, then fetches the
+// bodies of its newest matches that have none, past the body limit, so local search
+// finds them, and publishes their threads. A new search stops the one that runs. It
+// never blocks, and does nothing once the service stopped.
+func (s *Service) SearchServer(params SearchServerParams) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.searchCtx.Err() != nil {
+		return
+	}
+
+	if s.cancelSearch != nil {
+		s.cancelSearch()
+	}
+
+	ctx, cancel := context.WithTimeout(s.searchCtx, serverSearchTimeout)
+	s.cancelSearch = cancel
+	s.searches.Add(1)
+	go func() {
+		defer s.searches.Done()
+		defer cancel()
+
+		s.searchServers(ctx, params)
+	}()
+}
+
+func (s *Service) searchServers(ctx context.Context, params SearchServerParams) {
+	accounts, err := s.accountStore.ListAccounts(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.logger.ErrorContext(ctx, "list accounts to search failed", slog.Any("error", err))
+		}
+
+		return
+	}
+
+	var wg sync.WaitGroup
+	for _, account := range accounts {
+		wg.Go(func() {
+			a := newAccountSync(s, account, func() {})
+			if err := a.searchServer(ctx, params); err != nil && ctx.Err() == nil {
+				a.logger.WarnContext(ctx, "server search failed", slog.Any("error", err))
+			}
+		})
+	}
+
+	wg.Wait()
 }
 
 // AccountsChanged tells the service that accounts were added or removed, so it starts
