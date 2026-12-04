@@ -136,6 +136,27 @@ func TestOpenPragmas(t *testing.T) {
 	require.Error(t, err, "readers are read-only")
 }
 
+func TestWithTxRollsBackOnPanic(t *testing.T) {
+	f := newFixture(t)
+
+	require.PanicsWithValue(t, "boom", func() {
+		_ = f.db.WithTx(t.Context(), func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(t.Context(), `DELETE FROM accounts`)
+			require.NoError(t, err)
+
+			panic("boom")
+		})
+	})
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	require.NoError(t, f.db.WithTx(ctx, func(*sql.Tx) error { return nil }), "the writer is free again")
+
+	_, err := f.accounts.GetAccountByID(ctx, f.account.ID)
+	require.NoError(t, err, "the panicking transaction wrote nothing")
+}
+
 func TestWithTxRollsBack(t *testing.T) {
 	f := newFixture(t)
 	other := testAccount("other@stint.dev")

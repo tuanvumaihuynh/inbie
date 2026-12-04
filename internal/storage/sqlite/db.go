@@ -71,13 +71,18 @@ func (db *DB) Close() error {
 }
 
 // WithTx runs txFunc in a write transaction. It commits when txFunc returns nil and
-// rolls back otherwise.
+// rolls back otherwise. When txFunc panics, it rolls back and panics again.
 func (db *DB) WithTx(ctx context.Context, txFunc func(*sql.Tx) error) (err error) {
 	tx, err := db.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
 	}
 	defer func() {
+		if p := recover(); p != nil {
+			_ = tx.Rollback()
+			panic(p)
+		}
+
 		if err != nil {
 			if rbErr := tx.Rollback(); !errors.Is(rbErr, sql.ErrTxDone) {
 				err = errors.Join(err, rbErr)
