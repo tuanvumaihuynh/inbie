@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ThreadList: View {
     @Bindable var model: MailModel
+    @FocusState private var isFocused: Bool
 
     var body: some View {
         let dates = MailDateText()
@@ -37,10 +38,17 @@ struct ThreadList: View {
                     model.open(id)
                 }
             }
-            .onKeyPress(keys: ["e", "j", "k"], phases: [.down, .repeat]) { press in
+            .onKeyPress(keys: ["e", "j", "k", "r"], phases: [.down, .repeat]) { press in
                 handle(press, scrollingWith: scroll)
             }
             .onDeleteCommand(perform: deleteCommand)
+            .focused($isFocused)
+            .onChange(of: model.listFocusRequests) {
+                // After the closed composer has let go of the keyboard.
+                Task {
+                    isFocused = true
+                }
+            }
         }
     }
 
@@ -58,6 +66,10 @@ struct ThreadList: View {
             // A held key must not archive one thread after another.
             if press.phase == .down, let target = model.selectedTarget {
                 model.archive(target)
+            }
+        } else if press.key == "r" {
+            if press.phase == .down {
+                model.openReply(.reply)
             }
         } else if let id = model.openRow(offsetBy: press.key == "j" ? 1 : -1) {
             scroll.scrollTo(id)

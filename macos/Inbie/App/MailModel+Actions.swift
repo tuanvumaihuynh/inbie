@@ -6,7 +6,13 @@ extension MailModel {
     }
 
     var menuContent: MenuContent {
-        MenuContent(target: selectedTarget, spaces: spaces, labels: labels, unreadOnly: unreadOnly)
+        MenuContent(
+            target: selectedTarget,
+            spaces: spaces,
+            labels: labels,
+            unreadOnly: unreadOnly,
+            isComposing: composeDraft != nil
+        )
     }
 
     func target(for id: MailThread.ID) -> ThreadTarget? {
@@ -19,6 +25,8 @@ extension MailModel {
             isFlagged: summary.isFlagged,
             spaceID: summary.spaceID,
             labelIDs: Set(summary.labelIDs),
+            // Only a loaded thread can say that it holds nothing but drafts.
+            canReply: thread?.id != id || thread?.messageToAnswer != nil,
             canArchive: inboxThreadIDs.contains(id),
             canDelete: listedView.scope != .mailbox(.trash),
             canRemoveFromSpace: canRemoveFromSpace(summary)

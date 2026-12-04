@@ -4,12 +4,20 @@ import SwiftUI
 struct MailCommands: Commands {
     let model: MailModel
     let content: MenuContent
+    @Environment(\.openWindow) private var openWindow
 
     private static let numberedSpaces = 9
 
     var body: some Commands {
         @Bindable var model = model
         let target = content.target
+        let cannotReply = target?.canReply != true || content.isComposing
+
+        CommandGroup(replacing: .newItem) {
+            Button("New Message", action: newMessage)
+                .keyboardShortcut("n")
+                .disabled(content.isComposing)
+        }
 
         CommandMenu("Mailbox") {
             Button("All Inboxes") {
@@ -30,6 +38,22 @@ struct MailCommands: Commands {
         }
 
         CommandMenu("Message") {
+            Button("Reply") {
+                model.openReply(.reply)
+            }
+            .keyboardShortcut("r")
+            .disabled(cannotReply)
+            Button("Reply All") {
+                model.openReply(.replyAll)
+            }
+            .keyboardShortcut("r", modifiers: [.shift, .command])
+            .disabled(cannotReply)
+            Button("Forward") {
+                model.openReply(.forward)
+            }
+            .keyboardShortcut("f", modifiers: [.shift, .command])
+            .disabled(cannotReply)
+            Divider()
             Button("Archive") {
                 if let target = model.selectedTarget {
                     model.archive(target)
@@ -76,6 +100,12 @@ struct MailCommands: Commands {
                 .keyboardShortcut("c", modifiers: [.shift, .command])
                 .disabled(target == nil)
         }
+    }
+
+    private func newMessage() {
+        // The sheet belongs to the main window, which may be closed or behind Settings.
+        openWindow(id: "main")
+        model.openCompose()
     }
 
     private func shortcut(forSpaceAt index: Int) -> KeyboardShortcut? {

@@ -30,6 +30,10 @@ struct MessageList: View {
                     Toggle("Unread", systemImage: "line.3.horizontal.decrease.circle", isOn: $model.unreadOnly)
                         .help("Filter Unread")
                 }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("New Message", systemImage: "square.and.pencil", action: model.openCompose)
+                        .help("New Message (⌘N)")
+                }
             }
     }
 }

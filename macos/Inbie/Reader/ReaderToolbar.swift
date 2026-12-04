@@ -9,6 +9,18 @@ struct ReaderToolbar: ToolbarContent {
     var body: some ToolbarContent {
         ToolbarSpacer(.flexible)
         ToolbarItemGroup {
+            Button("Reply", systemImage: "arrowshape.turn.up.left", action: reply)
+                .help("Reply (⌘R)")
+                .disabled(target?.canReply != true)
+            Button("Reply All", systemImage: "arrowshape.turn.up.left.2", action: replyAll)
+                .help("Reply All (⇧⌘R)")
+                .disabled(target?.canReply != true)
+            Button("Forward", systemImage: "arrowshape.turn.up.right", action: forward)
+                .help("Forward (⇧⌘F)")
+                .disabled(target?.canReply != true)
+        }
+        ToolbarSpacer(.fixed)
+        ToolbarItemGroup {
             Button("Archive", systemImage: "archivebox", action: archive)
                 .help("Archive (⌃⌘A)")
                 .disabled(target?.canArchive != true)
@@ -43,6 +55,18 @@ struct ReaderToolbar: ToolbarContent {
                 .help("Copy for Agent (⇧⌘C)")
                 .disabled(target == nil)
         }
+    }
+
+    private func reply() {
+        model.openReply(.reply)
+    }
+
+    private func replyAll() {
+        model.openReply(.replyAll)
+    }
+
+    private func forward() {
+        model.openReply(.forward)
     }
 
     private func archive() {

@@ -39,19 +39,30 @@ final class MailModel {
     private(set) var unreadCounts = UnreadCounts()
     private(set) var inboxThreadIDs: Set<MailThread.ID> = []
     private(set) var toast: Toast?
+    var replyDraft: ReplyDraft?
+    var composeDraft: ComposeDraft?
+    /// Grows when the list should take the keyboard back.
+    var listFocusRequests = 0
 
     /// The main window's, so Edit > Undo takes back mail actions.
     @ObservationIgnored weak var undoManager: UndoManager?
 
-    private var openedThreadID: MailThread.ID?
+    private var openedThreadID: MailThread.ID? {
+        didSet {
+            // Leaving a thread discards the reply being written to it.
+            if openedThreadID != oldValue {
+                replyDraft = nil
+            }
+        }
+    }
     // A thread the person opened stays under the Unread filter, although opening it marks it seen.
     private var keepsOpenedThread = false
     @ObservationIgnored private var latestReload = 0
     @ObservationIgnored private var loadedQuery: ThreadQuery?
     @ObservationIgnored private var lastWrite: Task<Void, Never>?
-    @ObservationIgnored private let store: any MailStore
+    @ObservationIgnored let store: any MailStore
 
-    private static let logger = Logger(subsystem: "dev.vumht.inbie", category: "mail")
+    static let logger = Logger(subsystem: "dev.vumht.inbie", category: "mail")
 
     init(store: any MailStore) {
         self.store = store
@@ -297,7 +308,7 @@ final class MailModel {
     }
 
     /// Writes run one at a time, in the order the person asked for them.
-    private func enqueue(_ write: @escaping @MainActor () async -> Void) {
+    func enqueue(_ write: @escaping @MainActor () async -> Void) {
         let previous = lastWrite
         lastWrite = Task {
             await previous?.value

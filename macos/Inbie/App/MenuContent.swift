@@ -5,4 +5,5 @@ struct MenuContent: Equatable {
     var spaces: [Space] = []
     var labels: [MailLabel] = []
     var unreadOnly = false
+    var isComposing = false
 }

@@ -23,6 +23,9 @@ struct MainView: View {
         .overlay(alignment: .bottom) {
             ToastView(model: model)
         }
+        .sheet(item: $model.composeDraft) { draft in
+            ComposeSheet(model: model, draft: draft)
+        }
         .onChange(of: undoManager, initial: true) {
             model.undoManager = undoManager
         }

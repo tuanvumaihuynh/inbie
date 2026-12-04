@@ -7,6 +7,7 @@ struct ThreadTarget: Equatable, Identifiable {
     var isFlagged: Bool
     var spaceID: Space.ID?
     var labelIDs: Set<MailLabel.ID>
+    var canReply: Bool
     var canArchive: Bool
     var canDelete: Bool
     var canRemoveFromSpace: Bool
