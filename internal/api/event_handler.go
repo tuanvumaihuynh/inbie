@@ -1,0 +1,42 @@
+package api
+
+import (
+	"context"
+	"fmt"
+
+	inbiev1 "github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1"
+	"github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1/inbiev1connect"
+)
+
+type eventHandler struct {
+	configService ConfigService
+	stopped       <-chan struct{}
+}
+
+func (h eventHandler) StreamEvents(ctx context.Context, _ *inbiev1.StreamEventsRequest, stream inbiev1connect.EventServiceStreamEventsServerStream) error {
+	loads := h.configService.Subscribe(ctx)
+
+	for {
+		select {
+		case <-h.stopped:
+			return nil
+		case loaded, ok := <-loads:
+			if !ok {
+				return nil
+			}
+
+			err := stream.Send(&inbiev1.StreamEventsResponse{
+				Event: &inbiev1.StreamEventsResponse_ConfigLoaded{
+					ConfigLoaded: &inbiev1.ConfigLoaded{
+						Path:     h.configService.Path(),
+						Config:   configToProto(loaded.Config),
+						Problems: problemsToProto(loaded.Problems),
+					},
+				},
+			})
+			if err != nil {
+				return fmt.Errorf("send config loaded: %w", err)
+			}
+		}
+	}
+}
