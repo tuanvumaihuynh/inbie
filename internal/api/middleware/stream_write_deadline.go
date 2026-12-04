@@ -9,8 +9,9 @@ import (
 // StreamWriteDeadline lets a response to one of paths stay open while it has nothing to
 // send: the connection has no write deadline between writes, and each write must finish
 // within writeTimeout, so a client that stops reading cannot block the handler. The
-// server's read deadline still bounds reading the request; net/http lifts it once the
-// request body has been read.
+// writes net/http makes after the handler returns, such as the last chunk, get the same
+// bound. The server's read deadline still bounds reading the request; net/http lifts it
+// once the request body has been read.
 func StreamWriteDeadline(writeTimeout time.Duration, paths ...string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -19,11 +20,15 @@ func StreamWriteDeadline(writeTimeout time.Duration, paths ...string) func(http.
 				return
 			}
 
-			next.ServeHTTP(&streamWriter{
+			writer := &streamWriter{
 				ResponseWriter: w,
 				controller:     http.NewResponseController(w),
 				writeTimeout:   writeTimeout,
-			}, r)
+			}
+			next.ServeHTTP(writer, r)
+
+			// A failure here leaves the server's own deadline, which also ends the write.
+			_ = writer.begin()
 		})
 	}
 }

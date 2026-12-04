@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -136,4 +137,32 @@ func TestStreamWriteDeadlineLeavesOtherPathsAlone(t *testing.T) {
 		_, err = io.ReadAll(res.Body)
 	}
 	require.Error(t, err)
+}
+
+// deadlineRecorder is a ResponseWriter that records each write deadline set on it.
+type deadlineRecorder struct {
+	http.ResponseWriter
+	deadlines []time.Time
+}
+
+func (r *deadlineRecorder) SetWriteDeadline(deadline time.Time) error {
+	r.deadlines = append(r.deadlines, deadline)
+	return nil
+}
+
+func (r *deadlineRecorder) Flush() {}
+
+func TestStreamWriteDeadlineBoundsTheWritesAfterTheHandler(t *testing.T) {
+	handler := middleware.StreamWriteDeadline(time.Second, "/stream")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "event")
+		w.(http.Flusher).Flush()
+	}))
+
+	recorder := &deadlineRecorder{ResponseWriter: httptest.NewRecorder()}
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/stream", nil))
+
+	require.NotEmpty(t, recorder.deadlines)
+	last := recorder.deadlines[len(recorder.deadlines)-1]
+	require.False(t, last.IsZero(), "the handler returned with no write deadline")
+	require.WithinDuration(t, time.Now().Add(time.Second), last, 500*time.Millisecond)
 }
