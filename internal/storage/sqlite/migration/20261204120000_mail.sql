@@ -110,6 +110,12 @@ END;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
+CREATE TRIGGER messages_bu BEFORE UPDATE OF rowid ON messages WHEN new.rowid <> old.rowid BEGIN
+    SELECT RAISE(ABORT, 'a message id never changes');
+END;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
 CREATE TRIGGER messages_au AFTER UPDATE OF subject, from_text, to_text ON messages BEGIN
     DELETE FROM messages_fts WHERE rowid = new.rowid;
     INSERT INTO messages_fts (rowid, subject, from_text, to_text, body, quoted, attachments)

@@ -397,6 +397,14 @@ ON CONFLICT (rowid) DO UPDATE SET subject = excluded.subject`, id)
 			present: []string{"newsubject", "oldbody"},
 		},
 		{
+			name: "same id",
+			write: func(ctx context.Context, f fixture, id domain.MessageID) error {
+				return exec(ctx, f, `UPDATE messages SET rowid = rowid, subject = 'newsubject' WHERE rowid = ?`, id)
+			},
+			gone:    []string{"oldsubject"},
+			present: []string{"newsubject", "oldbody"},
+		},
+		{
 			name: "update flags",
 			write: func(ctx context.Context, f fixture, id domain.MessageID) error {
 				return f.messages.UpdateMessageFlags(ctx, id, domain.MessageFlags{Seen: true})
@@ -439,6 +447,23 @@ ON CONFLICT (rowid) DO UPDATE SET subject = excluded.subject`, id)
 			requireIndexIntact(t, f.db)
 		})
 	}
+}
+
+func TestMessageIDNeverChanges(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+
+	id := f.createMessage(t, f.testMessage("license", testTime(0)))
+
+	for _, query := range []string{
+		`UPDATE messages SET rowid = rowid + 1 WHERE rowid = ?`,
+		`UPDATE OR REPLACE messages SET rowid = rowid + 1, subject = 'moved' WHERE rowid = ?`,
+	} {
+		require.ErrorContains(t, exec(ctx, f, query, id), "a message id never changes", query)
+	}
+
+	require.Equal(t, []domain.MessageID{id}, ftsMatches(t, f.db, `"license"`))
+	requireIndexIntact(t, f.db)
 }
 
 func exec(ctx context.Context, f fixture, query string, args ...any) error {
