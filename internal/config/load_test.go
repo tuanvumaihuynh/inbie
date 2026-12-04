@@ -101,6 +101,22 @@ func TestLoadReportsProblemsWithLines(t *testing.T) {
 			want: []config.Problem{{Severity: config.SeverityError, Line: 1, Column: 14, Message: `write "from", not "FROM"`}},
 		},
 		{
+			name: "key in another case under a section in another case",
+			data: "[SPACES.work]\nCOLOR = \"blue\"\naliases = [\"a@x.com\"]\n",
+			want: []config.Problem{
+				{Severity: config.SeverityError, Line: 1, Column: 2, Message: `write "spaces", not "SPACES"`},
+				{Severity: config.SeverityError, Line: 2, Column: 1, Message: `write "color", not "COLOR"`},
+			},
+		},
+		{
+			name: "key in another case beside an unknown key",
+			data: "[spaces.work]\nColor = \"blue\"\ncolour = \"red\"\n",
+			want: []config.Problem{
+				{Severity: config.SeverityError, Line: 2, Column: 1, Message: `write "color", not "Color"`},
+				{Severity: config.SeverityError, Line: 3, Column: 1, Message: "unknown key spaces.work.colour"},
+			},
+		},
+		{
 			name: "bad id",
 			data: "[splits.Feeds]\nfrom = [\"a@b.com\"]\n",
 			want: []config.Problem{{Severity: config.SeverityError, Line: 1, Column: 9, Message: `split "Feeds": an ID is lowercase letters, digits, and dashes`}},
@@ -113,6 +129,79 @@ func TestLoadReportsProblemsWithLines(t *testing.T) {
 
 			require.Equal(t, tt.want, problems)
 			require.True(t, config.HasError(problems))
+		})
+	}
+}
+
+func TestLoadReportsWrongTypesInTheFilesTerms(t *testing.T) {
+	tests := []struct {
+		name string
+		data string
+		want config.Problem
+	}{
+		{
+			name: "space color",
+			data: "[spaces.work]\ncolor = 1\n",
+			want: config.Problem{Line: 2, Column: 9, Message: `space "work": color must be a string`},
+		},
+		{
+			name: "space symbol",
+			data: "[spaces.work]\nsymbol = true\n",
+			want: config.Problem{Line: 2, Column: 10, Message: `space "work": symbol must be a string`},
+		},
+		{
+			name: "space aliases not a list",
+			data: "[spaces.work]\naliases = \"a@x.com\"\n",
+			want: config.Problem{Line: 2, Column: 11, Message: `space "work": aliases must be a list of strings`},
+		},
+		{
+			name: "space aliases with a number",
+			data: "[spaces.work]\naliases = [1]\n",
+			want: config.Problem{Line: 2, Column: 12, Message: `space "work": aliases must be a list of strings`},
+		},
+		{
+			name: "split from",
+			data: "[splits.feeds]\nfrom = { a = 1 }\n",
+			want: config.Problem{Line: 2, Column: 8, Message: `split "feeds": from must be a list of strings`},
+		},
+		{
+			name: "grant spaces",
+			data: "[grants.agent]\nspaces = 1979-05-27\n",
+			want: config.Problem{Line: 2, Column: 10, Message: `grant "agent": spaces must be a list of strings`},
+		},
+		{
+			name: "grant otp",
+			data: "[grants.agent]\notp = \"yes\"\n",
+			want: config.Problem{Line: 2, Column: 7, Message: `grant "agent": otp must be true or false`},
+		},
+		{
+			name: "grant otp in another case",
+			data: "[grants.agent]\nOTP = 1\n",
+			want: config.Problem{Line: 2, Column: 7, Message: `grant "agent": otp must be true or false`},
+		},
+		{
+			name: "rule",
+			data: "[spaces]\nwork = 1\n",
+			want: config.Problem{Line: 2, Column: 8, Message: `space "work" must be a table`},
+		},
+		{
+			name: "section",
+			data: "splits = 1\n",
+			want: config.Problem{Line: 1, Column: 10, Message: "splits must be a table"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, problems := config.Load([]byte(tt.data))
+
+			tt.want.Severity = config.SeverityError
+			require.Contains(t, problems, tt.want)
+			for _, p := range problems {
+				require.NotContains(t, p.Message, "config.")
+				require.NotContains(t, p.Message, "struct")
+				require.NotContains(t, p.Message, "TOML")
+			}
 		})
 	}
 }

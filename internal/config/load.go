@@ -17,19 +17,24 @@ var idPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 // Load decodes config.toml and checks it. It returns every problem at once. An empty
 // document is an empty config.
 func Load(data []byte) (Config, []Problem) {
-	var cfg Config
+	doc, parseErr := parse(data)
 
+	var keyProblems []Problem
+	if parseErr == nil {
+		keyProblems = checkKeyNames(doc)
+	}
+
+	var cfg Config
 	decoder := toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields()
 	if err := decoder.Decode(&cfg); err != nil {
-		return Config{}, decodeProblems(err)
+		return Config{}, append(keyProblems, decodeProblems(err)...)
 	}
 
-	doc, err := parse(data)
-	if err != nil {
-		return Config{}, []Problem{{Severity: SeverityError, Message: err.Error()}}
+	if parseErr != nil {
+		return Config{}, []Problem{{Severity: SeverityError, Message: parseErr.Error()}}
 	}
 
-	return cfg, append(checkKeyNames(doc), check(cfg, doc)...)
+	return cfg, append(keyProblems, check(cfg, doc)...)
 }
 
 // checkKeyNames reports keys written in another case than their known name. The decoder
@@ -57,23 +62,86 @@ func checkKeyNames(doc *document) []Problem {
 }
 
 // knownName returns the section or rule key that the part of path at index i names when
-// case is ignored.
+// case is ignored. A rule key is looked up in the section the path names in any case.
 func knownName(path []string, i int) (string, bool) {
-	var names []string
 	switch i {
 	case 0:
-		names = slices.Sorted(maps.Keys(ruleNames))
+		return matchName(sectionNames(), path[0])
 	case 2:
-		names = ruleKeys(path[0])
-	}
+		section, ok := matchName(sectionNames(), path[0])
+		if !ok {
+			return "", false
+		}
 
-	for _, name := range names {
-		if strings.EqualFold(name, path[i]) {
-			return name, true
+		return matchName(ruleKeys(section), path[2])
+	default:
+		return "", false
+	}
+}
+
+// matchName returns the name in names that name matches when case is ignored.
+func matchName(names []string, name string) (string, bool) {
+	for _, n := range names {
+		if strings.EqualFold(n, name) {
+			return n, true
 		}
 	}
 
 	return "", false
+}
+
+func sectionNames() []string {
+	return slices.Sorted(maps.Keys(ruleNames))
+}
+
+func ruleKeys(section string) []string {
+	values := ruleValues(section)
+
+	keys := make([]string, len(values))
+	for i, kv := range values {
+		keys[i] = kv.Key
+	}
+
+	return keys
+}
+
+// typeMessage says what the value at key must be, in the file's terms, for a value of
+// the wrong type.
+func typeMessage(key []string) string {
+	section, ok := matchName(sectionNames(), key[0])
+	if !ok {
+		return fmt.Sprintf("%s has a value of the wrong type", strings.Join(key, "."))
+	}
+
+	if len(key) == 1 {
+		return fmt.Sprintf("%s must be a table", section)
+	}
+
+	rule := fmt.Sprintf("%s %q", ruleNames[section], key[1])
+	if len(key) == 2 {
+		return rule + " must be a table"
+	}
+
+	for _, kv := range ruleValues(section) {
+		if strings.EqualFold(kv.Key, key[2]) {
+			return fmt.Sprintf("%s: %s must be %s", rule, kv.Key, valueKind(kv.Value))
+		}
+	}
+
+	return fmt.Sprintf("%s: %s has a value of the wrong type", rule, strings.Join(key[2:], "."))
+}
+
+func valueKind(value any) string {
+	switch value.(type) {
+	case bool:
+		return "true or false"
+	case int:
+		return "a whole number"
+	case []string:
+		return "a list of strings"
+	default:
+		return "a string"
+	}
 }
 
 func decodeProblems(err error) []Problem {
@@ -97,11 +165,16 @@ func decodeProblems(err error) []Problem {
 	if errors.As(err, &decodeErr) {
 		line, column := decodeErr.Position()
 
+		message := strings.TrimPrefix(decodeErr.Error(), "toml: ")
+		if key := decodeErr.Key(); len(key) > 0 {
+			message = typeMessage(key)
+		}
+
 		return []Problem{{
 			Severity: SeverityError,
 			Line:     line,
 			Column:   column,
-			Message:  strings.TrimPrefix(decodeErr.Error(), "toml: "),
+			Message:  message,
 		}}
 	}
 

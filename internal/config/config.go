@@ -38,24 +38,18 @@ var ruleNames = map[string]string{
 	"grants": "grant",
 }
 
-// ruleKeys returns the keys a rule of the section can set.
-func ruleKeys(section string) []string {
-	var values []KeyValue
+// ruleValues returns the keys a rule of the section can set, with zero values.
+func ruleValues(section string) []KeyValue {
 	switch section {
 	case "spaces":
-		values = Space{}.values()
+		return Space{}.values()
 	case "splits":
-		values = Split{}.values()
+		return Split{}.values()
 	case "grants":
-		values = Grant{}.values()
+		return Grant{}.values()
+	default:
+		return nil
 	}
-
-	keys := make([]string, len(values))
-	for i, kv := range values {
-		keys[i] = kv.Key
-	}
-
-	return keys
 }
 
 func (s Space) values() []KeyValue {
