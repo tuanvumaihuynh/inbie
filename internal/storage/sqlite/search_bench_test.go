@@ -54,7 +54,7 @@ func benchQueries() []benchQuery {
 }
 
 // TestSearchBenchmark times the search queries on a generated mailbox of 500,000
-// messages and fails when a query's p95 is over 20 ms. It runs only when
+// messages and fails when a query's nearest-rank p95 is over 20 ms. It runs only when
 // INBIE_SEARCH_BENCH_DIR names a directory, where the database is kept between runs.
 func TestSearchBenchmark(t *testing.T) {
 	dir := os.Getenv("INBIE_SEARCH_BENCH_DIR")
@@ -96,9 +96,9 @@ func TestSearchBenchmark(t *testing.T) {
 		}
 
 		slices.Sort(durations)
-		p95 := durations[len(durations)*95/100-1]
+		p95 := nearestRank(durations, 95)
 		fmt.Fprintf(&report, "%-22s %8d %8s %8s %8s\n", q.name, len(ids),
-			ms(durations[len(durations)/2]), ms(p95), ms(durations[len(durations)-1]))
+			ms(nearestRank(durations, 50)), ms(p95), ms(durations[len(durations)-1]))
 
 		if p95 > benchP95Limit {
 			slow = append(slow, q.name)
@@ -107,6 +107,12 @@ func TestSearchBenchmark(t *testing.T) {
 
 	t.Log(report.String())
 	require.Empty(t, slow, "queries with a p95 over %s", benchP95Limit)
+}
+
+// nearestRank returns the p-th percentile of sorted: the sample at rank ceil(p/100*n),
+// counting from 1.
+func nearestRank(sorted []time.Duration, p int) time.Duration {
+	return sorted[(p*len(sorted)+99)/100-1]
 }
 
 func ms(d time.Duration) string {
@@ -416,4 +422,20 @@ func insertBenchMessage(ctx context.Context, tx *sql.Tx, accountID uuid.UUID, id
 	}
 
 	return nil
+}
+
+func TestNearestRank(t *testing.T) {
+	samples := func(n int) []time.Duration {
+		s := make([]time.Duration, n)
+		for i := range s {
+			s[i] = time.Duration(i + 1)
+		}
+
+		return s
+	}
+
+	require.Equal(t, time.Duration(48), nearestRank(samples(50), 95))
+	require.Equal(t, time.Duration(95), nearestRank(samples(100), 95))
+	require.Equal(t, time.Duration(1), nearestRank(samples(1), 95))
+	require.Equal(t, time.Duration(10), nearestRank(samples(20), 50))
 }

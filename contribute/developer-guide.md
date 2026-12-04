@@ -35,7 +35,7 @@ task sqlc-gen       # generate the query code after changing a .sql file
 task bench-search   # time search on 500,000 generated messages
 ```
 
-`task bench-search` builds the mailbox into `bin/search-bench/` once, which takes a few minutes, and reuses it until the generator or a migration changes. It fails when any query's p95 is over 20 ms. It runs only on demand, not in CI.
+`task bench-search` builds the mailbox into `bin/search-bench/` once, which takes a few minutes, and reuses it until the generator or a migration changes. It fails when any query's nearest-rank p95 is over 20 ms. It runs only on demand, not in CI.
 
 ## Layout
 
