@@ -41,6 +41,13 @@ type testCore struct {
 func startCore(t *testing.T, data string) testCore {
 	t.Helper()
 
+	return startCoreAt(t, data, filepath.Join(shortTempDir(t), "inbie.sock"))
+}
+
+// startCoreAt is startCore on a socket of the caller's choice.
+func startCoreAt(t *testing.T, data, socketPath string) testCore {
+	t.Helper()
+
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
 	configPath := filepath.Join(t.TempDir(), "config.toml")
@@ -49,7 +56,6 @@ func startCore(t *testing.T, data string) testCore {
 	configService := config.New(configPath, logger)
 	require.NoError(t, configService.Load(context.Background()))
 
-	socketPath := filepath.Join(shortTempDir(t), "inbie.sock")
 	service := api.New(
 		api.Config{SocketPath: socketPath},
 		logger,
@@ -108,12 +114,36 @@ func TestRunRefusesASecondCoreOnTheSocket(t *testing.T) {
 		core.configService,
 	)
 
-	err := second.Run(context.Background())
+	// A second core that got the socket would serve until this ends.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	err := second.Run(ctx)
 	require.ErrorIs(t, err, socket.ErrCoreRunning)
 
 	client := inbiev1connect.NewCoreServiceClient(core.client)
 	_, err = client.GetVersion(context.Background(), &inbiev1.GetVersionRequest{})
 	require.NoError(t, err)
+}
+
+func TestRunStoppedEarlyLeavesTheSocketToTheNextCore(t *testing.T) {
+	for range 20 {
+		socketPath := filepath.Join(shortTempDir(t), "inbie.sock")
+		first := api.New(
+			api.Config{SocketPath: socketPath},
+			slog.New(slog.NewTextHandler(io.Discard, nil)),
+			config.New(filepath.Join(t.TempDir(), "config.toml"), slog.New(slog.NewTextHandler(io.Discard, nil))),
+		)
+		first.Stop()
+		require.NoError(t, first.Run(context.Background()))
+		require.NoFileExists(t, socketPath)
+
+		next := startCoreAt(t, "", socketPath)
+
+		_, err := inbiev1connect.NewCoreServiceClient(next.client).GetVersion(context.Background(), &inbiev1.GetVersionRequest{})
+		require.NoError(t, err)
+		require.FileExists(t, socketPath)
+	}
 }
 
 func TestGetConfig(t *testing.T) {

@@ -77,6 +77,101 @@ func TestAcquireRefusesALongPath(t *testing.T) {
 	require.ErrorIs(t, err, socket.ErrPathTooLong)
 }
 
+func TestListenKeepsAFileThatIsNotASocket(t *testing.T) {
+	path := socketPath(t)
+	require.NoError(t, os.WriteFile(path, []byte("keep me"), 0o600))
+
+	lock, err := socket.Acquire(path)
+	require.NoError(t, err)
+
+	_, err = lock.Listen()
+	require.ErrorIs(t, err, socket.ErrNotSocket)
+	require.NoError(t, lock.Close())
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, "keep me", string(data))
+}
+
+func TestListenKeepsASocketSomethingAnswers(t *testing.T) {
+	path := socketPath(t)
+
+	other, err := net.Listen("unix", path)
+	require.NoError(t, err)
+	t.Cleanup(func() { other.Close() })
+
+	lock, err := socket.Acquire(path)
+	require.NoError(t, err)
+
+	_, err = lock.Listen()
+	require.ErrorIs(t, err, socket.ErrCoreRunning)
+	require.NoError(t, lock.Close())
+
+	requireAnswers(t, path)
+}
+
+func TestCloseRemovesTheSocket(t *testing.T) {
+	path := socketPath(t)
+
+	lock, err := socket.Acquire(path)
+	require.NoError(t, err)
+
+	listener, err := lock.Listen()
+	require.NoError(t, err)
+	require.NoError(t, listener.Close())
+	require.NoError(t, lock.Close())
+
+	require.NoFileExists(t, path)
+}
+
+func TestALateCloseKeepsTheNextSocket(t *testing.T) {
+	path := socketPath(t)
+
+	first, err := socket.Acquire(path)
+	require.NoError(t, err)
+	firstListener, err := first.Listen()
+	require.NoError(t, err)
+	require.NoError(t, first.Close())
+
+	second, err := socket.Acquire(path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, second.Close()) })
+	secondListener, err := second.Listen()
+	require.NoError(t, err)
+	t.Cleanup(func() { secondListener.Close() })
+
+	require.NoError(t, firstListener.Close())
+
+	requireAnswers(t, path)
+}
+
+func TestCloseKeepsASocketThatReplacedItsOwn(t *testing.T) {
+	path := socketPath(t)
+
+	lock, err := socket.Acquire(path)
+	require.NoError(t, err)
+	listener, err := lock.Listen()
+	require.NoError(t, err)
+
+	require.NoError(t, os.Remove(path))
+	other, err := net.Listen("unix", path)
+	require.NoError(t, err)
+	t.Cleanup(func() { other.Close() })
+
+	require.NoError(t, listener.Close())
+	require.NoError(t, lock.Close())
+
+	requireAnswers(t, path)
+}
+
+func requireAnswers(t *testing.T, path string) {
+	t.Helper()
+
+	conn, err := net.Dial("unix", path)
+	require.NoError(t, err)
+	require.NoError(t, conn.Close())
+}
+
 // socketPath returns a socket path under /tmp, because the default temp folder on macOS
 // makes socket paths longer than the OS accepts.
 func socketPath(t *testing.T) string {

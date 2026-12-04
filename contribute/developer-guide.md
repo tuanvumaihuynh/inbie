@@ -28,7 +28,7 @@ Every tool call runs with `GOWORK=off`, because `go tool -modfile` does not work
 
 One binary, `inbie`, is both the core (`inbie server run`) and the CLI. The core keeps its socket, database, and logs in `~/Library/Application Support/Inbie/`, and reads rules from `~/.config/inbie/config.toml`.
 
-Only one core serves a socket. `server run` locks `<socket>.lock` for as long as it runs, and exits with status 3 when another core holds the lock.
+Only one core serves a socket. `server run` locks `<socket>.lock` for as long as it runs. It exits with status 3 when another core holds the lock or something answers on the socket, and refuses a socket path that holds any other kind of file.
 
 ## Mac app
 

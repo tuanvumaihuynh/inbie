@@ -127,6 +127,34 @@ func TestServeReleasesTheListenerWhenStopped(t *testing.T) {
 	require.NoError(t, lock.Close())
 }
 
+// slowListener takes a moment to close, so that a close left running is seen.
+type slowListener struct {
+	net.Listener
+	closed atomic.Bool
+}
+
+func (l *slowListener) Close() error {
+	time.Sleep(10 * time.Millisecond)
+	err := l.Listener.Close()
+	l.closed.Store(true)
+
+	return err
+}
+
+func TestServeClosesTheListenerBeforeItReturns(t *testing.T) {
+	stopped := make(chan struct{})
+	close(stopped)
+
+	for range 20 {
+		lock, listener := listen(t, socketPath(t))
+		slow := &slowListener{Listener: listener}
+
+		require.NoError(t, socket.Serve(context.Background(), slow, http.NotFoundHandler(), stopped))
+		require.True(t, slow.closed.Load())
+		require.NoError(t, lock.Close())
+	}
+}
+
 func TestServeStopsWhenTheContextEnds(t *testing.T) {
 	srv := startServer(t, http.NotFoundHandler())
 
