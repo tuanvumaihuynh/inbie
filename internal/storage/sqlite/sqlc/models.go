@@ -19,6 +19,7 @@ type Account struct {
 }
 
 type Location struct {
+	AccountID    sqltype.UUID
 	MailboxID    sqltype.UUID
 	Uid          int64
 	MessageRowid int64

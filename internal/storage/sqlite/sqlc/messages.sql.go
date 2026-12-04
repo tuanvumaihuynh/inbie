@@ -11,20 +11,25 @@ import (
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqltype"
 )
 
-const locationCreate = `-- name: LocationCreate :exec
-INSERT INTO locations (mailbox_id, uid, message_rowid)
-VALUES (?1, ?2, ?3)
+const locationCreate = `-- name: LocationCreate :execrows
+INSERT INTO locations (account_id, mailbox_id, uid, message_rowid)
+SELECT account_id, id, ?1, ?2
+FROM mailboxes
+WHERE id = ?3
 `
 
 type LocationCreateParams struct {
-	MailboxID    sqltype.UUID
 	Uid          int64
 	MessageRowid int64
+	MailboxID    sqltype.UUID
 }
 
-func (q *Queries) LocationCreate(ctx context.Context, db DBTX, arg LocationCreateParams) error {
-	_, err := db.ExecContext(ctx, locationCreate, arg.MailboxID, arg.Uid, arg.MessageRowid)
-	return err
+func (q *Queries) LocationCreate(ctx context.Context, db DBTX, arg LocationCreateParams) (int64, error) {
+	result, err := db.ExecContext(ctx, locationCreate, arg.Uid, arg.MessageRowid, arg.MailboxID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const locationDelete = `-- name: LocationDelete :execrows

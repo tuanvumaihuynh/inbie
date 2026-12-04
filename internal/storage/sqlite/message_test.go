@@ -10,6 +10,7 @@ import (
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite"
+	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqlc"
 )
 
 func testTime(minutes int) time.Time {
@@ -193,6 +194,62 @@ func TestCreateMessageIDsFullMillisecond(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrMessageIDsTaken)
 
 	require.Equal(t, domain.FirstMessageID(at.Add(2*time.Millisecond)), f.createMessage(t, f.testMessage("next second", at.Add(2*time.Millisecond))))
+}
+
+func TestReferencesStayInOneAccount(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	mailboxes := sqlite.NewMailboxStore(f.db, sqlc.Queries{})
+
+	other := testAccount("other@stint.dev")
+	require.NoError(t, f.accounts.CreateAccount(ctx, other))
+	otherThread := domain.Thread{ID: uuid.NewV7(), AccountID: other.ID}
+	require.NoError(t, f.messages.CreateThread(ctx, otherThread))
+	otherMailbox := domain.Mailbox{ID: uuid.NewV7(), AccountID: other.ID, Path: "INBOX"}
+	require.NoError(t, mailboxes.CreateMailbox(ctx, otherMailbox))
+	mailbox := domain.Mailbox{ID: uuid.NewV7(), AccountID: f.account.ID, Path: "INBOX"}
+	require.NoError(t, mailboxes.CreateMailbox(ctx, mailbox))
+
+	crossed := f.testMessage("crossed", testTime(0))
+	crossed.ThreadID = otherThread.ID
+	_, err := f.messages.CreateMessage(ctx, crossed)
+	require.ErrorIs(t, err, domain.ErrThreadNotFound)
+
+	id := f.createMessage(t, f.testMessage("mine", testTime(1)))
+	require.ErrorIs(t, f.messages.AddLocation(ctx, domain.Location{MailboxID: otherMailbox.ID, UID: 1, MessageID: id}), domain.ErrMessageNotFound)
+	require.ErrorIs(t, f.messages.AddLocation(ctx, domain.Location{MailboxID: uuid.NewV7(), UID: 1, MessageID: id}), domain.ErrMailboxNotFound)
+	require.ErrorIs(t, f.messages.AddLocation(ctx, domain.Location{MailboxID: mailbox.ID, UID: 1, MessageID: id + 1}), domain.ErrMessageNotFound)
+	require.NoError(t, f.messages.AddLocation(ctx, domain.Location{MailboxID: mailbox.ID, UID: 1, MessageID: id}))
+
+	for _, tt := range []struct {
+		name  string
+		query string
+		args  []any
+	}{
+		{
+			name:  "message in another account's thread",
+			query: `UPDATE messages SET thread_id = ? WHERE rowid = ?`,
+			args:  []any{otherThread.ID.String(), int64(id)},
+		},
+		{
+			name:  "location in another account's mailbox",
+			query: `INSERT INTO locations (account_id, mailbox_id, uid, message_rowid) VALUES (?, ?, 2, ?)`,
+			args:  []any{f.account.ID.String(), otherMailbox.ID.String(), int64(id)},
+		},
+		{
+			name:  "location of another account's message",
+			query: `INSERT INTO locations (account_id, mailbox_id, uid, message_rowid) VALUES (?, ?, 2, ?)`,
+			args:  []any{other.ID.String(), otherMailbox.ID.String(), int64(id)},
+		},
+	} {
+		require.ErrorContains(t, exec(ctx, f, tt.query, tt.args...), "FOREIGN KEY constraint failed", tt.name)
+	}
+
+	require.NoError(t, f.accounts.DeleteAccount(ctx, other.ID))
+
+	gotID, err := f.messages.GetMessageIDByLocation(ctx, mailbox.ID, 1)
+	require.NoError(t, err, "deleting another account keeps this account's mail")
+	require.Equal(t, id, gotID)
 }
 
 func TestThreadStore(t *testing.T) {

@@ -302,9 +302,11 @@ func (s *MessageStore) DeleteMessageBody(ctx context.Context, id domain.MessageI
 }
 
 // AddLocation records that a mailbox holds a message at a UID. It returns
-// domain.ErrLocationExists when that UID already holds a message.
+// domain.ErrLocationExists when that UID already holds a message,
+// domain.ErrMailboxNotFound when the mailbox is gone, and domain.ErrMessageNotFound when
+// the mailbox's account has no such message.
 func (s *MessageStore) AddLocation(ctx context.Context, location domain.Location) error {
-	err := s.queries.LocationCreate(ctx, s.db.writer, sqlc.LocationCreateParams{
+	n, err := s.queries.LocationCreate(ctx, s.db.writer, sqlc.LocationCreateParams{
 		MailboxID:    sqltype.UUID(location.MailboxID),
 		Uid:          location.UID,
 		MessageRowid: int64(location.MessageID),
@@ -314,7 +316,15 @@ func (s *MessageStore) AddLocation(ctx context.Context, location domain.Location
 			return domain.ErrLocationExists
 		}
 
+		if isForeignKeyError(err) {
+			return domain.ErrMessageNotFound
+		}
+
 		return fmt.Errorf("add location: %w", err)
+	}
+
+	if n == 0 {
+		return domain.ErrMailboxNotFound
 	}
 
 	return nil

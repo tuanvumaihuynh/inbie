@@ -71,9 +71,11 @@ WHERE message_rowid = @message_rowid;
 DELETE FROM message_bodies
 WHERE message_rowid = @message_rowid;
 
--- name: LocationCreate :exec
-INSERT INTO locations (mailbox_id, uid, message_rowid)
-VALUES (@mailbox_id, @uid, @message_rowid);
+-- name: LocationCreate :execrows
+INSERT INTO locations (account_id, mailbox_id, uid, message_rowid)
+SELECT account_id, id, @uid, @message_rowid
+FROM mailboxes
+WHERE id = @mailbox_id;
 
 -- name: LocationGetMessageID :one
 SELECT message_rowid

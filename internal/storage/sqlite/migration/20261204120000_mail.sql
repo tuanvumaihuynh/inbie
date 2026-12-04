@@ -19,20 +19,22 @@ CREATE TABLE mailboxes (
     highest_modseq    INTEGER NOT NULL,
     oldest_synced_uid INTEGER,
     synced_at         INTEGER,
-    CONSTRAINT mailboxes_account_id_path_key UNIQUE (account_id, path)
+    CONSTRAINT mailboxes_account_id_path_key UNIQUE (account_id, path),
+    CONSTRAINT mailboxes_account_id_id_key UNIQUE (account_id, id)
 );
 
 CREATE TABLE threads (
     id              TEXT PRIMARY KEY,
     account_id      TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
     gmail_thread_id INTEGER,
-    CONSTRAINT threads_account_id_gmail_thread_id_key UNIQUE (account_id, gmail_thread_id)
+    CONSTRAINT threads_account_id_gmail_thread_id_key UNIQUE (account_id, gmail_thread_id),
+    CONSTRAINT threads_account_id_id_key UNIQUE (account_id, id)
 );
 
 CREATE TABLE messages (
     rowid            INTEGER PRIMARY KEY,
     account_id       TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
-    thread_id        TEXT NOT NULL REFERENCES threads (id) ON DELETE CASCADE,
+    thread_id        TEXT NOT NULL,
     gmail_message_id INTEGER,
     message_id       TEXT,
     in_reply_to      TEXT,
@@ -46,7 +48,10 @@ CREATE TABLE messages (
     seen             BOOLEAN NOT NULL,
     flagged          BOOLEAN NOT NULL,
     has_attachments  BOOLEAN NOT NULL,
-    CONSTRAINT messages_account_id_gmail_message_id_key UNIQUE (account_id, gmail_message_id)
+    CONSTRAINT messages_account_id_gmail_message_id_key UNIQUE (account_id, gmail_message_id),
+    CONSTRAINT messages_account_id_rowid_key UNIQUE (account_id, rowid),
+    CONSTRAINT messages_account_id_thread_id_fkey FOREIGN KEY (account_id, thread_id)
+        REFERENCES threads (account_id, id) ON DELETE CASCADE
 );
 CREATE INDEX messages_account_id_message_id_idx ON messages (account_id, message_id);
 CREATE INDEX messages_thread_id_idx ON messages (thread_id);
@@ -77,10 +82,15 @@ CREATE TABLE message_bodies (
 );
 
 CREATE TABLE locations (
-    mailbox_id    TEXT NOT NULL REFERENCES mailboxes (id) ON DELETE CASCADE,
+    account_id    TEXT NOT NULL,
+    mailbox_id    TEXT NOT NULL,
     uid           INTEGER NOT NULL,
-    message_rowid INTEGER NOT NULL REFERENCES messages (rowid) ON DELETE CASCADE,
-    CONSTRAINT locations_pkey PRIMARY KEY (mailbox_id, uid)
+    message_rowid INTEGER NOT NULL,
+    CONSTRAINT locations_pkey PRIMARY KEY (mailbox_id, uid),
+    CONSTRAINT locations_account_id_mailbox_id_fkey FOREIGN KEY (account_id, mailbox_id)
+        REFERENCES mailboxes (account_id, id) ON DELETE CASCADE,
+    CONSTRAINT locations_account_id_message_rowid_fkey FOREIGN KEY (account_id, message_rowid)
+        REFERENCES messages (account_id, rowid) ON DELETE CASCADE
 ) WITHOUT ROWID;
 CREATE INDEX locations_message_rowid_idx ON locations (message_rowid);
 
