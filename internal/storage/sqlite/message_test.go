@@ -449,6 +449,29 @@ ON CONFLICT (rowid) DO UPDATE SET subject = excluded.subject`, id)
 	}
 }
 
+func TestMessageDeliveredToOnce(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+
+	message := f.testMessage("twice", testTime(0))
+	message.Addresses = append(message.Addresses,
+		domain.Address{Kind: domain.AddressKindDeliveredTo, Email: "hello@stint.dev"},
+		domain.Address{Kind: domain.AddressKindDeliveredTo, Email: "support@stint.dev"},
+	)
+	_, err := f.messages.CreateMessage(ctx, message)
+	require.ErrorContains(t, err, "UNIQUE constraint failed")
+
+	ids, err := f.search.SearchMessages(ctx, domain.SearchFilter{Anywhere: true, Limit: 10})
+	require.NoError(t, err)
+	require.Empty(t, ids, "nothing of the message is kept")
+
+	message.Addresses = message.Addresses[:len(message.Addresses)-1]
+	id := f.createMessage(t, message)
+
+	err = exec(ctx, f, `INSERT INTO message_addresses (message_rowid, kind, position, email, name) VALUES (?, 'delivered_to', 1, 'support@stint.dev', '')`, id)
+	require.ErrorContains(t, err, "UNIQUE constraint failed")
+}
+
 func TestMessageIDNeverChanges(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()

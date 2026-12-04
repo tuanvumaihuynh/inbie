@@ -72,6 +72,7 @@ CREATE TABLE message_addresses (
     CONSTRAINT message_addresses_pkey PRIMARY KEY (message_rowid, kind, position)
 ) WITHOUT ROWID;
 CREATE INDEX message_addresses_email_message_rowid_idx ON message_addresses (email, message_rowid);
+CREATE UNIQUE INDEX message_addresses_delivered_to_key ON message_addresses (message_rowid) WHERE kind = 'delivered_to';
 
 CREATE TABLE message_bodies (
     message_rowid INTEGER PRIMARY KEY REFERENCES messages (rowid) ON DELETE CASCADE,
