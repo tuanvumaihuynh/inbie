@@ -67,6 +67,7 @@ func (s *MessageStore) GetThreadByGmailID(ctx context.Context, accountID uuid.UU
 
 // CreateMessage stores message with its addresses and label roles and returns its new ID,
 // made from message.ReceivedAt; message.ID is ignored. It returns
+// domain.ErrMessageTimeOutOfRange when no ID can hold message.ReceivedAt,
 // domain.ErrMessageIDsTaken when the receive second has no free ID left,
 // domain.ErrMessageExists when the account already has its Gmail message ID,
 // domain.ErrAccountNotFound when the account is gone, and domain.ErrThreadNotFound when
@@ -154,24 +155,44 @@ func (s *MessageStore) missingAccountOrThread(ctx context.Context, tx *sql.Tx, a
 	return domain.ErrThreadNotFound
 }
 
-// nextMessageID returns the lowest free ID of mail received at, after every ID taken in
-// its millisecond, or domain.ErrMessageIDsTaken.
+// nextMessageID returns the ID after the last one taken in the second mail received at
+// falls in. When the second's last ID is taken, it returns a free ID left by a deleted
+// message, or domain.ErrMessageIDsTaken when the second has none.
 func (s *MessageStore) nextMessageID(ctx context.Context, tx *sql.Tx, at time.Time) (domain.MessageID, error) {
-	for _, r := range domain.MessageIDRanges(at) {
-		last, err := s.queries.MessageGetLastIDBetween(ctx, tx, sqlc.MessageGetLastIDBetweenParams{
-			FirstID: int64(r.First),
-			EndID:   int64(r.End),
-		})
-		if err != nil {
-			return 0, fmt.Errorf("get last message id: %w", err)
-		}
-
-		if next := domain.MessageID(last) + 1; next < r.End {
-			return next, nil
-		}
+	ids, ok := domain.MessageIDsAt(at)
+	if !ok {
+		return 0, domain.ErrMessageTimeOutOfRange
 	}
 
-	return 0, domain.ErrMessageIDsTaken
+	last, err := s.queries.MessageGetLastIDBetween(ctx, tx, sqlc.MessageGetLastIDBetweenParams{
+		FirstID: int64(ids.First),
+		LastID:  int64(ids.Last),
+	})
+	if err != nil {
+		if isNoRowsError(err) {
+			return ids.First, nil
+		}
+
+		return 0, fmt.Errorf("get last message id: %w", err)
+	}
+
+	if domain.MessageID(last) < ids.Last {
+		return domain.MessageID(last) + 1, nil
+	}
+
+	free, err := s.queries.MessageGetFreeIDBetween(ctx, tx, sqlc.MessageGetFreeIDBetweenParams{
+		FirstID: int64(ids.First),
+		LastID:  int64(ids.Last),
+	})
+	if err != nil {
+		if isNoRowsError(err) {
+			return 0, domain.ErrMessageIDsTaken
+		}
+
+		return 0, fmt.Errorf("get free message id: %w", err)
+	}
+
+	return domain.MessageID(free), nil
 }
 
 // GetMessageByID returns the message with id, with its addresses and label roles, or

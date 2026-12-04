@@ -29,7 +29,7 @@ const (
 	benchRuns     = 50
 	benchP95Limit = 20 * time.Millisecond
 	// benchVersion changes the cached database's name when the generator changes.
-	benchVersion = 2
+	benchVersion = 3
 )
 
 type benchQuery struct {
@@ -346,7 +346,12 @@ func buildBenchDB(t *testing.T, path string) {
 			for i := lo; i < min(lo+batch, benchMessages); i++ {
 				received = received.Add(time.Duration(corpus.r.Int64N(int64(2 * step)))).Truncate(time.Second)
 				m := corpus.next(i, me)
-				id := domain.FirstMessageID(received) | domain.MessageID(i&0xff)
+				ids, ok := domain.MessageIDsAt(received)
+				if !ok {
+					return fmt.Errorf("no message id holds %s", received)
+				}
+
+				id := ids.First + domain.MessageID(i%domain.MessageIDsPerSecond)
 				if err := insertBenchMessage(ctx, tx, account.ID, id, received, m); err != nil {
 					return err
 				}

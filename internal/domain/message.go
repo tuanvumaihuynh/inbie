@@ -1,65 +1,48 @@
 package domain
 
 import (
+	"math"
 	"strings"
 	"time"
 	"uuid"
 )
 
-// MessageID identifies a message and sorts messages by the time the server received
-// them: that time in Unix milliseconds, shifted left 8 bits, plus a sequence number.
+// MessageID identifies a message and sorts messages by the second the server received
+// them: that second since 1970 times 2^20, plus a sequence number within the second.
 type MessageID int64
 
-const messageIDSeqBits = 8
+const messageIDSeqBits = 20
 
-// The receive times a MessageID can hold. Mail received earlier takes MinMessageTime,
-// and mail received later takes MaxMessageTime.
+// MessageIDsPerSecond is how many messages one receive second holds.
+const MessageIDsPerSecond = 1 << messageIDSeqBits
+
+// The receive times a MessageID can hold, about 278,000 years either side of 1970.
 var (
-	MinMessageTime = time.Unix(0, 0).UTC()
-	MaxMessageTime = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
+	MinMessageTime = time.Unix(math.MinInt64>>messageIDSeqBits, 0).UTC()
+	MaxMessageTime = time.Unix(math.MaxInt64>>messageIDSeqBits, 999_999_999).UTC()
 )
 
-// FirstMessageID returns the lowest ID of mail received at t.
-func FirstMessageID(t time.Time) MessageID {
-	return MessageID(clampMessageTime(t).UnixMilli() << messageIDSeqBits)
-}
-
-// MessageIDRange holds the IDs from First up to, not including, End.
+// MessageIDRange holds the IDs from First to Last, both included.
 type MessageIDRange struct {
 	First MessageID
-	End   MessageID
+	Last  MessageID
 }
 
-// MessageIDRanges returns the IDs mail received at t may take, in order: the 256 IDs
-// of its millisecond, then the IDs of the later milliseconds of its second. IMAP gives
-// the receive time in whole seconds, so a busy second does not run out at 256, and
-// mail of an earlier second always sorts below mail of a later one.
-func MessageIDRanges(t time.Time) [2]MessageIDRange {
-	t = clampMessageTime(t)
-	first := FirstMessageID(t)
-	millisecondEnd := first + 1<<messageIDSeqBits
-	secondEnd := MessageID(t.Truncate(time.Second).Add(time.Second).UnixMilli() << messageIDSeqBits)
-
-	return [2]MessageIDRange{
-		{First: first, End: millisecondEnd},
-		{First: millisecondEnd, End: secondEnd},
+// MessageIDsAt returns the IDs of mail received in the second of t, or false when t is
+// before MinMessageTime or after MaxMessageTime.
+func MessageIDsAt(t time.Time) (MessageIDRange, bool) {
+	if t.Before(MinMessageTime) || t.After(MaxMessageTime) {
+		return MessageIDRange{}, false
 	}
+
+	first := MessageID(t.Unix() << messageIDSeqBits)
+
+	return MessageIDRange{First: first, Last: first + MessageIDsPerSecond - 1}, true
 }
 
-func clampMessageTime(t time.Time) time.Time {
-	switch {
-	case t.Before(MinMessageTime):
-		return MinMessageTime
-	case t.After(MaxMessageTime):
-		return MaxMessageTime
-	default:
-		return t
-	}
-}
-
-// Time returns the millisecond the ID was made from.
+// Time returns the second the ID was made from.
 func (id MessageID) Time() time.Time {
-	return time.UnixMilli(int64(id) >> messageIDSeqBits).UTC()
+	return time.Unix(int64(id)>>messageIDSeqBits, 0).UTC()
 }
 
 // AddressKind is the header an address comes from.

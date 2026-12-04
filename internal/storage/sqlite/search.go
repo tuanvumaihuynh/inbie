@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
@@ -172,14 +173,35 @@ func searchQuery(filter domain.SearchFilter) (string, []any, error) {
 		args = append(args, string(domain.MailboxRoleTrash), string(domain.MailboxRoleTrash))
 	}
 
+	var bounds idBounds
+	// The receive time decides; the ID range only lets the driving index skip to the
+	// seconds that can match. A time no ID can hold is before or after all mail.
 	if filter.After != nil {
-		b.WriteString(" AND " + rowid + " >= ?")
-		args = append(args, int64(domain.FirstMessageID(*filter.After)))
+		if ids, ok := domain.MessageIDsAt(*filter.After); ok {
+			b.WriteString(" AND m.received_at >= ?")
+			args = append(args, filter.After.UnixMilli())
+			bounds.narrow(ids.First, math.MaxInt64)
+		} else if filter.After.After(domain.MaxMessageTime) {
+			bounds.empty = true
+		}
 	}
 
 	if filter.Before != nil {
-		b.WriteString(" AND " + rowid + " < ?")
-		args = append(args, int64(domain.FirstMessageID(*filter.Before)))
+		if ids, ok := domain.MessageIDsAt(*filter.Before); ok {
+			b.WriteString(" AND m.received_at < ?")
+			args = append(args, filter.Before.UnixMilli())
+			bounds.narrow(math.MinInt64, ids.Last)
+		} else if filter.Before.Before(domain.MinMessageTime) {
+			bounds.empty = true
+		}
+	}
+
+	switch {
+	case bounds.empty:
+		b.WriteString(" AND 0")
+	case bounds.set:
+		b.WriteString(" AND " + rowid + " BETWEEN ? AND ?")
+		args = append(args, int64(bounds.ids.first), int64(bounds.ids.last))
 	}
 
 	if filter.Cursor != nil {
@@ -195,6 +217,29 @@ func searchQuery(filter domain.SearchFilter) (string, []any, error) {
 	args = append(args, filter.Limit)
 
 	return b.String(), args, nil
+}
+
+// idRange holds the IDs from first to last, both included.
+type idRange struct {
+	first, last domain.MessageID
+}
+
+// idBounds is the range of IDs a query can return.
+type idBounds struct {
+	ids   idRange
+	set   bool
+	empty bool
+}
+
+func (b *idBounds) narrow(first, last domain.MessageID) {
+	if !b.set {
+		b.ids, b.set = idRange{first: first, last: last}, true
+
+		return
+	}
+
+	b.ids.first = max(b.ids.first, first)
+	b.ids.last = min(b.ids.last, last)
 }
 
 // prefixTerm quotes word for FTS5 and matches it as the start of a word.

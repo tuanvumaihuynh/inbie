@@ -303,23 +303,47 @@ func (q *Queries) MessageGetByID(ctx context.Context, db DBTX, rowid int64) (Mes
 	return i, err
 }
 
+const messageGetFreeIDBetween = `-- name: MessageGetFreeIDBetween :one
+SELECT CAST(m.rowid - 1 AS INTEGER) AS free_id
+FROM messages m
+WHERE m.rowid > ?1
+  AND m.rowid <= ?2
+  AND NOT EXISTS (SELECT 1 FROM messages p WHERE p.rowid = m.rowid - 1)
+ORDER BY m.rowid DESC
+LIMIT 1
+`
+
+type MessageGetFreeIDBetweenParams struct {
+	FirstID int64
+	LastID  int64
+}
+
+func (q *Queries) MessageGetFreeIDBetween(ctx context.Context, db DBTX, arg MessageGetFreeIDBetweenParams) (int64, error) {
+	row := db.QueryRowContext(ctx, messageGetFreeIDBetween, arg.FirstID, arg.LastID)
+	var free_id int64
+	err := row.Scan(&free_id)
+	return free_id, err
+}
+
 const messageGetLastIDBetween = `-- name: MessageGetLastIDBetween :one
-SELECT CAST(coalesce(max(rowid), ?1 - 1) AS INTEGER) AS last_id
+SELECT rowid
 FROM messages
 WHERE rowid >= ?1
-  AND rowid < ?2
+  AND rowid <= ?2
+ORDER BY rowid DESC
+LIMIT 1
 `
 
 type MessageGetLastIDBetweenParams struct {
-	FirstID interface{}
-	EndID   int64
+	FirstID int64
+	LastID  int64
 }
 
 func (q *Queries) MessageGetLastIDBetween(ctx context.Context, db DBTX, arg MessageGetLastIDBetweenParams) (int64, error) {
-	row := db.QueryRowContext(ctx, messageGetLastIDBetween, arg.FirstID, arg.EndID)
-	var last_id int64
-	err := row.Scan(&last_id)
-	return last_id, err
+	row := db.QueryRowContext(ctx, messageGetLastIDBetween, arg.FirstID, arg.LastID)
+	var rowid int64
+	err := row.Scan(&rowid)
+	return rowid, err
 }
 
 const messageLabelRoleCreate = `-- name: MessageLabelRoleCreate :exec

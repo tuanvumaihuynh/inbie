@@ -16,12 +16,13 @@ var (
 
 // The outcomes the message store reports.
 var (
-	ErrThreadNotFound      = errors.New("thread not found")
-	ErrThreadExists        = errors.New("thread with this gmail id already exists")
-	ErrMessageNotFound     = errors.New("message not found")
-	ErrMessageExists       = errors.New("message with this gmail id already exists")
-	ErrMessageIDsTaken     = errors.New("every message id of this receive second is taken")
-	ErrMessageBodyNotFound = errors.New("message body not found")
-	ErrLocationNotFound    = errors.New("no message at this mailbox and uid")
-	ErrLocationExists      = errors.New("mailbox and uid already hold a message")
+	ErrThreadNotFound        = errors.New("thread not found")
+	ErrThreadExists          = errors.New("thread with this gmail id already exists")
+	ErrMessageNotFound       = errors.New("message not found")
+	ErrMessageExists         = errors.New("message with this gmail id already exists")
+	ErrMessageIDsTaken       = errors.New("every message id of this receive second is taken")
+	ErrMessageTimeOutOfRange = errors.New("receive time is outside the times a message id can hold")
+	ErrMessageBodyNotFound   = errors.New("message body not found")
+	ErrLocationNotFound      = errors.New("no message at this mailbox and uid")
+	ErrLocationExists        = errors.New("mailbox and uid already hold a message")
 )

@@ -1,6 +1,7 @@
 package sqlite_test
 
 import (
+	"cmp"
 	"slices"
 	"testing"
 	"time"
@@ -343,4 +344,63 @@ func TestSearchMessagesRoles(t *testing.T) {
 	trash.Role = role(domain.MailboxRoleArchive)
 	require.NoError(t, mailboxes.UpdateMailbox(ctx, trash))
 	require.Equal(t, []domain.MessageID{sentByMailbox, trashedByMailbox, sentTrashed, sent}, search(domain.SearchFilter{}), "a mailbox's new role applies at once")
+}
+
+func TestSearchMessagesByReceiveTime(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+
+	second := testTime(0)
+	// later is created first: within a second, IDs follow the order mail arrives in,
+	// not its receive time.
+	later := f.createMessage(t, f.testMessage("dated", second.Add(1500*time.Millisecond)))
+	next := f.createMessage(t, f.testMessage("dated", second.Add(time.Second)))
+	half := f.createMessage(t, f.testMessage("dated", second.Add(500*time.Millisecond)))
+	first := f.createMessage(t, f.testMessage("dated", second))
+	vintage := f.createMessage(t, f.testMessage("dated", time.Date(1960, 1, 1, 0, 0, 0, 0, time.UTC)))
+	require.Negative(t, vintage)
+
+	at := func(d time.Duration) *time.Time { return new(second.Add(d)) }
+	date := func(year int) *time.Time { return new(time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC)) }
+
+	tests := []struct {
+		name          string
+		after, before *time.Time
+		want          []domain.MessageID
+	}{
+		{name: "after a second", after: at(time.Second), want: []domain.MessageID{next, later}},
+		{name: "before a second", before: at(time.Second), want: []domain.MessageID{half, first, vintage}},
+		{name: "after inside a second", after: at(700 * time.Millisecond), want: []domain.MessageID{next, later}},
+		{name: "before inside a second", before: at(700 * time.Millisecond), want: []domain.MessageID{half, first, vintage}},
+		{name: "after and before", after: at(500 * time.Millisecond), before: at(1500 * time.Millisecond), want: []domain.MessageID{next, half}},
+		{name: "before 1965", before: date(1965), want: []domain.MessageID{vintage}},
+		{name: "after 1965", after: date(1965), want: []domain.MessageID{next, half, first, later}},
+		{name: "within 1960", after: date(1960), before: date(1961), want: []domain.MessageID{vintage}},
+		{name: "after every id", after: new(domain.MaxMessageTime.Add(time.Nanosecond)), want: []domain.MessageID{}},
+		{name: "before every id", before: new(domain.MinMessageTime.Add(-time.Nanosecond)), want: []domain.MessageID{}},
+		{name: "after the first id", after: new(domain.MinMessageTime.Add(-time.Nanosecond)), want: []domain.MessageID{next, half, first, later, vintage}},
+		{name: "before the last id", before: date(300000), want: []domain.MessageID{next, half, first, later, vintage}},
+	}
+	for _, tt := range tests {
+		for _, driver := range []struct {
+			name   string
+			filter domain.SearchFilter
+		}{
+			{name: "messages"},
+			{name: "words", filter: domain.SearchFilter{Words: []string{"dated"}}},
+			{name: "address", filter: domain.SearchFilter{From: []string{"lena@nordicstudio.co"}}},
+		} {
+			t.Run(tt.name+"/"+driver.name, func(t *testing.T) {
+				filter := driver.filter
+				filter.After, filter.Before, filter.Limit = tt.after, tt.before, 50
+
+				got, err := f.search.SearchMessages(ctx, filter)
+				require.NoError(t, err)
+
+				want := slices.Clone(tt.want)
+				slices.SortFunc(want, func(a, b domain.MessageID) int { return cmp.Compare(b, a) })
+				require.Equal(t, want, got)
+			})
+		}
+	}
 }

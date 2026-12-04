@@ -1,8 +1,19 @@
 -- name: MessageGetLastIDBetween :one
-SELECT CAST(coalesce(max(rowid), @first_id - 1) AS INTEGER) AS last_id
+SELECT rowid
 FROM messages
 WHERE rowid >= @first_id
-  AND rowid < @end_id;
+  AND rowid <= @last_id
+ORDER BY rowid DESC
+LIMIT 1;
+
+-- name: MessageGetFreeIDBetween :one
+SELECT CAST(m.rowid - 1 AS INTEGER) AS free_id
+FROM messages m
+WHERE m.rowid > @first_id
+  AND m.rowid <= @last_id
+  AND NOT EXISTS (SELECT 1 FROM messages p WHERE p.rowid = m.rowid - 1)
+ORDER BY m.rowid DESC
+LIMIT 1;
 
 -- name: MessageCreate :exec
 INSERT INTO messages (

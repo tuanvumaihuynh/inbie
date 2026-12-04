@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -9,76 +10,95 @@ import (
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 )
 
-func TestFirstMessageID(t *testing.T) {
-	at := time.Date(2026, 12, 4, 9, 30, 0, 0, time.UTC)
-
-	id := domain.FirstMessageID(at)
-
-	assert.Equal(t, domain.MessageID(at.UnixMilli()<<8), id)
-	assert.Equal(t, int64(0), int64(id)&0xff)
-	assert.True(t, at.Equal(id.Time()))
-}
-
-func TestFirstMessageIDClamps(t *testing.T) {
-	assert.Equal(t, domain.MessageID(0), domain.FirstMessageID(time.Date(1969, 7, 20, 20, 17, 0, 0, time.UTC)))
-	assert.Equal(t, domain.FirstMessageID(domain.MaxMessageTime), domain.FirstMessageID(time.Date(292277026, 1, 1, 0, 0, 0, 0, time.UTC)))
-	assert.Positive(t, domain.FirstMessageID(domain.MaxMessageTime))
-}
-
-func TestMessageIDRanges(t *testing.T) {
+func TestMessageIDsAt(t *testing.T) {
 	second := time.Date(2026, 12, 4, 9, 30, 0, 0, time.UTC)
-	ms := func(t time.Time) domain.MessageID { return domain.MessageID(t.UnixMilli() << 8) }
+	first := domain.MessageID(second.Unix() * domain.MessageIDsPerSecond)
 
 	tests := []struct {
 		name string
 		at   time.Time
-		want [2]domain.MessageIDRange
+		want domain.MessageIDRange
 	}{
 		{
 			name: "start of a second",
 			at:   second,
-			want: [2]domain.MessageIDRange{
-				{First: ms(second), End: ms(second) + 0x100},
-				{First: ms(second) + 0x100, End: ms(second.Add(time.Second))},
-			},
+			want: domain.MessageIDRange{First: first, Last: first + 0xfffff},
 		},
 		{
-			name: "inside a second",
-			at:   second.Add(500 * time.Millisecond),
-			want: [2]domain.MessageIDRange{
-				{First: ms(second.Add(500 * time.Millisecond)), End: ms(second.Add(501 * time.Millisecond))},
-				{First: ms(second.Add(501 * time.Millisecond)), End: ms(second.Add(time.Second))},
-			},
-		},
-		{
-			name: "last millisecond of a second",
+			name: "any millisecond takes its whole second",
 			at:   second.Add(999 * time.Millisecond),
-			want: [2]domain.MessageIDRange{
-				{First: ms(second.Add(999 * time.Millisecond)), End: ms(second.Add(time.Second))},
-				{First: ms(second.Add(time.Second)), End: ms(second.Add(time.Second))},
-			},
+			want: domain.MessageIDRange{First: first, Last: first + 0xfffff},
 		},
 		{
-			name: "before 1970",
+			name: "the epoch",
+			at:   time.Unix(0, 0),
+			want: domain.MessageIDRange{First: 0, Last: 0xfffff},
+		},
+		{
+			name: "before 1970 floors to the earlier second",
+			at:   time.Unix(-1, 500_000_000),
+			want: domain.MessageIDRange{First: -1 << 20, Last: -1},
+		},
+		{
+			name: "1960",
 			at:   time.Date(1960, 1, 1, 0, 0, 0, 0, time.UTC),
-			want: [2]domain.MessageIDRange{
-				{First: 0, End: 0x100},
-				{First: 0x100, End: ms(time.Unix(1, 0))},
+			want: domain.MessageIDRange{
+				First: domain.MessageID(time.Date(1960, 1, 1, 0, 0, 0, 0, time.UTC).Unix() << 20),
+				Last:  domain.MessageID(time.Date(1960, 1, 1, 0, 0, 1, 0, time.UTC).Unix()<<20) - 1,
 			},
 		},
 		{
-			name: "after the last time",
-			at:   domain.MaxMessageTime.Add(time.Hour),
-			want: [2]domain.MessageIDRange{
-				{First: ms(domain.MaxMessageTime), End: ms(domain.MaxMessageTime) + 0x100},
-				{First: ms(domain.MaxMessageTime) + 0x100, End: ms(domain.MaxMessageTime.Add(time.Second))},
-			},
+			name: "the first time",
+			at:   domain.MinMessageTime,
+			want: domain.MessageIDRange{First: math.MinInt64, Last: math.MinInt64 + 0xfffff},
+		},
+		{
+			name: "the last time",
+			at:   domain.MaxMessageTime,
+			want: domain.MessageIDRange{First: math.MaxInt64 - 0xfffff, Last: math.MaxInt64},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, domain.MessageIDRanges(tt.at))
+			got, ok := domain.MessageIDsAt(tt.at)
+			assert.True(t, ok)
+			assert.Equal(t, tt.want, got)
+			assert.Equal(t, tt.at.Truncate(time.Second).UTC(), got.First.Time())
+			assert.Equal(t, got.First.Time(), got.Last.Time())
 		})
+	}
+}
+
+func TestMessageIDsAtOutOfRange(t *testing.T) {
+	for _, at := range []time.Time{
+		domain.MinMessageTime.Add(-time.Nanosecond),
+		domain.MaxMessageTime.Add(time.Nanosecond),
+		time.Date(300000, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(-300000, 1, 1, 0, 0, 0, 0, time.UTC),
+	} {
+		_, ok := domain.MessageIDsAt(at)
+		assert.False(t, ok, at)
+	}
+}
+
+func TestMessageIDsSortByReceiveSecond(t *testing.T) {
+	var last domain.MessageIDRange
+	for i, at := range []time.Time{
+		domain.MinMessageTime,
+		time.Date(1960, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Unix(-1, 0),
+		time.Unix(0, 0),
+		time.Date(2026, 12, 4, 9, 30, 0, 0, time.UTC),
+		domain.MaxMessageTime,
+	} {
+		ids, ok := domain.MessageIDsAt(at)
+		assert.True(t, ok)
+
+		if i > 0 {
+			assert.Greater(t, ids.First, last.Last, at)
+		}
+
+		last = ids
 	}
 }
 

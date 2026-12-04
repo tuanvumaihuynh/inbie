@@ -2,10 +2,16 @@ package sqlite_test
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
+	"math"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 	"uuid"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
@@ -68,7 +74,7 @@ func TestCreateMessage(t *testing.T) {
 	)
 
 	id := f.createMessage(t, message)
-	require.Equal(t, domain.FirstMessageID(testTime(0)), id)
+	require.Equal(t, firstID(t, testTime(0)), id)
 
 	got, err := f.messages.GetMessageByID(ctx, id)
 	require.NoError(t, err)
@@ -101,25 +107,34 @@ func TestCreateMessage(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrMessageNotFound)
 }
 
+func firstID(t *testing.T, at time.Time) domain.MessageID {
+	t.Helper()
+
+	ids, ok := domain.MessageIDsAt(at)
+	require.True(t, ok)
+
+	return ids.First
+}
+
 func TestCreateMessageIDsInOneSecond(t *testing.T) {
 	f := newFixture(t)
 
 	at := testTime(0)
-	first := domain.FirstMessageID(at)
+	first := firstID(t, at)
 
 	var ids []domain.MessageID
-	for range 300 {
-		ids = append(ids, f.createMessage(t, f.testMessage("same second", at)))
+	for i := range 300 {
+		ids = append(ids, f.createMessage(t, f.testMessage("same second", at.Add(time.Duration(i)*time.Millisecond))))
 	}
 
-	require.Equal(t, first, ids[0])
 	for i, id := range ids {
 		require.Equal(t, first+domain.MessageID(i), id)
+		require.Equal(t, at, id.Time())
 	}
 
-	require.Less(t, ids[len(ids)-1], domain.FirstMessageID(at.Add(time.Second)))
-	require.Equal(t, domain.FirstMessageID(at.Add(-time.Second)), f.createMessage(t, f.testMessage("older", at.Add(-time.Second))))
-	require.Equal(t, domain.FirstMessageID(at.Add(time.Second)), f.createMessage(t, f.testMessage("newer", at.Add(time.Second))))
+	require.Less(t, ids[len(ids)-1], firstID(t, at.Add(time.Second)))
+	require.Equal(t, firstID(t, at.Add(-time.Second)), f.createMessage(t, f.testMessage("older", at.Add(-time.Second))))
+	require.Equal(t, firstID(t, at.Add(time.Second)), f.createMessage(t, f.testMessage("newer", at.Add(time.Second))))
 }
 
 func TestCreateMessageIDsFollowReceiveTime(t *testing.T) {
@@ -134,71 +149,161 @@ func TestCreateMessageIDsFollowReceiveTime(t *testing.T) {
 		at.Add(500 * time.Millisecond),
 		at.Add(999 * time.Millisecond),
 		at,
+		time.Date(1960, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Unix(-1, 500_000_000),
+		time.Unix(0, 0),
 	}
 
 	ids := map[domain.MessageID]time.Time{}
 	for _, received := range times {
 		id := f.createMessage(t, f.testMessage("out of order", received))
 		require.NotContains(t, ids, id)
-		require.Equal(t, received.Truncate(time.Millisecond), id.Time())
+		require.Equal(t, received.Truncate(time.Second).UTC(), id.Time())
 		ids[id] = received
 	}
 
 	for a, aTime := range ids {
 		for b, bTime := range ids {
-			if aTime.Before(bTime) {
+			if aTime.Truncate(time.Second).Before(bTime.Truncate(time.Second)) {
 				require.Less(t, a, b, "mail received at %s sorts below mail received at %s", aTime, bTime)
 			}
 		}
 	}
 
-	require.Equal(t, domain.FirstMessageID(at)+2, f.createMessage(t, f.testMessage("same millisecond", at)), "the third mail of a millisecond")
+	require.Equal(t, firstID(t, at)+5, f.createMessage(t, f.testMessage("same second", at.Add(time.Millisecond))), "the sixth mail of a second")
 }
 
-func TestCreateMessageIDsOutsideTheRange(t *testing.T) {
+func TestCreateMessageIDsAtTheEnds(t *testing.T) {
 	f := newFixture(t)
+	ctx := t.Context()
 
-	var old []domain.MessageID
+	first := f.createMessage(t, f.testMessage("first", domain.MinMessageTime))
+	require.Equal(t, domain.MessageID(math.MinInt64), first)
+
+	last := f.createMessage(t, f.testMessage("last", domain.MaxMessageTime))
+	require.Equal(t, domain.MessageID(math.MaxInt64-domain.MessageIDsPerSecond+1), last)
+
+	got, err := f.messages.GetMessageByID(ctx, last)
+	require.NoError(t, err)
+	require.Equal(t, domain.MaxMessageTime.Truncate(time.Millisecond), got.ReceivedAt)
+
 	for _, received := range []time.Time{
-		time.Date(1969, 7, 20, 20, 17, 0, 0, time.UTC),
-		time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC),
-		time.Unix(0, 0),
+		domain.MinMessageTime.Add(-time.Nanosecond),
+		domain.MaxMessageTime.Add(time.Nanosecond),
+		time.Date(300000, 1, 1, 0, 0, 0, 0, time.UTC),
 	} {
-		old = append(old, f.createMessage(t, f.testMessage("old", received)))
-	}
-	require.Equal(t, []domain.MessageID{0, 1, 2}, old)
-
-	far := []time.Time{time.Date(12026, 1, 1, 0, 0, 0, 0, time.UTC), domain.MaxMessageTime.Add(time.Millisecond)}
-	for i, received := range far {
-		require.Equal(t, domain.FirstMessageID(domain.MaxMessageTime)+domain.MessageID(i), f.createMessage(t, f.testMessage("far", received)))
+		_, err := f.messages.CreateMessage(ctx, f.testMessage("out of range", received))
+		require.ErrorIs(t, err, domain.ErrMessageTimeOutOfRange, received)
 	}
 
-	require.Less(t, old[len(old)-1], f.createMessage(t, f.testMessage("now", testTime(0))))
+	ids, err := f.search.SearchMessages(ctx, domain.SearchFilter{Limit: 10})
+	require.NoError(t, err)
+	require.Equal(t, []domain.MessageID{last, first}, ids)
 }
 
-func TestCreateMessageIDsFullMillisecond(t *testing.T) {
+func TestCreateMessageIDsFullSecond(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+
+	at := testTime(0)
+	ids, ok := domain.MessageIDsAt(at)
+	require.True(t, ok)
+
+	for range 256 {
+		f.createMessage(t, f.testMessage("late in the second", at.Add(999*time.Millisecond)))
+	}
+
+	require.Equal(t, ids.First+512, func() domain.MessageID {
+		var id domain.MessageID
+		for range 257 {
+			id = f.createMessage(t, f.testMessage("early in the second", at))
+		}
+
+		return id
+	}(), "every millisecond of a second shares its IDs")
+
+	insertMessageAt := func(id domain.MessageID) {
+		t.Helper()
+
+		require.NoError(t, exec(ctx, f, `INSERT INTO messages (rowid, account_id, thread_id, reference_ids, subject, from_text, to_text, received_at, size, seen, flagged, has_attachments)
+VALUES (?, ?, ?, '', 'raw', '', '', ?, 0, 0, 0, 0)`, int64(id), f.account.ID.String(), f.thread.ID.String(), at.UnixMilli()))
+	}
+
+	insertMessageAt(ids.Last)
+	require.Equal(t, ids.Last-1, f.createMessage(t, f.testMessage("a gap", at)), "a taken last ID leaves the gaps")
+
+	require.NoError(t, exec(ctx, f, `DELETE FROM messages WHERE rowid < ?`, int64(ids.Last-1)))
+	require.Equal(t, ids.Last-2, f.createMessage(t, f.testMessage("a gap", at)))
+	require.Equal(t, ids.Last-3, f.createMessage(t, f.testMessage("a gap", at)))
+}
+
+func TestGetFreeMessageID(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	queries := sqlc.Queries{}
+
+	// A second holds 2^20 IDs, too many to fill in a test, so the query that finds a
+	// free one runs on a short range.
+	for id := int64(100); id <= 110; id++ {
+		require.NoError(t, exec(ctx, f, `INSERT INTO messages (rowid, account_id, thread_id, reference_ids, subject, from_text, to_text, received_at, size, seen, flagged, has_attachments)
+VALUES (?, ?, ?, '', '', '', '', 0, 0, 0, 0, 0)`, id, f.account.ID.String(), f.thread.ID.String()))
+	}
+
+	freeID := func(first, last int64) (int64, error) {
+		return queries.MessageGetFreeIDBetween(ctx, sqlite.Writer(f.db), sqlc.MessageGetFreeIDBetweenParams{FirstID: first, LastID: last})
+	}
+
+	_, err := freeID(100, 110)
+	require.ErrorIs(t, err, sql.ErrNoRows, "a full range has no free ID")
+
+	id, err := freeID(99, 110)
+	require.NoError(t, err)
+	require.EqualValues(t, 99, id)
+
+	require.NoError(t, exec(ctx, f, `DELETE FROM messages WHERE rowid IN (100, 104, 105)`))
+
+	id, err = freeID(100, 110)
+	require.NoError(t, err)
+	require.EqualValues(t, 105, id, "the highest free ID")
+
+	require.NoError(t, exec(ctx, f, `DELETE FROM messages WHERE rowid BETWEEN 101 AND 109`))
+
+	id, err = freeID(100, 110)
+	require.NoError(t, err)
+	require.EqualValues(t, 109, id)
+}
+
+func TestCreateMessageConcurrently(t *testing.T) {
 	f := newFixture(t)
 
-	at := testTime(0).Add(998 * time.Millisecond)
-	first := domain.FirstMessageID(at)
-	later := f.createMessage(t, f.testMessage("later millisecond", at.Add(time.Millisecond)))
-	require.Equal(t, first+0x100, later)
+	at := testTime(0)
+	first := firstID(t, at)
 
-	for i := range 0x100 {
-		require.Equal(t, first+domain.MessageID(i), f.createMessage(t, f.testMessage("full", at)))
+	const n = 200
+	ids := make(chan domain.MessageID, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() {
+			id, err := f.messages.CreateMessage(t.Context(), f.testMessage(fmt.Sprintf("message %d", i), at))
+			assert.NoError(t, err)
+			ids <- id
+		})
 	}
+	wg.Wait()
+	close(ids)
 
-	require.Equal(t, later+1, f.createMessage(t, f.testMessage("spills", at)))
-	require.Equal(t, later+2, f.createMessage(t, f.testMessage("spills", at.Add(time.Millisecond))))
-
-	for range 0x100 - 3 {
-		f.createMessage(t, f.testMessage("fills the second", at.Add(time.Millisecond)))
+	var got []domain.MessageID
+	for id := range ids {
+		got = append(got, id)
 	}
+	slices.Sort(got)
 
-	_, err := f.messages.CreateMessage(t.Context(), f.testMessage("no room", at))
-	require.ErrorIs(t, err, domain.ErrMessageIDsTaken)
-
-	require.Equal(t, domain.FirstMessageID(at.Add(2*time.Millisecond)), f.createMessage(t, f.testMessage("next second", at.Add(2*time.Millisecond))))
+	want := make([]domain.MessageID, n)
+	for i := range want {
+		want[i] = first + domain.MessageID(i)
+	}
+	require.Equal(t, want, got)
+	requireIndexIntact(t, f.db)
 }
 
 func TestReferencesStayInOneAccount(t *testing.T) {
