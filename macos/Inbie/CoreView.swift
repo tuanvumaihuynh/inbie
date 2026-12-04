@@ -15,8 +15,6 @@ struct CoreView: View {
                 if let path = model.loaded?.path {
                     PathRow(title: "Config", path: path)
                 }
-            } header: {
-                Text("Core")
             } footer: {
                 if model.connection == .notRunning, let failure = model.failure {
                     Text(failure)
