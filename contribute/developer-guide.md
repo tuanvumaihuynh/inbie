@@ -28,7 +28,7 @@ Every tool call runs with `GOWORK=off`, because `go tool -modfile` does not work
 
 The core keeps mail in one SQLite file through `modernc.org/sqlite`, a SQLite build in pure Go. The schema is in `internal/storage/sqlite/migration/`, and `sqlite.Migrate` applies it with goose. Each phase adds its tables in a migration of its own.
 
-sqlc generates the Go code of every query except search, which is written by hand in `internal/storage/sqlite/search.go`.
+The queries are in `internal/storage/sqlite/queries/`, and sqlc generates their Go code into `internal/storage/sqlite/gen/`. Search is the exception: it builds its SQL by hand in `internal/storage/sqlite/search.go`.
 
 ```sh
 task sqlc-gen       # generate the query code after changing a .sql file

@@ -11,7 +11,7 @@ import (
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite"
-	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqlc"
+	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/gen"
 )
 
 type searchFixture struct {
@@ -310,7 +310,7 @@ func TestSearchMessagesRoles(t *testing.T) {
 func testSearchMessagesRoles(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
-	mailboxes := sqlite.NewMailboxStore(f.db, sqlc.Queries{})
+	mailboxes := sqlite.NewMailboxStore(f.db, gen.Queries{})
 
 	newMailbox := func(path string, role domain.MailboxRole) domain.Mailbox {
 		mailbox := domain.Mailbox{ID: uuid.NewV7(), AccountID: f.account.ID, Path: path, Role: &role}

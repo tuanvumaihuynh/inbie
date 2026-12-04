@@ -16,7 +16,7 @@ import (
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite"
-	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqlc"
+	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/gen"
 )
 
 func testTime(minutes int) time.Time {
@@ -240,7 +240,7 @@ VALUES (?, ?, ?, '', 'raw', '', '', ?, 0, 0, 0, 0)`, int64(id), f.account.ID.Str
 func TestGetFreeMessageID(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
-	queries := sqlc.Queries{}
+	queries := gen.Queries{}
 
 	// A second holds 2^20 IDs, too many to fill in a test, so the query that finds a
 	// free one runs on a short range.
@@ -250,7 +250,7 @@ VALUES (?, ?, ?, '', '', '', '', 0, 0, 0, 0, 0)`, id, f.account.ID.String(), f.t
 	}
 
 	freeID := func(first, last int64) (int64, error) {
-		return queries.MessageGetFreeIDBetween(ctx, sqlite.Writer(f.db), sqlc.MessageGetFreeIDBetweenParams{FirstID: first, LastID: last})
+		return queries.MessageGetFreeIDBetween(ctx, sqlite.Writer(f.db), gen.MessageGetFreeIDBetweenParams{FirstID: first, LastID: last})
 	}
 
 	_, err := freeID(100, 110)
@@ -309,7 +309,7 @@ func TestCreateMessageConcurrently(t *testing.T) {
 func TestReferencesStayInOneAccount(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
-	mailboxes := sqlite.NewMailboxStore(f.db, sqlc.Queries{})
+	mailboxes := sqlite.NewMailboxStore(f.db, gen.Queries{})
 
 	other := testAccount("other@stint.dev")
 	require.NoError(t, f.accounts.CreateAccount(ctx, other))

@@ -6,10 +6,10 @@ import (
 	"uuid"
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
-	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqlc"
+	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/gen"
 )
 
-func accountFromRow(row sqlc.Account) domain.Account {
+func accountFromRow(row gen.Account) domain.Account {
 	return domain.Account{
 		ID:           uuid.UUID(row.ID),
 		Email:        row.Email,
@@ -21,7 +21,7 @@ func accountFromRow(row sqlc.Account) domain.Account {
 	}
 }
 
-func mailboxFromRow(row sqlc.Mailbox) domain.Mailbox {
+func mailboxFromRow(row gen.Mailbox) domain.Mailbox {
 	return domain.Mailbox{
 		ID:              uuid.UUID(row.ID),
 		AccountID:       uuid.UUID(row.AccountID),
@@ -35,7 +35,7 @@ func mailboxFromRow(row sqlc.Mailbox) domain.Mailbox {
 	}
 }
 
-func threadFromRow(row sqlc.Thread) domain.Thread {
+func threadFromRow(row gen.Thread) domain.Thread {
 	return domain.Thread{
 		ID:            uuid.UUID(row.ID),
 		AccountID:     uuid.UUID(row.AccountID),
@@ -43,7 +43,7 @@ func threadFromRow(row sqlc.Thread) domain.Thread {
 	}
 }
 
-func messageFromRows(row sqlc.Message, addresses []sqlc.MessageAddressListByMessageRow, roles []string) domain.Message {
+func messageFromRows(row gen.Message, addresses []gen.MessageAddressListByMessageRow, roles []string) domain.Message {
 	message := domain.Message{
 		ID:              domain.MessageID(row.Rowid),
 		AccountID:       uuid.UUID(row.AccountID),
@@ -75,7 +75,7 @@ func messageFromRows(row sqlc.Message, addresses []sqlc.MessageAddressListByMess
 	return message
 }
 
-func messageBodyFromRow(row sqlc.MessageBody) domain.MessageBody {
+func messageBodyFromRow(row gen.MessageBody) domain.MessageBody {
 	var attachments []string
 	if row.Attachments != "" {
 		attachments = strings.Split(row.Attachments, "\n")

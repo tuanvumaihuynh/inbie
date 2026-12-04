@@ -13,7 +13,7 @@ import (
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite"
-	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqlc"
+	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/gen"
 )
 
 func openTestDB(t *testing.T) *sqlite.DB {
@@ -43,8 +43,8 @@ func newFixture(t *testing.T) fixture {
 	db := openTestDB(t)
 	f := fixture{
 		db:       db,
-		accounts: sqlite.NewAccountStore(db, sqlc.Queries{}),
-		messages: sqlite.NewMessageStore(db, sqlc.Queries{}),
+		accounts: sqlite.NewAccountStore(db, gen.Queries{}),
+		messages: sqlite.NewMessageStore(db, gen.Queries{}),
 		search:   sqlite.NewSearchStore(db),
 		account:  testAccount("me@stint.dev"),
 	}

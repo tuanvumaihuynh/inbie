@@ -21,7 +21,7 @@ import (
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite"
-	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqlc"
+	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/gen"
 )
 
 const (
@@ -327,7 +327,7 @@ func buildBenchDB(t *testing.T, path string) {
 	require.NoError(t, sqlite.Migrate(ctx, db))
 
 	account := testAccount("me@stint.dev")
-	require.NoError(t, sqlite.NewAccountStore(db, sqlc.Queries{}).CreateAccount(ctx, account))
+	require.NoError(t, sqlite.NewAccountStore(db, gen.Queries{}).CreateAccount(ctx, account))
 
 	mailboxes := map[domain.MailboxRole]uuid.UUID{}
 	for path, role := range map[string]domain.MailboxRole{
@@ -338,7 +338,7 @@ func buildBenchDB(t *testing.T, path string) {
 		"Drafts":  domain.MailboxRoleDrafts,
 	} {
 		mailbox := domain.Mailbox{ID: uuid.NewV7(), AccountID: account.ID, Path: path, Role: &role}
-		require.NoError(t, sqlite.NewMailboxStore(db, sqlc.Queries{}).CreateMailbox(ctx, mailbox))
+		require.NoError(t, sqlite.NewMailboxStore(db, gen.Queries{}).CreateMailbox(ctx, mailbox))
 		mailboxes[role] = mailbox.ID
 	}
 

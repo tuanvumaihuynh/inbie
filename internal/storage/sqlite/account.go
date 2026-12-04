@@ -6,25 +6,25 @@ import (
 	"uuid"
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
-	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqlc"
+	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/gen"
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqltype"
 )
 
 // AccountStore keeps the IMAP accounts.
 type AccountStore struct {
 	db      *DB
-	queries sqlc.Queries
+	queries gen.Queries
 }
 
 // NewAccountStore creates an AccountStore on db.
-func NewAccountStore(db *DB, queries sqlc.Queries) *AccountStore {
+func NewAccountStore(db *DB, queries gen.Queries) *AccountStore {
 	return &AccountStore{db: db, queries: queries}
 }
 
 // CreateAccount stores account. It returns domain.ErrAccountExists when an account
 // already has its email.
 func (s *AccountStore) CreateAccount(ctx context.Context, account domain.Account) error {
-	err := s.queries.AccountCreate(ctx, s.db.writer, sqlc.AccountCreateParams{
+	err := s.queries.AccountCreate(ctx, s.db.writer, gen.AccountCreateParams{
 		ID:           sqltype.UUID(account.ID),
 		Email:        account.Email,
 		ImapHost:     account.IMAPHost,

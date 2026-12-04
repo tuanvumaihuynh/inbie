@@ -9,25 +9,25 @@ import (
 	"uuid"
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
-	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqlc"
+	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/gen"
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqltype"
 )
 
 // MessageStore keeps threads, messages, their bodies, and where they live on the server.
 type MessageStore struct {
 	db      *DB
-	queries sqlc.Queries
+	queries gen.Queries
 }
 
 // NewMessageStore creates a MessageStore on db.
-func NewMessageStore(db *DB, queries sqlc.Queries) *MessageStore {
+func NewMessageStore(db *DB, queries gen.Queries) *MessageStore {
 	return &MessageStore{db: db, queries: queries}
 }
 
 // CreateThread stores thread. It returns domain.ErrThreadExists when the account already
 // has its Gmail thread ID, and domain.ErrAccountNotFound when the account is gone.
 func (s *MessageStore) CreateThread(ctx context.Context, thread domain.Thread) error {
-	err := s.queries.ThreadCreate(ctx, s.db.writer, sqlc.ThreadCreateParams{
+	err := s.queries.ThreadCreate(ctx, s.db.writer, gen.ThreadCreateParams{
 		ID:            sqltype.UUID(thread.ID),
 		AccountID:     sqltype.UUID(thread.AccountID),
 		GmailThreadID: thread.GmailThreadID,
@@ -50,7 +50,7 @@ func (s *MessageStore) CreateThread(ctx context.Context, thread domain.Thread) e
 // GetThreadByGmailID returns the thread of the account with accountID that has Gmail's
 // thread ID gmailThreadID, or domain.ErrThreadNotFound.
 func (s *MessageStore) GetThreadByGmailID(ctx context.Context, accountID uuid.UUID, gmailThreadID int64) (domain.Thread, error) {
-	row, err := s.queries.ThreadGetByGmailID(ctx, s.db.reader, sqlc.ThreadGetByGmailIDParams{
+	row, err := s.queries.ThreadGetByGmailID(ctx, s.db.reader, gen.ThreadGetByGmailIDParams{
 		AccountID:     sqltype.UUID(accountID),
 		GmailThreadID: &gmailThreadID,
 	})
@@ -81,7 +81,7 @@ func (s *MessageStore) CreateMessage(ctx context.Context, message domain.Message
 			return err
 		}
 
-		err = s.queries.MessageCreate(ctx, tx, sqlc.MessageCreateParams{
+		err = s.queries.MessageCreate(ctx, tx, gen.MessageCreateParams{
 			Rowid:          int64(id),
 			AccountID:      sqltype.UUID(message.AccountID),
 			ThreadID:       sqltype.UUID(message.ThreadID),
@@ -113,7 +113,7 @@ func (s *MessageStore) CreateMessage(ctx context.Context, message domain.Message
 
 		positions := map[domain.AddressKind]int64{}
 		for _, address := range message.Addresses {
-			err := s.queries.MessageAddressCreate(ctx, tx, sqlc.MessageAddressCreateParams{
+			err := s.queries.MessageAddressCreate(ctx, tx, gen.MessageAddressCreateParams{
 				MessageRowid: int64(id),
 				Kind:         string(address.Kind),
 				Position:     positions[address.Kind],
@@ -164,7 +164,7 @@ func (s *MessageStore) nextMessageID(ctx context.Context, tx *sql.Tx, at time.Ti
 		return 0, domain.ErrMessageTimeOutOfRange
 	}
 
-	last, err := s.queries.MessageGetLastIDBetween(ctx, tx, sqlc.MessageGetLastIDBetweenParams{
+	last, err := s.queries.MessageGetLastIDBetween(ctx, tx, gen.MessageGetLastIDBetweenParams{
 		FirstID: int64(ids.First),
 		LastID:  int64(ids.Last),
 	})
@@ -180,7 +180,7 @@ func (s *MessageStore) nextMessageID(ctx context.Context, tx *sql.Tx, at time.Ti
 		return domain.MessageID(last) + 1, nil
 	}
 
-	free, err := s.queries.MessageGetFreeIDBetween(ctx, tx, sqlc.MessageGetFreeIDBetweenParams{
+	free, err := s.queries.MessageGetFreeIDBetween(ctx, tx, gen.MessageGetFreeIDBetweenParams{
 		FirstID: int64(ids.First),
 		LastID:  int64(ids.Last),
 	})
@@ -230,7 +230,7 @@ func (s *MessageStore) GetMessageByID(ctx context.Context, id domain.MessageID) 
 // UpdateMessageFlags replaces the flags of the message with id, or returns
 // domain.ErrMessageNotFound.
 func (s *MessageStore) UpdateMessageFlags(ctx context.Context, id domain.MessageID, flags domain.MessageFlags) error {
-	n, err := s.queries.MessageUpdateFlags(ctx, s.db.writer, sqlc.MessageUpdateFlagsParams{
+	n, err := s.queries.MessageUpdateFlags(ctx, s.db.writer, gen.MessageUpdateFlagsParams{
 		Rowid:   int64(id),
 		Seen:    flags.Seen,
 		Flagged: flags.Flagged,
@@ -269,7 +269,7 @@ func (s *MessageStore) SetMessageLabelRoles(ctx context.Context, id domain.Messa
 
 func (s *MessageStore) createLabelRoles(ctx context.Context, tx *sql.Tx, id domain.MessageID, roles []domain.MailboxRole) error {
 	for _, role := range roles {
-		err := s.queries.MessageLabelRoleCreate(ctx, tx, sqlc.MessageLabelRoleCreateParams{
+		err := s.queries.MessageLabelRoleCreate(ctx, tx, gen.MessageLabelRoleCreateParams{
 			MessageRowid: int64(id),
 			Role:         string(role),
 		})
@@ -303,7 +303,7 @@ func (s *MessageStore) DeleteMessage(ctx context.Context, id domain.MessageID) e
 // PutMessageBody stores body, replacing the message's earlier body. It returns
 // domain.ErrMessageNotFound when the message is gone.
 func (s *MessageStore) PutMessageBody(ctx context.Context, body domain.MessageBody) error {
-	err := s.queries.MessageBodyUpsert(ctx, s.db.writer, sqlc.MessageBodyUpsertParams{
+	err := s.queries.MessageBodyUpsert(ctx, s.db.writer, gen.MessageBodyUpsertParams{
 		MessageRowid: int64(body.MessageID),
 		Text:         body.Text,
 		Quoted:       body.Quoted,
@@ -382,7 +382,7 @@ func (s *MessageStore) missingMessageOrBody(ctx context.Context, tx *sql.Tx, id 
 // domain.ErrMailboxNotFound when the mailbox is gone, and domain.ErrMessageNotFound when
 // the mailbox's account has no such message.
 func (s *MessageStore) AddLocation(ctx context.Context, location domain.Location) error {
-	n, err := s.queries.LocationCreate(ctx, s.db.writer, sqlc.LocationCreateParams{
+	n, err := s.queries.LocationCreate(ctx, s.db.writer, gen.LocationCreateParams{
 		MailboxID:    sqltype.UUID(location.MailboxID),
 		Uid:          location.UID,
 		MessageRowid: int64(location.MessageID),
@@ -409,7 +409,7 @@ func (s *MessageStore) AddLocation(ctx context.Context, location domain.Location
 // GetMessageIDByLocation returns the ID of the message at uid in the mailbox with
 // mailboxID, or domain.ErrLocationNotFound.
 func (s *MessageStore) GetMessageIDByLocation(ctx context.Context, mailboxID uuid.UUID, uid int64) (domain.MessageID, error) {
-	id, err := s.queries.LocationGetMessageID(ctx, s.db.reader, sqlc.LocationGetMessageIDParams{
+	id, err := s.queries.LocationGetMessageID(ctx, s.db.reader, gen.LocationGetMessageIDParams{
 		MailboxID: sqltype.UUID(mailboxID),
 		Uid:       uid,
 	})
@@ -427,7 +427,7 @@ func (s *MessageStore) GetMessageIDByLocation(ctx context.Context, mailboxID uui
 // DeleteLocation forgets the message at uid in the mailbox with mailboxID, or returns
 // domain.ErrLocationNotFound. The message stays.
 func (s *MessageStore) DeleteLocation(ctx context.Context, mailboxID uuid.UUID, uid int64) error {
-	n, err := s.queries.LocationDelete(ctx, s.db.writer, sqlc.LocationDeleteParams{
+	n, err := s.queries.LocationDelete(ctx, s.db.writer, gen.LocationDeleteParams{
 		MailboxID: sqltype.UUID(mailboxID),
 		Uid:       uid,
 	})

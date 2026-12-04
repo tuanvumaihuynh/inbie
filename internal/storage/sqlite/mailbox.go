@@ -6,18 +6,18 @@ import (
 	"uuid"
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
-	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqlc"
+	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/gen"
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqltype"
 )
 
 // MailboxStore keeps the IMAP folders of each account and how far they are synced.
 type MailboxStore struct {
 	db      *DB
-	queries sqlc.Queries
+	queries gen.Queries
 }
 
 // NewMailboxStore creates a MailboxStore on db.
-func NewMailboxStore(db *DB, queries sqlc.Queries) *MailboxStore {
+func NewMailboxStore(db *DB, queries gen.Queries) *MailboxStore {
 	return &MailboxStore{db: db, queries: queries}
 }
 
@@ -25,7 +25,7 @@ func NewMailboxStore(db *DB, queries sqlc.Queries) *MailboxStore {
 // already has a mailbox at its path, and domain.ErrAccountNotFound when the account is
 // gone.
 func (s *MailboxStore) CreateMailbox(ctx context.Context, mailbox domain.Mailbox) error {
-	err := s.queries.MailboxCreate(ctx, s.db.writer, sqlc.MailboxCreateParams{
+	err := s.queries.MailboxCreate(ctx, s.db.writer, gen.MailboxCreateParams{
 		ID:              sqltype.UUID(mailbox.ID),
 		AccountID:       sqltype.UUID(mailbox.AccountID),
 		Path:            mailbox.Path,
@@ -69,7 +69,7 @@ func (s *MailboxStore) ListMailboxesByAccount(ctx context.Context, accountID uui
 // UpdateMailbox replaces the role and sync state of mailbox, or returns
 // domain.ErrMailboxNotFound.
 func (s *MailboxStore) UpdateMailbox(ctx context.Context, mailbox domain.Mailbox) error {
-	n, err := s.queries.MailboxUpdate(ctx, s.db.writer, sqlc.MailboxUpdateParams{
+	n, err := s.queries.MailboxUpdate(ctx, s.db.writer, gen.MailboxUpdateParams{
 		ID:              sqltype.UUID(mailbox.ID),
 		Role:            (*string)(mailbox.Role),
 		UidValidity:     mailbox.UIDValidity,

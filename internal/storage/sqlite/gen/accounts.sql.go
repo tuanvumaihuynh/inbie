@@ -3,7 +3,7 @@
 //   sqlc v1.31.1
 // source: accounts.sql
 
-package sqlc
+package gen
 
 import (
 	"context"

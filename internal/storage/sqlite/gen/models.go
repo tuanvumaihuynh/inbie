@@ -2,7 +2,7 @@
 // versions:
 //   sqlc v1.31.1
 
-package sqlc
+package gen
 
 import (
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqltype"

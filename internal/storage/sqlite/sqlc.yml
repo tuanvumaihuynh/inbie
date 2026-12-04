@@ -1,12 +1,12 @@
 version: "2"
 sql:
   - engine: "sqlite"
-    queries: "."
-    schema: "../migration"
+    queries: "queries"
+    schema: "migration"
     gen:
       go:
-        package: "sqlc"
-        out: "."
+        package: "gen"
+        out: "gen"
         emit_methods_with_db_argument: true
         emit_pointers_for_null_types: true
         emit_empty_slices: true

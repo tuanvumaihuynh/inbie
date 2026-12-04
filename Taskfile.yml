@@ -39,13 +39,13 @@ tasks:
   sqlc-gen:
     desc: Generate the Go code of the SQL queries
     sources:
-      - internal/storage/sqlite/sqlc/sqlc.yml
-      - internal/storage/sqlite/sqlc/*.sql
+      - internal/storage/sqlite/sqlc.yml
+      - internal/storage/sqlite/queries/*.sql
       - internal/storage/sqlite/migration/*.sql
     generates:
-      - internal/storage/sqlite/sqlc/*.go
+      - internal/storage/sqlite/gen/*.go
     cmds:
-      - go tool -modfile=tools/go.mod sqlc generate -f internal/storage/sqlite/sqlc/sqlc.yml
+      - go tool -modfile=tools/go.mod sqlc generate -f internal/storage/sqlite/sqlc.yml
 
   build:
     desc: Build inbie into bin/

@@ -9,13 +9,13 @@ import (
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite"
-	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqlc"
+	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/gen"
 )
 
 func TestMailboxStore(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
-	mailboxes := sqlite.NewMailboxStore(f.db, sqlc.Queries{})
+	mailboxes := sqlite.NewMailboxStore(f.db, gen.Queries{})
 
 	inbox := domain.MailboxRoleInbox
 	mailbox := domain.Mailbox{
