@@ -13,7 +13,7 @@ The Go tools (golangci-lint, govulncheck, buf, sqlc) are pinned in `tools/go.mod
 ```sh
 task setup    # download the modules and build the Go tools
 task build    # build bin/inbie
-task run      # run the core on bin/inbie.sock with bin/config.toml
+task run      # run the core on bin/inbie.sock with bin/config.toml and bin/data/
 task cli -- status
 task test     # tests, with the race detector
 task lint     # golangci-lint
@@ -32,6 +32,18 @@ The queries are in `internal/storage/sqlite/queries/`, and sqlc generates their 
 
 ```sh
 task sqlc-gen   # generate the query code after changing a .sql file
+```
+
+`server run` keeps the database at `inbie.db` in `--data-dir`, which defaults to `~/Library/Application Support/Inbie/`; `task run` uses `bin/data/`.
+
+## Keychain
+
+The core keeps each account's password in the keychain, as a generic password of the service `dev.vumht.inbie.account` under the account's ID. It reaches Security.framework through purego, so it needs no cgo. A build without `--keychain-access-group` uses the login keychain; a signed build passes its access group and uses the data protection keychain, which an unsigned build cannot open. The core logs which one it uses at start.
+
+The tests that write to the real keychain run only when asked, and delete what they add:
+
+```sh
+INBIE_KEYCHAIN_TEST=1 go test ./internal/keychain/
 ```
 
 ## Layout
