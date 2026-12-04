@@ -379,6 +379,11 @@ func TestThreadStore(t *testing.T) {
 
 	require.ErrorIs(t, f.messages.CreateThread(ctx, domain.Thread{ID: uuid.NewV7(), AccountID: uuid.NewV7()}), domain.ErrAccountNotFound)
 	require.ErrorIs(t, f.messages.CreateThread(ctx, domain.Thread{ID: uuid.NewV7(), AccountID: f.account.ID, GmailThreadID: &gmailThreadID}), domain.ErrThreadExists)
+
+	err = f.messages.CreateThread(ctx, f.thread)
+	require.NotErrorIs(t, err, domain.ErrThreadExists, "a taken id is not a taken gmail id")
+	require.ErrorContains(t, err, "create thread: ")
+	require.ErrorContains(t, err, "UNIQUE constraint failed: threads.account_id, threads.id")
 }
 
 func TestMessageBody(t *testing.T) {

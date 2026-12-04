@@ -33,7 +33,7 @@ func (s *MessageStore) CreateThread(ctx context.Context, thread domain.Thread) e
 		GmailThreadID: thread.GmailThreadID,
 	})
 	if err != nil {
-		if isConstraintError(err) {
+		if isUniqueError(err, "threads.account_id, threads.gmail_thread_id") {
 			return domain.ErrThreadExists
 		}
 
@@ -100,7 +100,7 @@ func (s *MessageStore) CreateMessage(ctx context.Context, message domain.Message
 			HasAttachments: message.HasAttachments,
 		})
 		if err != nil {
-			if isConstraintError(err) {
+			if isUniqueError(err, "messages.account_id, messages.gmail_message_id") {
 				return domain.ErrMessageExists
 			}
 
@@ -388,7 +388,7 @@ func (s *MessageStore) AddLocation(ctx context.Context, location domain.Location
 		MessageRowid: int64(location.MessageID),
 	})
 	if err != nil {
-		if isConstraintError(err) {
+		if isUniqueError(err, "locations.mailbox_id, locations.uid") {
 			return domain.ErrLocationExists
 		}
 

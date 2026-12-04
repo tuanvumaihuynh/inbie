@@ -32,6 +32,13 @@ func TestMailboxStore(t *testing.T) {
 	duplicate.ID = uuid.NewV7()
 	require.ErrorIs(t, mailboxes.CreateMailbox(ctx, duplicate), domain.ErrMailboxExists)
 
+	sameID := mailbox
+	sameID.Path = "Elsewhere"
+	err := mailboxes.CreateMailbox(ctx, sameID)
+	require.NotErrorIs(t, err, domain.ErrMailboxExists, "a taken id is not a taken path")
+	require.ErrorContains(t, err, "create mailbox: ")
+	require.ErrorContains(t, err, "UNIQUE constraint failed: mailboxes.account_id, mailboxes.id")
+
 	orphan := mailbox
 	orphan.ID = uuid.NewV7()
 	orphan.AccountID = uuid.NewV7()

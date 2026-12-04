@@ -37,7 +37,7 @@ func (s *MailboxStore) CreateMailbox(ctx context.Context, mailbox domain.Mailbox
 		SyncedAt:        (*sqltype.Time)(mailbox.SyncedAt),
 	})
 	if err != nil {
-		if isConstraintError(err) {
+		if isUniqueError(err, "mailboxes.account_id, mailboxes.path") {
 			return domain.ErrMailboxExists
 		}
 

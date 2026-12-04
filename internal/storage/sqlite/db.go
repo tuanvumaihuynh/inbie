@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 
 	sqlitedriver "modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -118,16 +119,21 @@ func isNoRowsError(err error) bool {
 	return errors.Is(err, sql.ErrNoRows)
 }
 
-// isConstraintError reports whether err is a broken UNIQUE or PRIMARY KEY constraint.
-func isConstraintError(err error) bool {
+// isUniqueError reports whether err is a broken UNIQUE or PRIMARY KEY constraint on
+// columns, as SQLite names them: "accounts.email" or "threads.account_id,
+// threads.gmail_thread_id".
+func isUniqueError(err error, columns string) bool {
 	var sqliteErr *sqlitedriver.Error
 	if !errors.As(err, &sqliteErr) {
 		return false
 	}
 
 	code := sqliteErr.Code()
+	if code != sqlite3.SQLITE_CONSTRAINT_UNIQUE && code != sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY {
+		return false
+	}
 
-	return code == sqlite3.SQLITE_CONSTRAINT_UNIQUE || code == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY
+	return strings.Contains(sqliteErr.Error(), "constraint failed: "+columns+" (")
 }
 
 // isForeignKeyError reports whether err is a broken FOREIGN KEY constraint.

@@ -34,7 +34,7 @@ func (s *AccountStore) CreateAccount(ctx context.Context, account domain.Account
 		CreatedAt:    sqltype.Time(account.CreatedAt),
 	})
 	if err != nil {
-		if isConstraintError(err) {
+		if isUniqueError(err, "accounts.email") {
 			return domain.ErrAccountExists
 		}
 

@@ -20,6 +20,13 @@ func TestAccountStore(t *testing.T) {
 	duplicate := testAccount(f.account.Email)
 	require.ErrorIs(t, f.accounts.CreateAccount(ctx, duplicate), domain.ErrAccountExists)
 
+	sameID := f.account
+	sameID.Email = "different@stint.dev"
+	err = f.accounts.CreateAccount(ctx, sameID)
+	require.NotErrorIs(t, err, domain.ErrAccountExists, "a taken id is not a taken email")
+	require.ErrorContains(t, err, "create account: ")
+	require.ErrorContains(t, err, "UNIQUE constraint failed: accounts.id")
+
 	other := testAccount("alpha@stint.dev")
 	require.NoError(t, f.accounts.CreateAccount(ctx, other))
 
