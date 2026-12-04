@@ -1,0 +1,36 @@
+version: "2"
+sql:
+  - engine: "sqlite"
+    queries: "."
+    schema: "../migration"
+    gen:
+      go:
+        package: "sqlc"
+        out: "."
+        emit_methods_with_db_argument: true
+        emit_pointers_for_null_types: true
+        emit_empty_slices: true
+        overrides:
+          - column: "*.id"
+            go_type: &uuid
+              import: "github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqltype"
+              type: "UUID"
+          - column: "*.account_id"
+            go_type: *uuid
+          - column: "*.thread_id"
+            go_type: *uuid
+          - column: "*.mailbox_id"
+            go_type: *uuid
+          - column: "accounts.created_at"
+            go_type: &time
+              import: "github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqltype"
+              type: "Time"
+          - column: "messages.received_at"
+            go_type: *time
+          - column: "messages.sent_at"
+            go_type: &timeptr
+              import: "github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqltype"
+              type: "Time"
+              pointer: true
+          - column: "mailboxes.synced_at"
+            go_type: *timeptr

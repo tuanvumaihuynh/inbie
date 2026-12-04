@@ -1,0 +1,154 @@
+-- +goose Up
+CREATE TABLE accounts (
+    id            TEXT PRIMARY KEY,
+    email         TEXT NOT NULL UNIQUE,
+    imap_host     TEXT NOT NULL,
+    imap_port     INTEGER NOT NULL,
+    imap_security TEXT NOT NULL CHECK (imap_security IN ('tls', 'starttls')),
+    username      TEXT NOT NULL,
+    created_at    INTEGER NOT NULL
+);
+
+CREATE TABLE mailboxes (
+    id                TEXT PRIMARY KEY,
+    account_id        TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    path              TEXT NOT NULL,
+    role              TEXT CHECK (role IN ('inbox', 'sent', 'drafts', 'archive', 'trash', 'all')),
+    uid_validity      INTEGER NOT NULL,
+    uid_next          INTEGER NOT NULL,
+    highest_modseq    INTEGER NOT NULL,
+    oldest_synced_uid INTEGER,
+    synced_at         INTEGER,
+    CONSTRAINT mailboxes_account_id_path_key UNIQUE (account_id, path)
+);
+
+CREATE TABLE threads (
+    id              TEXT PRIMARY KEY,
+    account_id      TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    gmail_thread_id INTEGER,
+    CONSTRAINT threads_account_id_gmail_thread_id_key UNIQUE (account_id, gmail_thread_id)
+);
+
+CREATE TABLE messages (
+    rowid            INTEGER PRIMARY KEY,
+    account_id       TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    thread_id        TEXT NOT NULL REFERENCES threads (id) ON DELETE CASCADE,
+    gmail_message_id INTEGER,
+    message_id       TEXT,
+    in_reply_to      TEXT,
+    reference_ids    TEXT NOT NULL,
+    subject          TEXT NOT NULL,
+    from_text        TEXT NOT NULL,
+    to_text          TEXT NOT NULL,
+    sent_at          INTEGER,
+    received_at      INTEGER NOT NULL,
+    size             INTEGER NOT NULL,
+    seen             BOOLEAN NOT NULL,
+    flagged          BOOLEAN NOT NULL,
+    has_attachments  BOOLEAN NOT NULL,
+    CONSTRAINT messages_account_id_gmail_message_id_key UNIQUE (account_id, gmail_message_id)
+);
+CREATE INDEX messages_account_id_message_id_idx ON messages (account_id, message_id);
+CREATE INDEX messages_thread_id_idx ON messages (thread_id);
+
+CREATE TABLE message_roles (
+    message_rowid INTEGER NOT NULL REFERENCES messages (rowid) ON DELETE CASCADE,
+    role          TEXT NOT NULL CHECK (role IN ('inbox', 'sent', 'drafts', 'archive', 'trash', 'all')),
+    CONSTRAINT message_roles_pkey PRIMARY KEY (message_rowid, role)
+) WITHOUT ROWID;
+CREATE INDEX message_roles_role_message_rowid_idx ON message_roles (role, message_rowid);
+
+CREATE TABLE message_addresses (
+    message_rowid INTEGER NOT NULL REFERENCES messages (rowid) ON DELETE CASCADE,
+    kind          TEXT NOT NULL CHECK (kind IN ('from', 'to', 'cc', 'bcc', 'delivered_to')),
+    position      INTEGER NOT NULL,
+    email         TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    CONSTRAINT message_addresses_pkey PRIMARY KEY (message_rowid, kind, position)
+) WITHOUT ROWID;
+CREATE INDEX message_addresses_email_message_rowid_idx ON message_addresses (email, message_rowid);
+
+CREATE TABLE message_bodies (
+    message_rowid INTEGER PRIMARY KEY REFERENCES messages (rowid) ON DELETE CASCADE,
+    text          TEXT NOT NULL,
+    quoted        TEXT NOT NULL,
+    attachments   TEXT NOT NULL,
+    html          TEXT
+);
+
+CREATE TABLE locations (
+    mailbox_id    TEXT NOT NULL REFERENCES mailboxes (id) ON DELETE CASCADE,
+    uid           INTEGER NOT NULL,
+    message_rowid INTEGER NOT NULL REFERENCES messages (rowid) ON DELETE CASCADE,
+    CONSTRAINT locations_pkey PRIMARY KEY (mailbox_id, uid)
+) WITHOUT ROWID;
+CREATE INDEX locations_message_rowid_idx ON locations (message_rowid);
+
+CREATE VIRTUAL TABLE messages_fts USING fts5(
+    subject, from_text, to_text, body, quoted, attachments,
+    content = '',
+    contentless_delete = 1,
+    tokenize = 'unicode61 remove_diacritics 2',
+    prefix = '2 3'
+);
+
+-- +goose StatementBegin
+CREATE TRIGGER messages_ai AFTER INSERT ON messages BEGIN
+    INSERT INTO messages_fts (rowid, subject, from_text, to_text, body, quoted, attachments)
+    VALUES (new.rowid, new.subject, new.from_text, new.to_text, '', '', '');
+END;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+CREATE TRIGGER messages_au AFTER UPDATE OF subject, from_text, to_text ON messages BEGIN
+    DELETE FROM messages_fts WHERE rowid = new.rowid;
+    INSERT INTO messages_fts (rowid, subject, from_text, to_text, body, quoted, attachments)
+    SELECT new.rowid, new.subject, new.from_text, new.to_text,
+           coalesce(b.text, ''), coalesce(b.quoted, ''), coalesce(b.attachments, '')
+    FROM (SELECT 1) LEFT JOIN message_bodies b ON b.message_rowid = new.rowid;
+END;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+CREATE TRIGGER messages_ad AFTER DELETE ON messages BEGIN
+    DELETE FROM messages_fts WHERE rowid = old.rowid;
+END;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+CREATE TRIGGER message_bodies_ai AFTER INSERT ON message_bodies BEGIN
+    DELETE FROM messages_fts WHERE rowid = new.message_rowid;
+    INSERT INTO messages_fts (rowid, subject, from_text, to_text, body, quoted, attachments)
+    SELECT m.rowid, m.subject, m.from_text, m.to_text, new.text, new.quoted, new.attachments
+    FROM messages m WHERE m.rowid = new.message_rowid;
+END;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+CREATE TRIGGER message_bodies_au AFTER UPDATE ON message_bodies BEGIN
+    DELETE FROM messages_fts WHERE rowid = new.message_rowid;
+    INSERT INTO messages_fts (rowid, subject, from_text, to_text, body, quoted, attachments)
+    SELECT m.rowid, m.subject, m.from_text, m.to_text, new.text, new.quoted, new.attachments
+    FROM messages m WHERE m.rowid = new.message_rowid;
+END;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+CREATE TRIGGER message_bodies_ad AFTER DELETE ON message_bodies BEGIN
+    DELETE FROM messages_fts WHERE rowid = old.message_rowid;
+    INSERT INTO messages_fts (rowid, subject, from_text, to_text, body, quoted, attachments)
+    SELECT m.rowid, m.subject, m.from_text, m.to_text, '', '', ''
+    FROM messages m WHERE m.rowid = old.message_rowid;
+END;
+-- +goose StatementEnd
+
+-- +goose Down
+DROP TABLE messages_fts;
+DROP TABLE locations;
+DROP TABLE message_bodies;
+DROP TABLE message_addresses;
+DROP TABLE message_roles;
+DROP TABLE messages;
+DROP TABLE threads;
+DROP TABLE mailboxes;
+DROP TABLE accounts;

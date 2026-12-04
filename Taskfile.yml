@@ -2,6 +2,7 @@ version: '3'
 
 env:
   GOWORK: 'off'
+  CGO_ENABLED: '0'
 
 vars:
   BUILD_PKG: github.com/tuanvumaihuynh/inbie/internal/build
@@ -34,6 +35,17 @@ tasks:
       - go -C tools mod download
       - go -C proto mod download
       - go build -modfile=tools/go.mod tool
+
+  sqlc-gen:
+    desc: Generate the Go code of the SQL queries
+    sources:
+      - internal/storage/sqlite/sqlc/sqlc.yml
+      - internal/storage/sqlite/sqlc/*.sql
+      - internal/storage/sqlite/migration/*.sql
+    generates:
+      - internal/storage/sqlite/sqlc/*.go
+    cmds:
+      - go tool -modfile=tools/go.mod sqlc generate -f internal/storage/sqlite/sqlc/sqlc.yml
 
   build:
     desc: Build inbie into bin/

@@ -1,0 +1,155 @@
+package sqlite_test
+
+import (
+	"context"
+	"database/sql"
+	"path/filepath"
+	"testing"
+	"time"
+	"uuid"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/tuanvumaihuynh/inbie/internal/domain"
+	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite"
+	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqlc"
+)
+
+func openTestDB(t *testing.T) *sqlite.DB {
+	t.Helper()
+
+	db, err := sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "inbie.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+
+	require.NoError(t, sqlite.Migrate(t.Context(), db))
+
+	return db
+}
+
+type fixture struct {
+	db       *sqlite.DB
+	accounts *sqlite.AccountStore
+	messages *sqlite.MessageStore
+	search   *sqlite.SearchStore
+	account  domain.Account
+	thread   domain.Thread
+}
+
+func newFixture(t *testing.T) fixture {
+	t.Helper()
+
+	db := openTestDB(t)
+	f := fixture{
+		db:       db,
+		accounts: sqlite.NewAccountStore(db, sqlc.Queries{}),
+		messages: sqlite.NewMessageStore(db, sqlc.Queries{}),
+		search:   sqlite.NewSearchStore(db),
+		account:  testAccount("me@stint.dev"),
+	}
+	f.thread = domain.Thread{ID: uuid.NewV7(), AccountID: f.account.ID}
+
+	require.NoError(t, f.accounts.CreateAccount(t.Context(), f.account))
+	require.NoError(t, f.messages.CreateThread(t.Context(), f.thread))
+
+	return f
+}
+
+func testAccount(email string) domain.Account {
+	return domain.Account{
+		ID:           uuid.NewV7(),
+		Email:        email,
+		IMAPHost:     "imap.stint.dev",
+		IMAPPort:     993,
+		IMAPSecurity: domain.IMAPSecurityTLS,
+		Username:     email,
+		CreatedAt:    time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC),
+	}
+}
+
+func (f fixture) testMessage(subject string, receivedAt time.Time) domain.Message {
+	return domain.Message{
+		AccountID: f.account.ID,
+		ThreadID:  f.thread.ID,
+		Subject:   subject,
+		Addresses: []domain.Address{
+			{Kind: domain.AddressKindFrom, Email: "lena@nordicstudio.co", Name: "Lena Hoffmann"},
+			{Kind: domain.AddressKindTo, Email: "me@stint.dev"},
+		},
+		Roles:      []domain.MailboxRole{domain.MailboxRoleInbox},
+		ReceivedAt: receivedAt,
+		Size:       1024,
+	}
+}
+
+func (f fixture) createMessage(t *testing.T, message domain.Message) domain.MessageID {
+	t.Helper()
+
+	id, err := f.messages.CreateMessage(t.Context(), message)
+	require.NoError(t, err)
+
+	return id
+}
+
+func TestMigrateFreshFile(t *testing.T) {
+	ctx := context.Background()
+	db := openTestDB(t)
+
+	var tables []string
+	rows, err := sqlite.Writer(db).QueryContext(ctx, `SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'messages_fts_%' ORDER BY name`)
+	require.NoError(t, err)
+	for rows.Next() {
+		var name string
+		require.NoError(t, rows.Scan(&name))
+		tables = append(tables, name)
+	}
+	require.NoError(t, rows.Err())
+	require.NoError(t, rows.Close())
+
+	require.Equal(t, []string{
+		"accounts", "goose_db_version", "locations", "mailboxes", "message_addresses",
+		"message_bodies", "message_roles", "messages", "messages_fts", "threads",
+	}, tables)
+
+	require.NoError(t, sqlite.Migrate(ctx, db), "a second run applies nothing")
+}
+
+func TestOpenPragmas(t *testing.T) {
+	ctx := context.Background()
+	db := openTestDB(t)
+
+	for name, pool := range map[string]interface {
+		QueryRowContext(context.Context, string, ...any) *sql.Row
+	}{"writer": sqlite.Writer(db), "reader": sqlite.Reader(db)} {
+		var mode string
+		require.NoError(t, pool.QueryRowContext(ctx, `PRAGMA journal_mode`).Scan(&mode), name)
+		require.Equal(t, "wal", mode, name)
+
+		var foreignKeys, busyTimeout int
+		require.NoError(t, pool.QueryRowContext(ctx, `PRAGMA foreign_keys`).Scan(&foreignKeys), name)
+		require.Equal(t, 1, foreignKeys, name)
+		require.NoError(t, pool.QueryRowContext(ctx, `PRAGMA busy_timeout`).Scan(&busyTimeout), name)
+		require.Positive(t, busyTimeout, name)
+	}
+
+	_, err := sqlite.Reader(db).ExecContext(ctx, `DELETE FROM accounts`)
+	require.Error(t, err, "readers are read-only")
+}
+
+func TestWithTxRollsBack(t *testing.T) {
+	f := newFixture(t)
+	other := testAccount("other@stint.dev")
+
+	err := f.db.WithTx(t.Context(), func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(t.Context(), `DELETE FROM accounts`)
+		require.NoError(t, err)
+
+		return domain.ErrAccountNotFound
+	})
+	require.ErrorIs(t, err, domain.ErrAccountNotFound)
+
+	require.NoError(t, f.accounts.CreateAccount(t.Context(), other))
+	accounts, err := f.accounts.ListAccounts(t.Context())
+	require.NoError(t, err)
+	require.Len(t, accounts, 2)
+}

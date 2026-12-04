@@ -1,0 +1,340 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strings"
+	"time"
+	"uuid"
+
+	"github.com/tuanvumaihuynh/inbie/internal/domain"
+	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqlc"
+	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/sqltype"
+)
+
+// MessageStore keeps threads, messages, their bodies, and where they live on the server.
+type MessageStore struct {
+	db      *DB
+	queries sqlc.Queries
+}
+
+// NewMessageStore creates a MessageStore on db.
+func NewMessageStore(db *DB, queries sqlc.Queries) *MessageStore {
+	return &MessageStore{db: db, queries: queries}
+}
+
+// CreateThread stores thread. It returns domain.ErrAccountNotFound when the account is
+// gone.
+func (s *MessageStore) CreateThread(ctx context.Context, thread domain.Thread) error {
+	err := s.queries.ThreadCreate(ctx, s.db.writer, sqlc.ThreadCreateParams{
+		ID:            sqltype.UUID(thread.ID),
+		AccountID:     sqltype.UUID(thread.AccountID),
+		GmailThreadID: thread.GmailThreadID,
+	})
+	if err != nil {
+		if isForeignKeyError(err) {
+			return domain.ErrAccountNotFound
+		}
+
+		return fmt.Errorf("create thread: %w", err)
+	}
+
+	return nil
+}
+
+// GetThreadByGmailID returns the thread of the account with accountID that has Gmail's
+// thread ID gmailThreadID, or domain.ErrThreadNotFound.
+func (s *MessageStore) GetThreadByGmailID(ctx context.Context, accountID uuid.UUID, gmailThreadID int64) (domain.Thread, error) {
+	row, err := s.queries.ThreadGetByGmailID(ctx, s.db.reader, sqlc.ThreadGetByGmailIDParams{
+		AccountID:     sqltype.UUID(accountID),
+		GmailThreadID: &gmailThreadID,
+	})
+	if err != nil {
+		if isNoRowsError(err) {
+			return domain.Thread{}, domain.ErrThreadNotFound
+		}
+
+		return domain.Thread{}, fmt.Errorf("get thread by gmail id: %w", err)
+	}
+
+	return threadFromRow(row), nil
+}
+
+// CreateMessage stores message with its addresses and roles and returns its new ID,
+// made from message.ReceivedAt; message.ID is ignored. It returns
+// domain.ErrMessageExists when the account already has its Gmail message ID, and
+// domain.ErrThreadNotFound when its thread is gone.
+func (s *MessageStore) CreateMessage(ctx context.Context, message domain.Message) (domain.MessageID, error) {
+	var id domain.MessageID
+	err := s.db.WithTx(ctx, func(tx *sql.Tx) error {
+		last, err := s.queries.MessageGetLastIDBetween(ctx, tx, sqlc.MessageGetLastIDBetweenParams{
+			FirstID: int64(domain.FirstMessageID(message.ReceivedAt)),
+			EndID:   int64(domain.FirstMessageID(message.ReceivedAt.Add(time.Second))),
+		})
+		if err != nil {
+			return fmt.Errorf("get last message id: %w", err)
+		}
+
+		id = domain.NextMessageID(message.ReceivedAt, domain.MessageID(last))
+
+		err = s.queries.MessageCreate(ctx, tx, sqlc.MessageCreateParams{
+			Rowid:          int64(id),
+			AccountID:      sqltype.UUID(message.AccountID),
+			ThreadID:       sqltype.UUID(message.ThreadID),
+			GmailMessageID: message.GmailMessageID,
+			MessageID:      message.MessageIDHeader,
+			InReplyTo:      message.InReplyTo,
+			ReferenceIds:   strings.Join(message.References, " "),
+			Subject:        message.Subject,
+			FromText:       message.FromText(),
+			ToText:         message.ToText(),
+			SentAt:         (*sqltype.Time)(message.SentAt),
+			ReceivedAt:     sqltype.Time(message.ReceivedAt),
+			Size:           message.Size,
+			Seen:           message.Flags.Seen,
+			Flagged:        message.Flags.Flagged,
+			HasAttachments: message.HasAttachments,
+		})
+		if err != nil {
+			if isConstraintError(err) {
+				return domain.ErrMessageExists
+			}
+
+			if isForeignKeyError(err) {
+				return domain.ErrThreadNotFound
+			}
+
+			return fmt.Errorf("create message: %w", err)
+		}
+
+		positions := map[domain.AddressKind]int64{}
+		for _, address := range message.Addresses {
+			err := s.queries.MessageAddressCreate(ctx, tx, sqlc.MessageAddressCreateParams{
+				MessageRowid: int64(id),
+				Kind:         string(address.Kind),
+				Position:     positions[address.Kind],
+				Email:        strings.ToLower(address.Email),
+				Name:         address.Name,
+			})
+			if err != nil {
+				return fmt.Errorf("create message address: %w", err)
+			}
+
+			positions[address.Kind]++
+		}
+
+		if err := s.createRoles(ctx, tx, id, message.Roles); err != nil {
+			return err
+		}
+
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	return id, nil
+}
+
+// GetMessageByID returns the message with id, with its addresses and roles, or
+// domain.ErrMessageNotFound.
+func (s *MessageStore) GetMessageByID(ctx context.Context, id domain.MessageID) (domain.Message, error) {
+	var message domain.Message
+	err := s.db.withReadTx(ctx, func(tx *sql.Tx) error {
+		row, err := s.queries.MessageGetByID(ctx, tx, int64(id))
+		if err != nil {
+			if isNoRowsError(err) {
+				return domain.ErrMessageNotFound
+			}
+
+			return fmt.Errorf("get message by id: %w", err)
+		}
+
+		addresses, err := s.queries.MessageAddressListByMessage(ctx, tx, int64(id))
+		if err != nil {
+			return fmt.Errorf("list message addresses: %w", err)
+		}
+
+		roles, err := s.queries.MessageRoleListByMessage(ctx, tx, int64(id))
+		if err != nil {
+			return fmt.Errorf("list message roles: %w", err)
+		}
+
+		message = messageFromRows(row, addresses, roles)
+
+		return nil
+	})
+
+	return message, err
+}
+
+// UpdateMessageFlags replaces the flags of the message with id, or returns
+// domain.ErrMessageNotFound.
+func (s *MessageStore) UpdateMessageFlags(ctx context.Context, id domain.MessageID, flags domain.MessageFlags) error {
+	n, err := s.queries.MessageUpdateFlags(ctx, s.db.writer, sqlc.MessageUpdateFlagsParams{
+		Rowid:   int64(id),
+		Seen:    flags.Seen,
+		Flagged: flags.Flagged,
+	})
+	if err != nil {
+		return fmt.Errorf("update message flags: %w", err)
+	}
+
+	if n == 0 {
+		return domain.ErrMessageNotFound
+	}
+
+	return nil
+}
+
+// SetMessageRoles replaces the roles of the message with id, or returns
+// domain.ErrMessageNotFound.
+func (s *MessageStore) SetMessageRoles(ctx context.Context, id domain.MessageID, roles []domain.MailboxRole) error {
+	return s.db.WithTx(ctx, func(tx *sql.Tx) error {
+		if err := s.queries.MessageRoleDeleteByMessage(ctx, tx, int64(id)); err != nil {
+			return fmt.Errorf("delete message roles: %w", err)
+		}
+
+		return s.createRoles(ctx, tx, id, roles)
+	})
+}
+
+func (s *MessageStore) createRoles(ctx context.Context, tx *sql.Tx, id domain.MessageID, roles []domain.MailboxRole) error {
+	for _, role := range roles {
+		err := s.queries.MessageRoleCreate(ctx, tx, sqlc.MessageRoleCreateParams{
+			MessageRowid: int64(id),
+			Role:         string(role),
+		})
+		if err != nil {
+			if isForeignKeyError(err) {
+				return domain.ErrMessageNotFound
+			}
+
+			return fmt.Errorf("create message role: %w", err)
+		}
+	}
+
+	return nil
+}
+
+// DeleteMessage deletes the message with id, with its body, addresses, roles, and
+// locations, or returns domain.ErrMessageNotFound.
+func (s *MessageStore) DeleteMessage(ctx context.Context, id domain.MessageID) error {
+	n, err := s.queries.MessageDelete(ctx, s.db.writer, int64(id))
+	if err != nil {
+		return fmt.Errorf("delete message: %w", err)
+	}
+
+	if n == 0 {
+		return domain.ErrMessageNotFound
+	}
+
+	return nil
+}
+
+// PutMessageBody stores body, replacing the message's earlier body. It returns
+// domain.ErrMessageNotFound when the message is gone.
+func (s *MessageStore) PutMessageBody(ctx context.Context, body domain.MessageBody) error {
+	err := s.queries.MessageBodyUpsert(ctx, s.db.writer, sqlc.MessageBodyUpsertParams{
+		MessageRowid: int64(body.MessageID),
+		Text:         body.Text,
+		Quoted:       body.Quoted,
+		Attachments:  strings.Join(body.Attachments, "\n"),
+		Html:         body.HTML,
+	})
+	if err != nil {
+		if isForeignKeyError(err) {
+			return domain.ErrMessageNotFound
+		}
+
+		return fmt.Errorf("put message body: %w", err)
+	}
+
+	return nil
+}
+
+// GetMessageBody returns the body of the message with id, or
+// domain.ErrMessageBodyNotFound when it has not been fetched.
+func (s *MessageStore) GetMessageBody(ctx context.Context, id domain.MessageID) (domain.MessageBody, error) {
+	row, err := s.queries.MessageBodyGetByMessage(ctx, s.db.reader, int64(id))
+	if err != nil {
+		if isNoRowsError(err) {
+			return domain.MessageBody{}, domain.ErrMessageBodyNotFound
+		}
+
+		return domain.MessageBody{}, fmt.Errorf("get message body: %w", err)
+	}
+
+	return messageBodyFromRow(row), nil
+}
+
+// DeleteMessageBody deletes the body of the message with id, which stays searchable by
+// its headers. It returns domain.ErrMessageBodyNotFound when there is none.
+func (s *MessageStore) DeleteMessageBody(ctx context.Context, id domain.MessageID) error {
+	n, err := s.queries.MessageBodyDelete(ctx, s.db.writer, int64(id))
+	if err != nil {
+		return fmt.Errorf("delete message body: %w", err)
+	}
+
+	if n == 0 {
+		return domain.ErrMessageBodyNotFound
+	}
+
+	return nil
+}
+
+// AddLocation records that a mailbox holds a message at a UID. It returns
+// domain.ErrLocationExists when that UID already holds a message.
+func (s *MessageStore) AddLocation(ctx context.Context, location domain.Location) error {
+	err := s.queries.LocationCreate(ctx, s.db.writer, sqlc.LocationCreateParams{
+		MailboxID:    sqltype.UUID(location.MailboxID),
+		Uid:          location.UID,
+		MessageRowid: int64(location.MessageID),
+	})
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.ErrLocationExists
+		}
+
+		return fmt.Errorf("add location: %w", err)
+	}
+
+	return nil
+}
+
+// GetMessageIDByLocation returns the ID of the message at uid in the mailbox with
+// mailboxID, or domain.ErrLocationNotFound.
+func (s *MessageStore) GetMessageIDByLocation(ctx context.Context, mailboxID uuid.UUID, uid int64) (domain.MessageID, error) {
+	id, err := s.queries.LocationGetMessageID(ctx, s.db.reader, sqlc.LocationGetMessageIDParams{
+		MailboxID: sqltype.UUID(mailboxID),
+		Uid:       uid,
+	})
+	if err != nil {
+		if isNoRowsError(err) {
+			return 0, domain.ErrLocationNotFound
+		}
+
+		return 0, fmt.Errorf("get message id by location: %w", err)
+	}
+
+	return domain.MessageID(id), nil
+}
+
+// DeleteLocation forgets the message at uid in the mailbox with mailboxID, or returns
+// domain.ErrLocationNotFound. The message stays.
+func (s *MessageStore) DeleteLocation(ctx context.Context, mailboxID uuid.UUID, uid int64) error {
+	n, err := s.queries.LocationDelete(ctx, s.db.writer, sqlc.LocationDeleteParams{
+		MailboxID: sqltype.UUID(mailboxID),
+		Uid:       uid,
+	})
+	if err != nil {
+		return fmt.Errorf("delete location: %w", err)
+	}
+
+	if n == 0 {
+		return domain.ErrLocationNotFound
+	}
+
+	return nil
+}

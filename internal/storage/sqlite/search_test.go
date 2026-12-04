@@ -1,0 +1,289 @@
+package sqlite_test
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/tuanvumaihuynh/inbie/internal/domain"
+)
+
+type searchFixture struct {
+	fixture
+	invoice, reply, newsletter, trashed, quoted domain.MessageID
+}
+
+func newSearchFixture(t *testing.T) searchFixture {
+	t.Helper()
+
+	f := searchFixture{fixture: newFixture(t)}
+	ctx := t.Context()
+
+	invoice := f.testMessage("Invoice for December", testTime(0))
+	invoice.HasAttachments = true
+	f.invoice = f.createMessage(t, invoice)
+	require.NoError(t, f.messages.PutMessageBody(ctx, domain.MessageBody{
+		MessageID:   f.invoice,
+		Text:        "The license key for your MacBook.",
+		Attachments: []string{"invoice-2026-12.pdf"},
+	}))
+
+	reply := f.testMessage("Re: Invoice for December", testTime(1))
+	reply.Addresses = []domain.Address{
+		{Kind: domain.AddressKindFrom, Email: "me@stint.dev", Name: "Vux"},
+		{Kind: domain.AddressKindTo, Email: "lena@nordicstudio.co", Name: "Lena Hoffmann"},
+	}
+	reply.Roles = []domain.MailboxRole{domain.MailboxRoleSent}
+	reply.Flags.Seen = true
+	f.reply = f.createMessage(t, reply)
+	require.NoError(t, f.messages.PutMessageBody(ctx, domain.MessageBody{
+		MessageID: f.reply,
+		Text:      "Thanks, got it.",
+		Quoted:    "The license key for your MacBook.",
+	}))
+
+	newsletter := f.testMessage("Weekly newsletter", testTime(2))
+	newsletter.Addresses = []domain.Address{
+		{Kind: domain.AddressKindFrom, Email: "news@substack.com"},
+		{Kind: domain.AddressKindTo, Email: "me@stint.dev"},
+		{Kind: domain.AddressKindDeliveredTo, Email: "support@stint.dev"},
+	}
+	newsletter.Flags.Seen = true
+	f.newsletter = f.createMessage(t, newsletter)
+	require.NoError(t, f.messages.PutMessageBody(ctx, domain.MessageBody{MessageID: f.newsletter, Text: "Three invoices to read."}))
+
+	trashed := f.testMessage("Cheap license", testTime(3))
+	trashed.Roles = []domain.MailboxRole{domain.MailboxRoleTrash}
+	f.trashed = f.createMessage(t, trashed)
+
+	quoted := f.testMessage(`He said "hi" AND left`, testTime(4))
+	quoted.Addresses = []domain.Address{
+		{Kind: domain.AddressKindFrom, Email: "alice.support@stint.dev.example", Name: "Alice"},
+		{Kind: domain.AddressKindTo, Email: "me@stint.dev"},
+	}
+	quoted.Flags.Flagged = true
+	f.quoted = f.createMessage(t, quoted)
+
+	return f
+}
+
+func TestSearchMessages(t *testing.T) {
+	f := newSearchFixture(t)
+	role := func(r domain.MailboxRole) *domain.MailboxRole { return &r }
+	boolPtr := func(b bool) *bool { return &b }
+	at := func(minutes int) *time.Time { tm := testTime(minutes); return &tm }
+
+	tests := []struct {
+		name   string
+		filter domain.SearchFilter
+		want   []domain.MessageID
+	}{
+		{
+			name:   "no filter leaves trash out",
+			filter: domain.SearchFilter{},
+			want:   []domain.MessageID{f.quoted, f.newsletter, f.reply, f.invoice},
+		},
+		{
+			name:   "a word is a prefix",
+			filter: domain.SearchFilter{Words: []string{"invoice"}},
+			want:   []domain.MessageID{f.newsletter, f.reply, f.invoice},
+		},
+		{
+			name:   "every word must match",
+			filter: domain.SearchFilter{Words: []string{"inv", "dec"}},
+			want:   []domain.MessageID{f.reply, f.invoice},
+		},
+		{
+			name:   "accents and case fold",
+			filter: domain.SearchFilter{Words: []string{"MÁCBOOK"}},
+			want:   []domain.MessageID{f.reply, f.invoice},
+		},
+		{
+			name:   "a phrase matches in order",
+			filter: domain.SearchFilter{Phrases: []string{"license key"}},
+			want:   []domain.MessageID{f.reply, f.invoice},
+		},
+		{
+			name:   "a phrase out of order matches nothing",
+			filter: domain.SearchFilter{Phrases: []string{"key license"}},
+			want:   []domain.MessageID{},
+		},
+		{
+			name:   "a phrase is not a prefix",
+			filter: domain.SearchFilter{Phrases: []string{"invoice"}},
+			want:   []domain.MessageID{f.reply, f.invoice},
+		},
+		{
+			name:   "negation with words",
+			filter: domain.SearchFilter{Words: []string{"invoice"}, NotWords: []string{"thanks"}},
+			want:   []domain.MessageID{f.newsletter, f.invoice},
+		},
+		{
+			name:   "negation alone",
+			filter: domain.SearchFilter{NotWords: []string{"newsletter", "thanks"}},
+			want:   []domain.MessageID{f.quoted, f.invoice},
+		},
+		{
+			name:   "subject column",
+			filter: domain.SearchFilter{ColumnWords: []domain.ColumnWord{{Column: domain.SearchColumnSubject, Word: "invoice"}}},
+			want:   []domain.MessageID{f.reply, f.invoice},
+		},
+		{
+			name:   "from column",
+			filter: domain.SearchFilter{ColumnWords: []domain.ColumnWord{{Column: domain.SearchColumnFrom, Word: "lena"}}},
+			want:   []domain.MessageID{f.invoice},
+		},
+		{
+			name:   "to column",
+			filter: domain.SearchFilter{ColumnWords: []domain.ColumnWord{{Column: domain.SearchColumnTo, Word: "support"}}},
+			want:   []domain.MessageID{f.newsletter},
+		},
+		{
+			name:   "from column matches part of an address",
+			filter: domain.SearchFilter{ColumnWords: []domain.ColumnWord{{Column: domain.SearchColumnFrom, Word: "support"}}},
+			want:   []domain.MessageID{f.quoted},
+		},
+		{
+			name:   "attachments column",
+			filter: domain.SearchFilter{ColumnWords: []domain.ColumnWord{{Column: domain.SearchColumnAttachments, Word: "pdf"}}},
+			want:   []domain.MessageID{f.invoice},
+		},
+		{
+			name:   "whole from address",
+			filter: domain.SearchFilter{From: []string{"Lena@NordicStudio.co"}},
+			want:   []domain.MessageID{f.invoice},
+		},
+		{
+			name:   "whole to address includes the receiving address",
+			filter: domain.SearchFilter{To: []string{"support@stint.dev"}},
+			want:   []domain.MessageID{f.newsletter},
+		},
+		{
+			name:   "whole from and to addresses",
+			filter: domain.SearchFilter{From: []string{"me@stint.dev"}, To: []string{"lena@nordicstudio.co"}},
+			want:   []domain.MessageID{f.reply},
+		},
+		{
+			name:   "whole to address with other filters",
+			filter: domain.SearchFilter{To: []string{"me@stint.dev"}, Seen: boolPtr(false), NotWords: []string{"hi"}},
+			want:   []domain.MessageID{f.invoice},
+		},
+		{
+			name:   "whole address anywhere",
+			filter: domain.SearchFilter{From: []string{"lena@nordicstudio.co"}, Anywhere: true},
+			want:   []domain.MessageID{f.trashed, f.invoice},
+		},
+		{
+			name:   "whole address with words",
+			filter: domain.SearchFilter{Words: []string{"invoice"}, To: []string{"lena@nordicstudio.co"}},
+			want:   []domain.MessageID{f.reply},
+		},
+		{
+			name:   "has attachment",
+			filter: domain.SearchFilter{HasAttachment: true},
+			want:   []domain.MessageID{f.invoice},
+		},
+		{
+			name:   "unread",
+			filter: domain.SearchFilter{Seen: boolPtr(false)},
+			want:   []domain.MessageID{f.quoted, f.invoice},
+		},
+		{
+			name:   "read",
+			filter: domain.SearchFilter{Seen: boolPtr(true)},
+			want:   []domain.MessageID{f.newsletter, f.reply},
+		},
+		{
+			name:   "flagged",
+			filter: domain.SearchFilter{Flagged: true},
+			want:   []domain.MessageID{f.quoted},
+		},
+		{
+			name:   "mailbox role",
+			filter: domain.SearchFilter{Words: []string{"invoice"}, Role: role(domain.MailboxRoleSent)},
+			want:   []domain.MessageID{f.reply},
+		},
+		{
+			name:   "trash",
+			filter: domain.SearchFilter{Words: []string{"license"}, Role: role(domain.MailboxRoleTrash)},
+			want:   []domain.MessageID{f.trashed},
+		},
+		{
+			name:   "anywhere",
+			filter: domain.SearchFilter{Words: []string{"license"}, Anywhere: true},
+			want:   []domain.MessageID{f.trashed, f.reply, f.invoice},
+		},
+		{
+			name:   "after is inclusive",
+			filter: domain.SearchFilter{After: at(2)},
+			want:   []domain.MessageID{f.quoted, f.newsletter},
+		},
+		{
+			name:   "before is exclusive",
+			filter: domain.SearchFilter{Words: []string{"invoice"}, Before: at(2)},
+			want:   []domain.MessageID{f.reply, f.invoice},
+		},
+		{
+			name:   "quotes and operators are plain words",
+			filter: domain.SearchFilter{Words: []string{`"hi"`, "AND"}},
+			want:   []domain.MessageID{f.quoted},
+		},
+		{
+			name:   "a word of only punctuation matches nothing",
+			filter: domain.SearchFilter{Words: []string{"-"}},
+			want:   []domain.MessageID{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.filter.Limit = 50
+
+			got, err := f.search.SearchMessages(t.Context(), tt.filter)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestSearchMessagesPaging(t *testing.T) {
+	f := newFixture(t)
+
+	var ids []domain.MessageID
+	for i := range 7 {
+		ids = append(ids, f.createMessage(t, f.testMessage("page", testTime(i))))
+	}
+	slices.Reverse(ids)
+
+	for _, filter := range []domain.SearchFilter{{Words: []string{"page"}}, {From: []string{"lena@nordicstudio.co"}}, {}} {
+		var got []domain.MessageID
+		filter.Limit = 3
+		for {
+			page, err := f.search.SearchMessages(t.Context(), filter)
+			require.NoError(t, err)
+			got = append(got, page...)
+
+			if len(page) < filter.Limit {
+				break
+			}
+
+			filter.Cursor = &page[len(page)-1]
+		}
+
+		require.Equal(t, ids, got)
+	}
+}
+
+func TestSearchMessagesInvalid(t *testing.T) {
+	f := newFixture(t)
+
+	_, err := f.search.SearchMessages(t.Context(), domain.SearchFilter{Words: []string{"a"}})
+	require.Error(t, err)
+
+	_, err = f.search.SearchMessages(t.Context(), domain.SearchFilter{
+		ColumnWords: []domain.ColumnWord{{Column: "body", Word: "a"}},
+		Limit:       10,
+	})
+	require.Error(t, err)
+}

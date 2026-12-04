@@ -1,0 +1,139 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/url"
+
+	sqlitedriver "modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+)
+
+// readerConns is how many connections read at once. SQLite in WAL mode lets them read
+// while the writer writes.
+const readerConns = 4
+
+// DB is one SQLite file opened twice: one connection that writes, because SQLite takes
+// one writer at a time, and a pool of connections that only read.
+type DB struct {
+	writer *sql.DB
+	reader *sql.DB
+}
+
+// Open opens the database file at path, creating it when missing.
+func Open(ctx context.Context, path string) (*DB, error) {
+	writer, err := openPool(ctx, path, 1, url.Values{"_txlock": {"immediate"}})
+	if err != nil {
+		return nil, fmt.Errorf("open writer: %w", err)
+	}
+
+	reader, err := openPool(ctx, path, readerConns, url.Values{"_pragma": {"query_only(1)"}})
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("open readers: %w", err), writer.Close())
+	}
+
+	return &DB{writer: writer, reader: reader}, nil
+}
+
+func openPool(ctx context.Context, path string, conns int, extra url.Values) (*sql.DB, error) {
+	params := url.Values{"_pragma": {
+		"busy_timeout(5000)",
+		"journal_mode(WAL)",
+		"synchronous(NORMAL)",
+		"foreign_keys(1)",
+	}}
+	for k, v := range extra {
+		params[k] = append(params[k], v...)
+	}
+
+	pool, err := sql.Open("sqlite", "file:"+path+"?"+params.Encode())
+	if err != nil {
+		return nil, fmt.Errorf("open: %w", err)
+	}
+
+	pool.SetMaxOpenConns(conns)
+	pool.SetMaxIdleConns(conns)
+	pool.SetConnMaxIdleTime(0)
+	pool.SetConnMaxLifetime(0)
+
+	if err := pool.PingContext(ctx); err != nil {
+		return nil, errors.Join(fmt.Errorf("ping: %w", err), pool.Close())
+	}
+
+	return pool, nil
+}
+
+// Close closes every connection.
+func (db *DB) Close() error {
+	return errors.Join(db.reader.Close(), db.writer.Close())
+}
+
+// WithTx runs txFunc in a write transaction. It commits when txFunc returns nil and
+// rolls back otherwise.
+func (db *DB) WithTx(ctx context.Context, txFunc func(*sql.Tx) error) (err error) {
+	tx, err := db.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			if rbErr := tx.Rollback(); !errors.Is(rbErr, sql.ErrTxDone) {
+				err = errors.Join(err, rbErr)
+			}
+		}
+	}()
+
+	if err = txFunc(tx); err != nil {
+		return err
+	}
+
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("commit transaction: %w", err)
+	}
+
+	return nil
+}
+
+// isNoRowsError reports whether err is database/sql's "no rows" error.
+func isNoRowsError(err error) bool {
+	return errors.Is(err, sql.ErrNoRows)
+}
+
+// isConstraintError reports whether err is a broken UNIQUE or PRIMARY KEY constraint.
+func isConstraintError(err error) bool {
+	var sqliteErr *sqlitedriver.Error
+	if !errors.As(err, &sqliteErr) {
+		return false
+	}
+
+	code := sqliteErr.Code()
+
+	return code == sqlite3.SQLITE_CONSTRAINT_UNIQUE || code == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY
+}
+
+// isForeignKeyError reports whether err is a broken FOREIGN KEY constraint.
+func isForeignKeyError(err error) bool {
+	var sqliteErr *sqlitedriver.Error
+	if !errors.As(err, &sqliteErr) {
+		return false
+	}
+
+	return sqliteErr.Code() == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY
+}
+
+// withReadTx runs txFunc in a read transaction, so its queries see one snapshot.
+func (db *DB) withReadTx(ctx context.Context, txFunc func(*sql.Tx) error) (err error) {
+	tx, err := db.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return fmt.Errorf("begin read transaction: %w", err)
+	}
+	defer func() {
+		if rbErr := tx.Rollback(); !errors.Is(rbErr, sql.ErrTxDone) {
+			err = errors.Join(err, rbErr)
+		}
+	}()
+
+	return txFunc(tx)
+}
