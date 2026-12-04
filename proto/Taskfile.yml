@@ -5,6 +5,7 @@ env:
 
 vars:
   BUF: go tool -modfile=../tools/go.mod buf
+  SWIFT_OUT: ../macos/InbieKit/Sources/InbieKit/Generated
 
 tasks:
   gen:
@@ -15,7 +16,7 @@ tasks:
       - inbie/**/*.proto
     generates:
       - gen/go/**/*.go
-      - gen/swift/**/*.swift
+      - '{{.SWIFT_OUT}}/**/*.swift'
     cmds:
       - '{{.BUF}} generate'
 
@@ -46,6 +47,6 @@ tasks:
       - task: lint
       - '{{.BUF}} format --diff --exit-code'
       - '{{.BUF}} generate'
-      - git diff --exit-code -- gen && test -z "$(git status --porcelain -- gen)"
+      - git diff --exit-code -- gen {{.SWIFT_OUT}} && test -z "$(git status --porcelain -- gen {{.SWIFT_OUT}})"
       - task: build
       - task: tidy

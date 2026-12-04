@@ -5,12 +5,14 @@ on:
     branches: [main]
     paths:
       - 'proto/**'
+      - 'macos/InbieKit/Sources/InbieKit/Generated/**'
       - 'tools/**'
       - '.github/workflows/proto-ci.yaml'
   push:
     branches: [main]
     paths:
       - 'proto/**'
+      - 'macos/InbieKit/Sources/InbieKit/Generated/**'
       - 'tools/**'
       - '.github/workflows/proto-ci.yaml'
 

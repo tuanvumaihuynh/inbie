@@ -13,10 +13,10 @@ plugins:
     out: gen/go
     opt: paths=source_relative
   - remote: buf.build/apple/swift
-    out: gen/swift
+    out: ../macos/InbieKit/Sources/InbieKit/Generated
     opt: Visibility=Public
   - remote: buf.build/connectrpc/swift
-    out: gen/swift
+    out: ../macos/InbieKit/Sources/InbieKit/Generated
     opt:
       - GenerateAsyncMethods=true
       - GenerateCallbackMethods=false
