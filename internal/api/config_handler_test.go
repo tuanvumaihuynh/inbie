@@ -20,11 +20,11 @@ type failingConfigService struct {
 	err error
 }
 
-func (f failingConfigService) PutSpace(string, config.Space) error {
+func (f failingConfigService) PutSpace(context.Context, config.Space) error {
 	return f.err
 }
 
-func (f failingConfigService) DeleteSpace(string) error {
+func (f failingConfigService) DeleteSpace(context.Context, string) error {
 	return f.err
 }
 

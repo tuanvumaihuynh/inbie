@@ -28,13 +28,13 @@ func TestLoadReadsEverySection(t *testing.T) {
 	require.Empty(t, problems)
 	require.Equal(t, config.Config{
 		Spaces: map[string]config.Space{
-			"work": {Color: "blue", Symbol: "briefcase", Aliases: []string{"hello@app1.com", "billing@app1.com"}},
+			"work": {ID: "work", Color: "blue", Symbol: "briefcase", Aliases: []string{"hello@app1.com", "billing@app1.com"}},
 		},
 		Splits: map[string]config.Split{
-			"feeds": {From: []string{"*@substack.com", "noreply@*"}},
+			"feeds": {ID: "feeds", From: []string{"*@substack.com", "noreply@*"}},
 		},
 		Grants: map[string]config.Grant{
-			"claude-code": {Spaces: []string{"work"}},
+			"claude-code": {ID: "claude-code", Spaces: []string{"work"}},
 		},
 	}, cfg)
 }
@@ -61,6 +61,11 @@ func TestLoadReportsProblemsWithLines(t *testing.T) {
 			name: "unknown key",
 			data: "[spaces.work]\ncolour = \"blue\"\n",
 			want: []config.Problem{{Severity: config.SeverityError, Line: 2, Column: 1, Message: "unknown key spaces.work.colour"}},
+		},
+		{
+			name: "an ID is not a key",
+			data: "[splits.feeds]\nid = \"other\"\nfrom = [\"a@b.com\"]\n",
+			want: []config.Problem{{Severity: config.SeverityError, Line: 2, Column: 1, Message: "unknown key splits.feeds.id"}},
 		},
 		{
 			name: "bad color and missing aliases",

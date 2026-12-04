@@ -24,13 +24,13 @@ type Config struct {
 type ConfigService interface {
 	Path() string
 	Current() (config.Config, []config.Problem)
-	Subscribe() (<-chan config.Loaded, func())
-	PutSpace(id string, space config.Space) error
-	DeleteSpace(id string) error
-	PutSplit(id string, split config.Split) error
-	DeleteSplit(id string) error
-	PutGrant(id string, grant config.Grant) error
-	DeleteGrant(id string) error
+	Subscribe(ctx context.Context) <-chan config.Loaded
+	PutSpace(ctx context.Context, space config.Space) error
+	DeleteSpace(ctx context.Context, id string) error
+	PutSplit(ctx context.Context, split config.Split) error
+	DeleteSplit(ctx context.Context, id string) error
+	PutGrant(ctx context.Context, grant config.Grant) error
+	DeleteGrant(ctx context.Context, id string) error
 }
 
 // Service serves the core's Connect API on a Unix socket.

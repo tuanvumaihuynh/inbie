@@ -113,9 +113,9 @@ func (s *Service) Current() (Config, []Problem) {
 }
 
 // Subscribe returns a channel that holds the current state at once and then the latest
-// state after each load, and a function that unsubscribes and closes the channel. A
-// subscriber that falls behind gets only the newest state, so it may miss a load.
-func (s *Service) Subscribe() (<-chan Loaded, func()) {
+// state after each load. A subscriber that falls behind gets only the newest state, so it
+// may miss a load. The subscription ends and the channel closes when ctx ends.
+func (s *Service) Subscribe(ctx context.Context) <-chan Loaded {
 	ch := make(chan Loaded, 1)
 
 	s.mu.Lock()
@@ -123,70 +123,67 @@ func (s *Service) Subscribe() (<-chan Loaded, func()) {
 	s.subscribers[ch] = struct{}{}
 	s.mu.Unlock()
 
-	var once sync.Once
-	unsubscribe := func() {
-		once.Do(func() {
-			s.mu.Lock()
-			delete(s.subscribers, ch)
-			s.mu.Unlock()
+	context.AfterFunc(ctx, func() {
+		s.mu.Lock()
+		delete(s.subscribers, ch)
+		s.mu.Unlock()
 
-			close(ch)
-		})
-	}
+		close(ch)
+	})
 
-	return ch, unsubscribe
+	return ch
 }
 
 // Write applies the edits to the file as it is on disk now and replaces it in one step.
 // It writes nothing when the result would have an error.
-func (s *Service) Write(edits ...Edit) error {
-	return s.edit(func(*Config, *document) ([]Edit, error) {
+func (s *Service) Write(ctx context.Context, edits ...Edit) error {
+	return s.edit(ctx, func(*Config, *document) ([]Edit, error) {
 		return edits, nil
 	})
 }
 
-// PutSpace writes the Space with the ID, replacing every field of one that exists.
-func (s *Service) PutSpace(id string, space Space) error {
-	return s.put("spaces", id, space.values(), func(cfg Config) []KeyValue {
-		return cfg.Spaces[id].values()
+// PutSpace writes the Space, replacing every field of one with the same ID.
+func (s *Service) PutSpace(ctx context.Context, space Space) error {
+	return s.put(ctx, "spaces", space.ID, space.values(), func(cfg Config) []KeyValue {
+		return cfg.Spaces[space.ID].values()
 	})
 }
 
 // DeleteSpace removes the Space with the ID.
-func (s *Service) DeleteSpace(id string) error {
-	return s.remove("spaces", id)
+func (s *Service) DeleteSpace(ctx context.Context, id string) error {
+	return s.remove(ctx, "spaces", id)
 }
 
-// PutSplit writes the split with the ID, replacing every field of one that exists.
-func (s *Service) PutSplit(id string, split Split) error {
-	return s.put("splits", id, split.values(), func(cfg Config) []KeyValue {
-		return cfg.Splits[id].values()
+// PutSplit writes the split, replacing every field of one with the same ID.
+func (s *Service) PutSplit(ctx context.Context, split Split) error {
+	return s.put(ctx, "splits", split.ID, split.values(), func(cfg Config) []KeyValue {
+		return cfg.Splits[split.ID].values()
 	})
 }
 
 // DeleteSplit removes the split with the ID.
-func (s *Service) DeleteSplit(id string) error {
-	return s.remove("splits", id)
+func (s *Service) DeleteSplit(ctx context.Context, id string) error {
+	return s.remove(ctx, "splits", id)
 }
 
-// PutGrant writes the grant with the ID, replacing every field of one that exists.
-func (s *Service) PutGrant(id string, grant Grant) error {
-	return s.put("grants", id, grant.values(), func(cfg Config) []KeyValue {
-		return cfg.Grants[id].values()
+// PutGrant writes the grant, replacing every field of one with the same ID.
+func (s *Service) PutGrant(ctx context.Context, grant Grant) error {
+	return s.put(ctx, "grants", grant.ID, grant.values(), func(cfg Config) []KeyValue {
+		return cfg.Grants[grant.ID].values()
 	})
 }
 
 // DeleteGrant removes the grant with the ID.
-func (s *Service) DeleteGrant(id string) error {
-	return s.remove("grants", id)
+func (s *Service) DeleteGrant(ctx context.Context, id string) error {
+	return s.remove(ctx, "grants", id)
 }
 
 // put turns a whole item into edits. An existing table changes only the keys whose value
 // differs, so the other lines keep their comments and layout; an empty value removes its
 // key. A new ID appends a table with the values that are not empty. When the file does
 // not decode, the current values are unknown and every key counts as changed.
-func (s *Service) put(section, id string, values []KeyValue, valuesIn func(Config) []KeyValue) error {
-	return s.edit(func(cfg *Config, doc *document) ([]Edit, error) {
+func (s *Service) put(ctx context.Context, section, id string, values []KeyValue, valuesIn func(Config) []KeyValue) error {
+	return s.edit(ctx, func(cfg *Config, doc *document) ([]Edit, error) {
 		if err := editable(doc, section, id); err != nil {
 			return nil, err
 		}
@@ -217,8 +214,8 @@ func (s *Service) put(section, id string, values []KeyValue, valuesIn func(Confi
 	})
 }
 
-func (s *Service) remove(section, id string) error {
-	return s.edit(func(_ *Config, doc *document) ([]Edit, error) {
+func (s *Service) remove(ctx context.Context, section, id string) error {
+	return s.edit(ctx, func(_ *Config, doc *document) ([]Edit, error) {
 		if err := editable(doc, section, id); err != nil {
 			return nil, err
 		}
@@ -238,11 +235,19 @@ func editable(doc *document, section, id string) error {
 // edit reads the file, builds the edits from it, and replaces it with the result, all
 // under the lock. When the file changes on disk before the replace, such as an editor
 // saving it, the edits are built again on the new version.
-func (s *Service) edit(build func(cfg *Config, doc *document) ([]Edit, error)) error {
+func (s *Service) edit(ctx context.Context, build func(cfg *Config, doc *document) ([]Edit, error)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	for range maxWriteAttempts {
+	for attempt := range maxWriteAttempts {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("write config: %w", err)
+		}
+
+		if attempt > 0 {
+			s.logger.InfoContext(ctx, "config file changed during a write, editing it again", slog.String("file", s.path))
+		}
+
 		data, err := readFile(s.path)
 		if err != nil {
 			return err
@@ -274,6 +279,8 @@ func (s *Service) edit(build func(cfg *Config, doc *document) ([]Edit, error)) e
 		s.data, s.loaded = out, true
 		s.current, s.problems = cfg, problems
 		s.notify()
+
+		s.logger.InfoContext(ctx, "config written", slog.String("file", s.path))
 
 		return nil
 	}

@@ -34,7 +34,19 @@ func Load(data []byte) (Config, []Problem) {
 		return Config{}, []Problem{{Severity: SeverityError, Message: parseErr.Error()}}
 	}
 
+	setIDs(cfg.Spaces, func(space *Space, id string) { space.ID = id })
+	setIDs(cfg.Splits, func(split *Split, id string) { split.ID = id })
+	setIDs(cfg.Grants, func(grant *Grant, id string) { grant.ID = id })
+
 	return cfg, append(keyProblems, check(cfg, doc)...)
+}
+
+// setIDs fills each rule's ID from its key.
+func setIDs[V any](rules map[string]V, set func(rule *V, id string)) {
+	for id, rule := range rules {
+		set(&rule, id)
+		rules[id] = rule
+	}
 }
 
 // checkKeyNames reports keys written in another case than their known name. The decoder

@@ -14,16 +14,17 @@ type eventHandler struct {
 }
 
 func (h eventHandler) StreamEvents(ctx context.Context, _ *inbiev1.StreamEventsRequest, stream inbiev1connect.EventServiceStreamEventsServerStream) error {
-	loads, unsubscribe := h.configService.Subscribe()
-	defer unsubscribe()
+	loads := h.configService.Subscribe(ctx)
 
 	for {
 		select {
-		case <-ctx.Done():
-			return nil
 		case <-h.stopped:
 			return nil
-		case loaded := <-loads:
+		case loaded, ok := <-loads:
+			if !ok {
+				return nil
+			}
+
 			err := stream.Send(&inbiev1.StreamEventsResponse{
 				Event: &inbiev1.StreamEventsResponse_ConfigLoaded{
 					ConfigLoaded: &inbiev1.ConfigLoaded{

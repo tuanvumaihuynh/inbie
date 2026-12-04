@@ -42,7 +42,7 @@ func TestServiceLoadsMissingFileAsEmpty(t *testing.T) {
 func TestServiceWriteEditsTheFile(t *testing.T) {
 	service, path := newService(t, "# mine\n")
 
-	err := service.Write(config.AddTable{Section: "spaces", ID: "work", Values: []config.KeyValue{
+	err := service.Write(context.Background(), config.AddTable{Section: "spaces", ID: "work", Values: []config.KeyValue{
 		{Key: "color", Value: "blue"},
 		{Key: "aliases", Value: []string{"a@x.com"}},
 	}})
@@ -59,7 +59,7 @@ func TestServiceWriteEditsTheFile(t *testing.T) {
 func TestServiceWriteRefusesAnInvalidResult(t *testing.T) {
 	service, path := newService(t, "[spaces.work]\ncolor = \"blue\"\naliases = [\"a@x.com\"]\n")
 
-	err := service.Write(config.SetValue{Section: "spaces", ID: "work", Key: "color", Value: "mauve"})
+	err := service.Write(context.Background(), config.SetValue{Section: "spaces", ID: "work", Key: "color", Value: "mauve"})
 	require.ErrorIs(t, err, config.ErrInvalid)
 
 	data, err := os.ReadFile(path)
@@ -128,70 +128,70 @@ func TestServicePutAndDelete(t *testing.T) {
 		{
 			name: "put an existing space changes only its changed keys",
 			write: func(s *config.Service) error {
-				return s.PutSpace("work", config.Space{Color: "green", Symbol: "briefcase", Aliases: []string{"a@x.com"}})
+				return s.PutSpace(context.Background(), config.Space{ID: "work", Color: "green", Symbol: "briefcase", Aliases: []string{"a@x.com"}})
 			},
 			want: strings.Replace(file, `color = "blue" # team color`, `color = "green" # team color`, 1),
 		},
 		{
 			name: "put a new alias keeps the comments in the list",
 			write: func(s *config.Service) error {
-				return s.PutSpace("work", config.Space{Color: "blue", Symbol: "briefcase", Aliases: []string{"a@x.com", "c@x.com"}})
+				return s.PutSpace(context.Background(), config.Space{ID: "work", Color: "blue", Symbol: "briefcase", Aliases: []string{"a@x.com", "c@x.com"}})
 			},
 			want: strings.Replace(file, "  \"a@x.com\", # main\n", "  \"a@x.com\", # main\n  \"c@x.com\",\n", 1),
 		},
 		{
 			name: "put an empty field removes its key",
 			write: func(s *config.Service) error {
-				return s.PutSpace("work", config.Space{Color: "blue", Aliases: []string{"a@x.com"}})
+				return s.PutSpace(context.Background(), config.Space{ID: "work", Color: "blue", Aliases: []string{"a@x.com"}})
 			},
 			want: strings.Replace(file, "symbol = \"briefcase\"\n", "", 1),
 		},
 		{
 			name: "put a missing key adds it after the last key",
 			write: func(s *config.Service) error {
-				return s.PutSpace("side", config.Space{Color: "red", Symbol: "house", Aliases: []string{"b@x.com"}})
+				return s.PutSpace(context.Background(), config.Space{ID: "side", Color: "red", Symbol: "house", Aliases: []string{"b@x.com"}})
 			},
 			want: strings.Replace(file, "aliases = [\"b@x.com\"]\n", "aliases = [\"b@x.com\"]\nsymbol = \"house\"\n", 1),
 		},
 		{
 			name: "put a new space appends a table without its empty fields",
 			write: func(s *config.Service) error {
-				return s.PutSpace("home", config.Space{Color: "teal", Aliases: []string{"c@x.com"}})
+				return s.PutSpace(context.Background(), config.Space{ID: "home", Color: "teal", Aliases: []string{"c@x.com"}})
 			},
 			want: file + "\n[spaces.home]\ncolor = \"teal\"\naliases = [\"c@x.com\"]\n",
 		},
 		{
 			name: "put a new split",
 			write: func(s *config.Service) error {
-				return s.PutSplit("feeds", config.Split{From: []string{"*@substack.com"}})
+				return s.PutSplit(context.Background(), config.Split{ID: "feeds", From: []string{"*@substack.com"}})
 			},
 			want: file + "\n[splits.feeds]\nfrom = [\"*@substack.com\"]\n",
 		},
 		{
 			name: "put a grant with otp off removes the key",
 			write: func(s *config.Service) error {
-				return s.PutGrant("agent", config.Grant{Spaces: []string{"work", "side"}})
+				return s.PutGrant(context.Background(), config.Grant{ID: "agent", Spaces: []string{"work", "side"}})
 			},
 			want: strings.Replace(file, "spaces = [\"work\"]\notp = true\n", "spaces = [\"work\", \"side\"]\n", 1),
 		},
 		{
 			name: "put the same values changes nothing",
 			write: func(s *config.Service) error {
-				return s.PutGrant("agent", config.Grant{Spaces: []string{"work"}, OTP: true})
+				return s.PutGrant(context.Background(), config.Grant{ID: "agent", Spaces: []string{"work"}, OTP: true})
 			},
 			want: file,
 		},
 		{
 			name: "delete a space removes its table and comment",
 			write: func(s *config.Service) error {
-				return s.DeleteSpace("side")
+				return s.DeleteSpace(context.Background(), "side")
 			},
 			want: strings.Replace(file, "# Old side project.\n[spaces.side]\ncolor = \"red\"\naliases = [\"b@x.com\"]\n\n", "", 1),
 		},
 		{
 			name: "delete the last table",
 			write: func(s *config.Service) error {
-				return s.DeleteGrant("agent")
+				return s.DeleteGrant(context.Background(), "agent")
 			},
 			want: strings.TrimSuffix(file, "\n[grants.agent]\nspaces = [\"work\"]\notp = true\n"),
 		},
@@ -227,7 +227,7 @@ func TestServicePutAndDeleteFailures(t *testing.T) {
 			name: "put a space with a bad color",
 			data: file,
 			write: func(s *config.Service) error {
-				return s.PutSpace("work", config.Space{Color: "mauve", Aliases: []string{"a@x.com"}})
+				return s.PutSpace(context.Background(), config.Space{ID: "work", Color: "mauve", Aliases: []string{"a@x.com"}})
 			},
 			want: config.ErrInvalid,
 		},
@@ -235,7 +235,7 @@ func TestServicePutAndDeleteFailures(t *testing.T) {
 			name: "put a space with a bad ID",
 			data: file,
 			write: func(s *config.Service) error {
-				return s.PutSpace("Work Mail", config.Space{Color: "blue", Aliases: []string{"b@x.com"}})
+				return s.PutSpace(context.Background(), config.Space{ID: "Work Mail", Color: "blue", Aliases: []string{"b@x.com"}})
 			},
 			want: config.ErrInvalid,
 		},
@@ -243,7 +243,7 @@ func TestServicePutAndDeleteFailures(t *testing.T) {
 			name: "delete a space a grant uses",
 			data: file,
 			write: func(s *config.Service) error {
-				return s.DeleteSpace("work")
+				return s.DeleteSpace(context.Background(), "work")
 			},
 			want: config.ErrInvalid,
 		},
@@ -251,7 +251,7 @@ func TestServicePutAndDeleteFailures(t *testing.T) {
 			name: "delete a missing split",
 			data: file,
 			write: func(s *config.Service) error {
-				return s.DeleteSplit("feeds")
+				return s.DeleteSplit(context.Background(), "feeds")
 			},
 			want: config.ErrTableNotFound,
 		},
@@ -259,7 +259,7 @@ func TestServicePutAndDeleteFailures(t *testing.T) {
 			name: "put into a file that does not parse",
 			data: "[spaces.work\ncolor = \"blue\"\n",
 			write: func(s *config.Service) error {
-				return s.PutSplit("feeds", config.Split{From: []string{"a@b.com"}})
+				return s.PutSplit(context.Background(), config.Split{ID: "feeds", From: []string{"a@b.com"}})
 			},
 			want: config.ErrInvalid,
 		},
@@ -267,7 +267,7 @@ func TestServicePutAndDeleteFailures(t *testing.T) {
 			name: "put a space written as dotted keys",
 			data: "# mine\nspaces.work.color = \"blue\"\nspaces.work.aliases = [\"a@x.com\"]\n",
 			write: func(s *config.Service) error {
-				return s.PutSpace("work", config.Space{Color: "red", Aliases: []string{"a@x.com"}})
+				return s.PutSpace(context.Background(), config.Space{ID: "work", Color: "red", Aliases: []string{"a@x.com"}})
 			},
 			want:    config.ErrNotEditable,
 			message: `space "work" is written as dotted keys or an inline table at line 2; edit it in the file`,
@@ -276,7 +276,7 @@ func TestServicePutAndDeleteFailures(t *testing.T) {
 			name: "delete a split written as an inline table",
 			data: "[splits]\nfeeds = { from = [\"a@b.com\"] }\n",
 			write: func(s *config.Service) error {
-				return s.DeleteSplit("feeds")
+				return s.DeleteSplit(context.Background(), "feeds")
 			},
 			want:    config.ErrNotEditable,
 			message: `split "feeds" is written as dotted keys or an inline table at line 2; edit it in the file`,
@@ -285,7 +285,7 @@ func TestServicePutAndDeleteFailures(t *testing.T) {
 			name: "delete a split inside a root inline table",
 			data: "# mine\nsplits = { feeds = { from = [\"a@b.com\"] } }\n",
 			write: func(s *config.Service) error {
-				return s.DeleteSplit("feeds")
+				return s.DeleteSplit(context.Background(), "feeds")
 			},
 			want:    config.ErrNotEditable,
 			message: `split "feeds" is written as dotted keys or an inline table at line 2; edit it in the file`,
@@ -294,7 +294,7 @@ func TestServicePutAndDeleteFailures(t *testing.T) {
 			name: "put a split inside a root inline table",
 			data: "# mine\nsplits = { feeds = { from = [\"a@b.com\"] } }\n",
 			write: func(s *config.Service) error {
-				return s.PutSplit("feeds", config.Split{From: []string{"b@b.com"}})
+				return s.PutSplit(context.Background(), config.Split{ID: "feeds", From: []string{"b@b.com"}})
 			},
 			want:    config.ErrNotEditable,
 			message: `split "feeds" is written as dotted keys or an inline table at line 2; edit it in the file`,
@@ -303,7 +303,7 @@ func TestServicePutAndDeleteFailures(t *testing.T) {
 			name: "put a grant written as dotted keys under its section",
 			data: "[spaces.work]\ncolor = \"blue\"\naliases = [\"a@x.com\"]\n\n[grants]\nagent.spaces = [\"work\"]\n",
 			write: func(s *config.Service) error {
-				return s.PutGrant("agent", config.Grant{Spaces: []string{"work"}, OTP: true})
+				return s.PutGrant(context.Background(), config.Grant{ID: "agent", Spaces: []string{"work"}, OTP: true})
 			},
 			want: config.ErrNotEditable,
 		},
@@ -329,33 +329,46 @@ func TestServicePutAndDeleteFailures(t *testing.T) {
 func TestServiceSubscribe(t *testing.T) {
 	service, _ := newService(t, "")
 
-	loads, unsubscribe := service.Subscribe()
+	ctx, cancel := context.WithCancel(context.Background())
+	loads := service.Subscribe(ctx)
 
 	first := <-loads
 	require.Empty(t, first.Config.Spaces)
 
-	require.NoError(t, service.PutSplit("feeds", config.Split{From: []string{"a@b.com"}}))
+	require.NoError(t, service.PutSplit(context.Background(), config.Split{ID: "feeds", From: []string{"a@b.com"}}))
 
 	second := <-loads
 	require.Contains(t, second.Config.Splits, "feeds")
+	require.Equal(t, "feeds", second.Config.Splits["feeds"].ID)
 
-	unsubscribe()
-	unsubscribe()
+	cancel()
 
 	_, ok := <-loads
 	require.False(t, ok)
 
-	require.NoError(t, service.DeleteSplit("feeds"))
+	require.NoError(t, service.DeleteSplit(context.Background(), "feeds"))
+}
+
+func TestServiceSubscribeWithAnEndedContext(t *testing.T) {
+	service, _ := newService(t, "")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	loads := service.Subscribe(ctx)
+	for range loads {
+	}
+
+	require.NoError(t, service.PutSplit(context.Background(), config.Split{ID: "feeds", From: []string{"a@b.com"}}))
 }
 
 func TestServiceSubscribeKeepsOnlyTheLatestLoad(t *testing.T) {
 	service, _ := newService(t, "")
 
-	loads, unsubscribe := service.Subscribe()
-	t.Cleanup(unsubscribe)
+	loads := service.Subscribe(t.Context())
 
-	require.NoError(t, service.PutSplit("a", config.Split{From: []string{"a@b.com"}}))
-	require.NoError(t, service.PutSplit("b", config.Split{From: []string{"b@b.com"}}))
+	require.NoError(t, service.PutSplit(context.Background(), config.Split{ID: "a", From: []string{"a@b.com"}}))
+	require.NoError(t, service.PutSplit(context.Background(), config.Split{ID: "b", From: []string{"b@b.com"}}))
 
 	latest := <-loads
 	require.Len(t, latest.Config.Splits, 2)
@@ -365,8 +378,7 @@ func TestServiceSubscribeKeepsOnlyTheLatestLoad(t *testing.T) {
 func TestServiceSubscribeReceivesFileChanges(t *testing.T) {
 	service, path := newService(t, "")
 
-	loads, unsubscribe := service.Subscribe()
-	t.Cleanup(unsubscribe)
+	loads := service.Subscribe(t.Context())
 	<-loads
 
 	done := make(chan error, 1)
@@ -403,7 +415,7 @@ func TestServiceSubscribeReceivesFileChanges(t *testing.T) {
 
 	// The watcher sees the service's own write too, but the file has not changed since,
 	// so it sends no second load.
-	require.NoError(t, service.PutSplit("news", config.Split{From: []string{"b@b.com"}}))
+	require.NoError(t, service.PutSplit(context.Background(), config.Split{ID: "news", From: []string{"b@b.com"}}))
 	require.Len(t, (<-loads).Config.Splits, 2)
 	require.Never(t, func() bool {
 		return len(loads) > 0
@@ -434,14 +446,14 @@ func TestServiceEditsAFileWithValidationErrors(t *testing.T) {
 		{
 			name: "delete the broken rule",
 			write: func(s *config.Service) error {
-				return s.DeleteGrant("agent")
+				return s.DeleteGrant(context.Background(), "agent")
 			},
 			want: "[spaces.work]\ncolor = \"blue\"\naliases = [\"a@x.com\"]\n",
 		},
 		{
 			name: "put over the broken rule",
 			write: func(s *config.Service) error {
-				return s.PutGrant("agent", config.Grant{Spaces: []string{"work"}, OTP: true})
+				return s.PutGrant(context.Background(), config.Grant{ID: "agent", Spaces: []string{"work"}, OTP: true})
 			},
 			want: strings.Replace(file, `otp = "yes"`, "otp = true", 1),
 		},
@@ -477,7 +489,7 @@ func TestServiceWriteAppliesEditsToAFileSavedDuringIt(t *testing.T) {
 		}
 	})
 
-	require.NoError(t, service.PutSpace("work", config.Space{Color: "green", Aliases: []string{"a@x.com"}}))
+	require.NoError(t, service.PutSpace(context.Background(), config.Space{ID: "work", Color: "green", Aliases: []string{"a@x.com"}}))
 	require.Equal(t, 2, saves)
 
 	data, err := os.ReadFile(path)
@@ -494,7 +506,7 @@ func TestServiceWriteGivesUpWhenTheFileKeepsChanging(t *testing.T) {
 		require.NoError(t, os.WriteFile(path, fmt.Appendf(nil, "# save %d\n", saves), 0o600))
 	})
 
-	err := service.PutSplit("feeds", config.Split{From: []string{"a@b.com"}})
+	err := service.PutSplit(context.Background(), config.Split{ID: "feeds", From: []string{"a@b.com"}})
 	require.ErrorIs(t, err, config.ErrFileChanged)
 	require.Equal(t, 3, saves)
 
@@ -506,15 +518,48 @@ func TestServiceWriteGivesUpWhenTheFileKeepsChanging(t *testing.T) {
 func TestServiceSubscribeSeesEachLoadInOrder(t *testing.T) {
 	service, _ := newService(t, "")
 
-	loads, unsubscribe := service.Subscribe()
-	t.Cleanup(unsubscribe)
+	loads := service.Subscribe(t.Context())
 	require.Empty(t, (<-loads).Config.Splits)
 
 	for i, id := range []string{"a", "b", "c"} {
-		require.NoError(t, service.PutSplit(id, config.Split{From: []string{id + "@b.com"}}))
+		require.NoError(t, service.PutSplit(context.Background(), config.Split{ID: id, From: []string{id + "@b.com"}}))
 
 		loaded := <-loads
 		require.Contains(t, loaded.Config.Splits, id)
 		require.Len(t, loaded.Config.Splits, i+1)
 	}
+}
+
+func TestServiceWriteStopsWhenTheContextEnds(t *testing.T) {
+	service, path := newService(t, "# mine\n")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := service.PutSplit(ctx, config.Split{ID: "feeds", From: []string{"a@b.com"}})
+	require.ErrorIs(t, err, context.Canceled)
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, "# mine\n", string(data))
+}
+
+func TestServiceWriteStopsRetryingWhenTheContextEnds(t *testing.T) {
+	service, path := newService(t, "")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	saves := 0
+	config.SetBeforeReplace(service, func() {
+		saves++
+		cancel()
+		require.NoError(t, os.WriteFile(path, []byte("# saved in an editor\n"), 0o600))
+	})
+
+	err := service.PutSplit(ctx, config.Split{ID: "feeds", From: []string{"a@b.com"}})
+	require.ErrorIs(t, err, context.Canceled)
+	require.Equal(t, 1, saves)
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, "# saved in an editor\n", string(data))
 }

@@ -33,7 +33,8 @@ func (h configHandler) GetConfig(context.Context, *inbiev1.GetConfigRequest) (*i
 func (h configHandler) PutSpace(ctx context.Context, req *inbiev1.PutSpaceRequest) (*inbiev1.PutSpaceResponse, error) {
 	space := req.GetSpace()
 
-	err := h.configService.PutSpace(space.GetId(), config.Space{
+	err := h.configService.PutSpace(ctx, config.Space{
+		ID:      space.GetId(),
 		Color:   space.GetColor(),
 		Symbol:  space.GetSymbol(),
 		Aliases: space.GetAliases(),
@@ -46,7 +47,7 @@ func (h configHandler) PutSpace(ctx context.Context, req *inbiev1.PutSpaceReques
 }
 
 func (h configHandler) DeleteSpace(ctx context.Context, req *inbiev1.DeleteSpaceRequest) (*inbiev1.DeleteSpaceResponse, error) {
-	if err := h.configService.DeleteSpace(req.GetId()); err != nil {
+	if err := h.configService.DeleteSpace(ctx, req.GetId()); err != nil {
 		return nil, h.writeError(ctx, "space", req.GetId(), err)
 	}
 
@@ -56,7 +57,8 @@ func (h configHandler) DeleteSpace(ctx context.Context, req *inbiev1.DeleteSpace
 func (h configHandler) PutSplit(ctx context.Context, req *inbiev1.PutSplitRequest) (*inbiev1.PutSplitResponse, error) {
 	split := req.GetSplit()
 
-	err := h.configService.PutSplit(split.GetId(), config.Split{
+	err := h.configService.PutSplit(ctx, config.Split{
+		ID:   split.GetId(),
 		From: split.GetFrom(),
 	})
 	if err != nil {
@@ -67,7 +69,7 @@ func (h configHandler) PutSplit(ctx context.Context, req *inbiev1.PutSplitReques
 }
 
 func (h configHandler) DeleteSplit(ctx context.Context, req *inbiev1.DeleteSplitRequest) (*inbiev1.DeleteSplitResponse, error) {
-	if err := h.configService.DeleteSplit(req.GetId()); err != nil {
+	if err := h.configService.DeleteSplit(ctx, req.GetId()); err != nil {
 		return nil, h.writeError(ctx, "split", req.GetId(), err)
 	}
 
@@ -77,7 +79,8 @@ func (h configHandler) DeleteSplit(ctx context.Context, req *inbiev1.DeleteSplit
 func (h configHandler) PutGrant(ctx context.Context, req *inbiev1.PutGrantRequest) (*inbiev1.PutGrantResponse, error) {
 	grant := req.GetGrant()
 
-	err := h.configService.PutGrant(grant.GetId(), config.Grant{
+	err := h.configService.PutGrant(ctx, config.Grant{
+		ID:     grant.GetId(),
 		Spaces: grant.GetSpaces(),
 		OTP:    grant.GetOtp(),
 	})
@@ -89,7 +92,7 @@ func (h configHandler) PutGrant(ctx context.Context, req *inbiev1.PutGrantReques
 }
 
 func (h configHandler) DeleteGrant(ctx context.Context, req *inbiev1.DeleteGrantRequest) (*inbiev1.DeleteGrantResponse, error) {
-	if err := h.configService.DeleteGrant(req.GetId()); err != nil {
+	if err := h.configService.DeleteGrant(ctx, req.GetId()); err != nil {
 		return nil, h.writeError(ctx, "grant", req.GetId(), err)
 	}
 

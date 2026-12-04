@@ -13,20 +13,24 @@ type Config struct {
 	Grants map[string]Grant `toml:"grants"`
 }
 
-// Space groups the mail sent to its aliases.
+// Space groups the mail sent to its aliases. ID is the key of its table.
 type Space struct {
+	ID      string   `toml:"-"`
 	Color   string   `toml:"color"`
 	Symbol  string   `toml:"symbol"`
 	Aliases []string `toml:"aliases"`
 }
 
-// Split moves the mail from its senders out of the main inbox.
+// Split moves the mail from its senders out of the main inbox. ID is the key of its
+// table.
 type Split struct {
+	ID   string   `toml:"-"`
 	From []string `toml:"from"`
 }
 
-// Grant lets a CLI caller read the mail of its Spaces.
+// Grant lets a CLI caller read the mail of its Spaces. ID is the key of its table.
 type Grant struct {
+	ID     string   `toml:"-"`
 	Spaces []string `toml:"spaces"`
 	OTP    bool     `toml:"otp"`
 }
