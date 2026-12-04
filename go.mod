@@ -6,6 +6,7 @@ replace github.com/tuanvumaihuynh/inbie/proto => ./proto
 
 require (
 	connectrpc.com/connect/v2 v2.0.2
+	github.com/ebitengine/purego v0.11.3
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/lmittmann/tint v1.2.1
 	github.com/pelletier/go-toml/v2 v2.4.3
