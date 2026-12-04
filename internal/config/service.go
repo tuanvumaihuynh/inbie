@@ -224,9 +224,15 @@ func (s *Service) remove(ctx context.Context, section, id string) error {
 	})
 }
 
+// editable refuses a rule written as dotted keys or an inline table, and any rule of a
+// section written as an inline table, where a new table cannot go.
 func editable(doc *document, section, id string) error {
 	if line, ok := doc.inlineRule(section, id); ok {
 		return fmt.Errorf("%s %q is %w at line %d; edit it in the file", ruleNames[section], id, ErrNotEditable, line)
+	}
+
+	if line, ok := doc.inlineSections[section]; ok {
+		return fmt.Errorf("%s is %w at line %d; edit it in the file", section, ErrNotEditable, line)
 	}
 
 	return nil
@@ -267,7 +273,7 @@ func (s *Service) edit(ctx context.Context, build func(cfg *Config, doc *documen
 			return nil
 		}
 
-		replaced, err := s.replace(data, out)
+		replaced, err := s.replace(ctx, data, out)
 		if err != nil {
 			return err
 		}
@@ -440,8 +446,9 @@ func readFile(path string) ([]byte, error) {
 }
 
 // replace writes out to a temporary file next to the config file and renames it into
-// place, unless the file no longer holds before. It reports whether it replaced the file.
-func (s *Service) replace(before, out []byte) (bool, error) {
+// place, unless the file no longer holds before or ctx has ended. It reports whether it
+// replaced the file.
+func (s *Service) replace(ctx context.Context, before, out []byte) (bool, error) {
 	dir := filepath.Dir(s.path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return false, fmt.Errorf("create config dir: %w", err)
@@ -482,6 +489,10 @@ func (s *Service) replace(before, out []byte) (bool, error) {
 
 	if !bytes.Equal(current, before) {
 		return false, nil
+	}
+
+	if err := ctx.Err(); err != nil {
+		return false, fmt.Errorf("write config: %w", err)
 	}
 
 	if err := os.Rename(tmp.Name(), s.path); err != nil {

@@ -179,19 +179,23 @@ type document struct {
 	keys        []keyRef
 	inlineRules []inlineRule
 
+	// inlineSections holds the sections written as an inline table, by line.
+	inlineSections map[string]int
+
 	// commentLines holds the start of each line that is only a comment, as the parser
 	// sees it, so text inside a multi-line string is never taken for one.
 	commentLines map[int]bool
 }
 
 type table struct {
-	path      []string
-	start     int
-	header    int
-	headerEnd int
-	end       int
-	idRange   unstable.Range
-	keys      []keyValue
+	path       []string
+	arrayTable bool
+	start      int
+	header     int
+	headerEnd  int
+	end        int
+	idRange    unstable.Range
+	keys       []keyValue
 }
 
 type keyValue struct {
@@ -202,12 +206,14 @@ type keyValue struct {
 	array *array
 }
 
-// keyRef is one key as written, with its full path from the top of the file. The parts
-// before index from come from the table header; ranges holds the rest.
+// keyRef is one key as written, a table header or the key of a key-value, with its full
+// path from the top of the file. The parts before index from come from the table header;
+// ranges holds the rest.
 type keyRef struct {
 	path   []string
 	from   int
 	ranges []unstable.Range
+	header bool
 }
 
 // inlineRule is a rule written as dotted keys or an inline table, not under a header of
@@ -237,7 +243,12 @@ func parse(data []byte) (*document, error) {
 	parser := &unstable.Parser{KeepComments: true}
 	parser.Reset(data)
 
-	doc := &document{parser: parser, tables: []table{{}}, commentLines: map[int]bool{}}
+	doc := &document{
+		parser:         parser,
+		tables:         []table{{}},
+		commentLines:   map[int]bool{},
+		inlineSections: map[string]int{},
+	}
 	for parser.NextExpression() {
 		expr := parser.Expression()
 
@@ -251,12 +262,13 @@ func parse(data []byte) (*document, error) {
 			path, ranges := keyParts(expr)
 			header := lineStart(data, int(ranges[0].Offset))
 			doc.tables = append(doc.tables, table{
-				path:      path,
-				header:    header,
-				headerEnd: lineEnd(data, header),
-				idRange:   ranges[len(ranges)-1],
+				path:       path,
+				arrayTable: expr.Kind == unstable.ArrayTable,
+				header:     header,
+				headerEnd:  lineEnd(data, header),
+				idRange:    ranges[len(ranges)-1],
 			})
-			doc.keys = append(doc.keys, keyRef{path: path, ranges: ranges})
+			doc.keys = append(doc.keys, keyRef{path: path, ranges: ranges, header: true})
 		case unstable.KeyValue:
 			path, ranges := keyParts(expr)
 			current := &doc.tables[len(doc.tables)-1]
@@ -298,6 +310,11 @@ func (d *document) addKey(path []string, from int, ranges []unstable.Range, valu
 	if from <= 1 && len(path) >= 2 {
 		line, _ := d.start(ranges[1-from])
 		d.inlineRules = append(d.inlineRules, inlineRule{section: path[0], id: path[1], line: line})
+	}
+
+	if from == 0 && len(path) == 1 && value != nil && value.Kind == unstable.InlineTable {
+		line, _ := d.start(ranges[0])
+		d.inlineSections[path[0]] = line
 	}
 
 	if value == nil || value.Kind != unstable.InlineTable {

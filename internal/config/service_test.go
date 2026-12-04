@@ -300,6 +300,24 @@ func TestServicePutAndDeleteFailures(t *testing.T) {
 			message: `split "feeds" is written as dotted keys or an inline table at line 2; edit it in the file`,
 		},
 		{
+			name: "put a new split into a root inline section",
+			data: "# mine\nsplits = { feeds = { from = [\"a@b.com\"] } }\n",
+			write: func(s *config.Service) error {
+				return s.PutSplit(context.Background(), config.Split{ID: "news", From: []string{"b@b.com"}})
+			},
+			want:    config.ErrNotEditable,
+			message: "splits is written as dotted keys or an inline table at line 2; edit it in the file",
+		},
+		{
+			name: "delete a missing split from a root inline section",
+			data: "splits = { feeds = { from = [\"a@b.com\"] } }\n",
+			write: func(s *config.Service) error {
+				return s.DeleteSplit(context.Background(), "news")
+			},
+			want:    config.ErrNotEditable,
+			message: "splits is written as dotted keys or an inline table at line 1; edit it in the file",
+		},
+		{
 			name: "put a grant written as dotted keys under its section",
 			data: "[spaces.work]\ncolor = \"blue\"\naliases = [\"a@x.com\"]\n\n[grants]\nagent.spaces = [\"work\"]\n",
 			write: func(s *config.Service) error {
@@ -562,4 +580,31 @@ func TestServiceWriteStopsRetryingWhenTheContextEnds(t *testing.T) {
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	require.Equal(t, "# saved in an editor\n", string(data))
+}
+
+func TestServiceWriteDoesNotCommitAfterTheContextEnds(t *testing.T) {
+	service, path := newService(t, "# mine\n")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	config.SetBeforeReplace(service, cancel)
+
+	err := service.PutSplit(ctx, config.Split{ID: "feeds", From: []string{"a@b.com"}})
+	require.ErrorIs(t, err, context.Canceled)
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, "# mine\n", string(data))
+
+	cfg, _ := service.Current()
+	require.Empty(t, cfg.Splits)
+}
+
+func TestServicePutsANewRuleIntoADottedSection(t *testing.T) {
+	service, path := newService(t, "splits.feeds.from = [\"a@b.com\"]\n")
+
+	require.NoError(t, service.PutSplit(context.Background(), config.Split{ID: "news", From: []string{"b@b.com"}}))
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, "splits.feeds.from = [\"a@b.com\"]\n\n[splits.news]\nfrom = [\"b@b.com\"]\n", string(data))
 }

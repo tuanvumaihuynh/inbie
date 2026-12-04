@@ -111,6 +111,10 @@ func (h configHandler) writeError(ctx context.Context, kind, id string, err erro
 		return connect.NewError(connect.CodeFailedPrecondition, err.Error())
 	case errors.Is(err, config.ErrFileChanged):
 		return connect.NewError(connect.CodeAborted, err.Error())
+	case errors.Is(err, context.Canceled):
+		return connect.NewError(connect.CodeCanceled, err.Error())
+	case errors.Is(err, context.DeadlineExceeded):
+		return connect.NewError(connect.CodeDeadlineExceeded, err.Error())
 	}
 
 	h.logger.ErrorContext(ctx, "write config failed",

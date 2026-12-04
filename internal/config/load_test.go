@@ -122,6 +122,26 @@ func TestLoadReportsProblemsWithLines(t *testing.T) {
 			},
 		},
 		{
+			name: "key set twice",
+			data: "[spaces.work]\ncolor = \"blue\"\naliases = [\"a@x.com\"]\ncolor = \"red\"\n",
+			want: []config.Problem{{Severity: config.SeverityError, Line: 4, Column: 1, Message: `space "work": color is set twice`}},
+		},
+		{
+			name: "table defined twice",
+			data: "[spaces.work]\ncolor = \"blue\"\n\n[spaces.work]\naliases = [\"a@x.com\"]\n",
+			want: []config.Problem{{Severity: config.SeverityError, Line: 4, Column: 9, Message: "[spaces.work] is defined twice"}},
+		},
+		{
+			name: "list set twice",
+			data: "[splits.feeds]\nfrom = [\"a@b.com\"]\nfrom = [\"b@b.com\"]\n",
+			want: []config.Problem{{Severity: config.SeverityError, Line: 3, Column: 1, Message: `split "feeds": from is set twice`}},
+		},
+		{
+			name: "section set as a value and a table",
+			data: "splits = { feeds = { from = [\"a@b.com\"] } }\n[splits.news]\nfrom = [\"b@b.com\"]\n",
+			want: []config.Problem{{Severity: config.SeverityError, Line: 2, Column: 2, Message: "key splits already exists as a value"}},
+		},
+		{
 			name: "bad id",
 			data: "[splits.Feeds]\nfrom = [\"a@b.com\"]\n",
 			want: []config.Problem{{Severity: config.SeverityError, Line: 1, Column: 9, Message: `split "Feeds": an ID is lowercase letters, digits, and dashes`}},

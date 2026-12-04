@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+	"github.com/pelletier/go-toml/v2/unstable"
 )
 
 var idPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
@@ -27,6 +28,12 @@ func Load(data []byte) (Config, []Problem) {
 	var cfg Config
 	decoder := toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields()
 	if err := decoder.Decode(&cfg); err != nil {
+		if parseErr == nil {
+			if duplicates := checkDuplicates(doc); len(duplicates) > 0 {
+				return Config{}, append(keyProblems, duplicates...)
+			}
+		}
+
 		return Config{}, append(keyProblems, decodeProblems(err)...)
 	}
 
@@ -71,6 +78,74 @@ func checkKeyNames(doc *document) []Problem {
 	}
 
 	return problems
+}
+
+// checkDuplicates reports each table header and each key written a second time, at the
+// second one. The decoder stops at the first of them with a message in its own terms.
+func checkDuplicates(doc *document) []Problem {
+	var (
+		problems    []Problem
+		arrayTables [][]string
+	)
+	for _, t := range doc.tables {
+		if t.arrayTable {
+			arrayTables = append(arrayTables, t.path)
+		}
+	}
+
+	report := func(r unstable.Range, message string) {
+		line, column := doc.start(r)
+		problems = append(problems, Problem{
+			Severity: SeverityError,
+			Line:     line,
+			Column:   column,
+			Message:  message,
+		})
+	}
+
+	headers := map[string]bool{}
+	keys := map[string]bool{}
+	for _, key := range doc.keys {
+		if slices.ContainsFunc(arrayTables, func(prefix []string) bool {
+			return len(key.path) >= len(prefix) && slices.Equal(key.path[:len(prefix)], prefix)
+		}) {
+			continue
+		}
+
+		name := strings.Join(key.path, "\x00")
+		if key.header {
+			if headers[name] {
+				report(key.ranges[len(key.ranges)-1], fmt.Sprintf("[%s] is defined twice", joinKey(key.path)))
+			}
+			headers[name] = true
+
+			continue
+		}
+
+		if keys[name] {
+			report(key.ranges[0], setTwiceMessage(key.path))
+		}
+		keys[name] = true
+	}
+
+	return problems
+}
+
+func setTwiceMessage(path []string) string {
+	if section, ok := matchName(sectionNames(), path[0]); ok && len(path) >= 3 {
+		return fmt.Sprintf("%s %q: %s is set twice", ruleNames[section], path[1], joinKey(path[2:]))
+	}
+
+	return fmt.Sprintf("%s is set twice", joinKey(path))
+}
+
+func joinKey(path []string) string {
+	parts := make([]string, len(path))
+	for i, part := range path {
+		parts[i] = quoteKey(part)
+	}
+
+	return strings.Join(parts, ".")
 }
 
 // knownName returns the section or rule key that the part of path at index i names when
@@ -177,8 +252,10 @@ func decodeProblems(err error) []Problem {
 	if errors.As(err, &decodeErr) {
 		line, column := decodeErr.Position()
 
+		// The decoder reports a value of the wrong type as "cannot decode ..." or "cannot
+		// store ...", naming Go types; only those are put in the file's terms.
 		message := strings.TrimPrefix(decodeErr.Error(), "toml: ")
-		if key := decodeErr.Key(); len(key) > 0 {
+		if key := decodeErr.Key(); len(key) > 0 && strings.HasPrefix(message, "cannot ") {
 			message = typeMessage(key)
 		}
 

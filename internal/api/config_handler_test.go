@@ -61,6 +61,18 @@ func TestConfigHandlerMapsWriteErrors(t *testing.T) {
 			message: config.ErrFileChanged.Error(),
 		},
 		{
+			name:    "canceled",
+			err:     fmt.Errorf("write config: %w", context.Canceled),
+			code:    connect.CodeCanceled,
+			message: "write config: context canceled",
+		},
+		{
+			name:    "deadline exceeded",
+			err:     fmt.Errorf("write config: %w", context.DeadlineExceeded),
+			code:    connect.CodeDeadlineExceeded,
+			message: "write config: context deadline exceeded",
+		},
+		{
 			name:    "unexpected",
 			err:     errors.New("replace config: permission denied on /secret/path"),
 			code:    connect.CodeInternal,
