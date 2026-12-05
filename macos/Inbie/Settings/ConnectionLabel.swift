@@ -6,11 +6,11 @@ struct ConnectionLabel: View {
     var body: some View {
         switch connection {
         case .connecting:
-            label("Connecting", symbol: "circle.dotted", color: .secondary)
+            label("Connecting…", symbol: "circle.dotted", color: .secondary)
         case .connected:
-            label("Connected", symbol: "checkmark.circle.fill", color: .green)
+            label("Running", symbol: "checkmark.circle.fill", color: .green)
         case .notRunning:
-            label("Not running", symbol: "xmark.circle.fill", color: .red)
+            label("Not Running", symbol: "xmark.circle.fill", color: .red)
         }
     }
 
