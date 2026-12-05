@@ -2,6 +2,7 @@ version: '3'
 
 env:
   GOWORK: 'off'
+  CGO_ENABLED: '0'
 
 vars:
   BUILD_PKG: github.com/tuanvumaihuynh/inbie/internal/build
@@ -17,6 +18,7 @@ vars:
     -X {{.BUILD_PKG}}.BuildDate={{.BUILD_DATE}}
   SOCKET: '{{.SOCKET | default "bin/inbie.sock"}}'
   CONFIG: '{{.CONFIG | default "bin/config.toml"}}'
+  DATA_DIR: '{{.DATA_DIR | default "bin/data"}}'
 
 includes:
   proto:
@@ -35,16 +37,27 @@ tasks:
       - go -C proto mod download
       - go build -modfile=tools/go.mod tool
 
+  sqlc-gen:
+    desc: Generate the Go code of the SQL queries
+    sources:
+      - internal/storage/sqlite/sqlc.yml
+      - internal/storage/sqlite/queries/*.sql
+      - internal/storage/sqlite/migration/*.sql
+    generates:
+      - internal/storage/sqlite/gen/*.go
+    cmds:
+      - go tool -modfile=tools/go.mod sqlc generate -f internal/storage/sqlite/sqlc.yml
+
   build:
     desc: Build inbie into bin/
     cmds:
       - go build -ldflags '{{.LDFLAGS}}' -o bin/inbie ./cmd/inbie
 
   run:
-    desc: 'Run the core on a test socket and config in bin/: task run -- [flags]'
+    desc: 'Run the core on a test socket, config and database in bin/: task run -- [flags]'
     cmds:
       - mkdir -p bin
-      - go run -ldflags '{{.LDFLAGS}}' ./cmd/inbie server run --socket {{.SOCKET}} --config {{.CONFIG}} {{.CLI_ARGS}}
+      - go run -ldflags '{{.LDFLAGS}}' ./cmd/inbie server run --socket {{.SOCKET}} --config {{.CONFIG}} --data-dir {{.DATA_DIR}} {{.CLI_ARGS}}
 
   cli:
     desc: 'Run the CLI against the test socket: task cli -- status'

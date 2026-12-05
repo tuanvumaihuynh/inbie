@@ -1,0 +1,159 @@
+syntax = "proto3";
+
+package inbie.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service MailService {
+  // ListThreads returns the threads with mail that the view and the query select, each
+  // once, at its newest matching message, newest first.
+  rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse);
+  // GetThread returns a thread's messages, oldest first, with their bodies. Bodies not
+  // downloaded yet are fetched first; when that fails, those messages come without one.
+  rpc GetThread(GetThreadRequest) returns (GetThreadResponse);
+  // SuggestSearch suggests ways to complete the last term of the search bar.
+  rpc SuggestSearch(SuggestSearchRequest) returns (SuggestSearchResponse);
+}
+
+enum MailboxRole {
+  MAILBOX_ROLE_UNSPECIFIED = 0;
+  MAILBOX_ROLE_INBOX = 1;
+  MAILBOX_ROLE_SENT = 2;
+  MAILBOX_ROLE_DRAFTS = 3;
+  MAILBOX_ROLE_ARCHIVE = 4;
+  MAILBOX_ROLE_TRASH = 5;
+  MAILBOX_ROLE_ALL = 6;
+}
+
+// View is a list of the sidebar. Mail in the trash is left out, except in the trash's
+// own view.
+message View {
+  // AllInboxes is the inbox mail of every account.
+  message AllInboxes {}
+
+  // Flagged is the flagged mail of every account.
+  message Flagged {}
+
+  oneof kind {
+    AllInboxes all_inboxes = 1;
+    // The mail with this role across accounts, such as Sent or Trash.
+    MailboxRole mailbox_role = 2;
+    Flagged flagged = 3;
+  }
+}
+
+message ListThreadsRequest {
+  View view = 1;
+  // What the person typed in the search bar, empty to browse the view. An in: operator
+  // in it replaces the view's mailbox.
+  string query = 2;
+  // Keeps the threads with unread mail that matches.
+  bool unread = 3;
+  // Set when the person pressed Return: the core also searches every account's server,
+  // and the matches it finds there come later through ThreadsChanged.
+  bool search_server = 4;
+  // 50 when 0; a larger size than 200 is cut to 200.
+  int32 page_size = 5;
+  string page_token = 6;
+}
+
+// ListThreadsResponse is a page of threads. The next page token is empty after the last
+// page; a page may hold fewer threads than asked for and still have a next page.
+message ListThreadsResponse {
+  repeated ThreadSummary threads = 1;
+  string next_page_token = 2;
+}
+
+// ThreadSummary is a thread as a row of the list shows it. Message ID, subject, snippet
+// and received time are of the thread's newest message in the list; the participants,
+// count and states cover the thread's messages in the view. IDs are decimal integers.
+message ThreadSummary {
+  string id = 1;
+  string account_id = 2;
+  string message_id = 3;
+  string subject = 4;
+  // The start of the message's text, empty until its body is downloaded.
+  string snippet = 5;
+  google.protobuf.Timestamp received_at = 6;
+  // The senders, each once, in the order they first wrote.
+  repeated Address participants = 7;
+  int32 message_count = 8;
+  bool unread = 9;
+  bool flagged = 10;
+  bool has_attachments = 11;
+}
+
+message Address {
+  string email = 1;
+  string name = 2;
+}
+
+message GetThreadRequest {
+  string id = 1;
+}
+
+message GetThreadResponse {
+  repeated Message messages = 1;
+}
+
+// Message is one email of a thread. IDs are decimal integers.
+message Message {
+  string id = 1;
+  string thread_id = 2;
+  string account_id = 3;
+  string subject = 4;
+  repeated Address from = 5;
+  repeated Address to = 6;
+  repeated Address cc = 7;
+  repeated Address bcc = 8;
+  // The address the mail was received at; unset when unknown.
+  Address delivered_to = 9;
+  // The Date header; unset when it is missing or unreadable.
+  google.protobuf.Timestamp sent_at = 10;
+  google.protobuf.Timestamp received_at = 11;
+  bool unread = 12;
+  bool flagged = 13;
+  bool has_attachments = 14;
+  // Unset until the body is downloaded.
+  MessageBody body = 15;
+}
+
+message MessageBody {
+  // The message's own words as plain text.
+  string text = 1;
+  // The earlier mail a reply quotes, split out of the text.
+  string quoted = 2;
+  // The attachments' file names.
+  repeated string attachments = 3;
+  // The HTML part; unset when the message has none.
+  optional string html = 4;
+}
+
+message SuggestSearchRequest {
+  // The search bar's text; its last term is completed.
+  string query = 1;
+}
+
+message SuggestSearchResponse {
+  repeated SearchSuggestion suggestions = 1;
+}
+
+message SearchSuggestion {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    // A person, by the start of their address.
+    KIND_CONTACT = 1;
+    // A recent subject.
+    KIND_SUBJECT = 2;
+    // A value of in:, is: or has:.
+    KIND_OPERATOR = 3;
+  }
+
+  Kind kind = 1;
+  // The search bar's whole text once the suggestion is picked.
+  string query = 2;
+  // What the suggestion shows: a name, a subject, or an operator.
+  string title = 3;
+  // A contact's address under the name; empty otherwise.
+  string detail = 4;
+}

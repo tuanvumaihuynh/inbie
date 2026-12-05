@@ -21,6 +21,70 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type SyncProgress_Phase int32
+
+const (
+	SyncProgress_PHASE_UNSPECIFIED SyncProgress_Phase = 0
+	// The core is logging in, or waits to try again after the error.
+	SyncProgress_PHASE_CONNECTING SyncProgress_Phase = 1
+	// The first sync fetches headers, newest first. Done and total count messages.
+	SyncProgress_PHASE_HEADERS SyncProgress_Phase = 2
+	// Headers are synced and bodies are fetched, newest first. Done and total count
+	// messages.
+	SyncProgress_PHASE_BODIES SyncProgress_Phase = 3
+	// Everything is synced, and new mail shows up as it arrives.
+	SyncProgress_PHASE_IDLE SyncProgress_Phase = 4
+	// The sync stopped until the problem the error names is fixed. Local mail stays.
+	SyncProgress_PHASE_PAUSED SyncProgress_Phase = 5
+)
+
+// Enum value maps for SyncProgress_Phase.
+var (
+	SyncProgress_Phase_name = map[int32]string{
+		0: "PHASE_UNSPECIFIED",
+		1: "PHASE_CONNECTING",
+		2: "PHASE_HEADERS",
+		3: "PHASE_BODIES",
+		4: "PHASE_IDLE",
+		5: "PHASE_PAUSED",
+	}
+	SyncProgress_Phase_value = map[string]int32{
+		"PHASE_UNSPECIFIED": 0,
+		"PHASE_CONNECTING":  1,
+		"PHASE_HEADERS":     2,
+		"PHASE_BODIES":      3,
+		"PHASE_IDLE":        4,
+		"PHASE_PAUSED":      5,
+	}
+)
+
+func (x SyncProgress_Phase) Enum() *SyncProgress_Phase {
+	p := new(SyncProgress_Phase)
+	*p = x
+	return p
+}
+
+func (x SyncProgress_Phase) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SyncProgress_Phase) Descriptor() protoreflect.EnumDescriptor {
+	return file_inbie_v1_event_proto_enumTypes[0].Descriptor()
+}
+
+func (SyncProgress_Phase) Type() protoreflect.EnumType {
+	return &file_inbie_v1_event_proto_enumTypes[0]
+}
+
+func (x SyncProgress_Phase) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SyncProgress_Phase.Descriptor instead.
+func (SyncProgress_Phase) EnumDescriptor() ([]byte, []int) {
+	return file_inbie_v1_event_proto_rawDescGZIP(), []int{2, 0}
+}
+
 type StreamEventsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -62,6 +126,8 @@ type StreamEventsResponse struct {
 	// Types that are valid to be assigned to Event:
 	//
 	//	*StreamEventsResponse_ConfigLoaded
+	//	*StreamEventsResponse_SyncProgress
+	//	*StreamEventsResponse_ThreadsChanged
 	Event         isStreamEventsResponse_Event `protobuf_oneof:"event"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -113,6 +179,24 @@ func (x *StreamEventsResponse) GetConfigLoaded() *ConfigLoaded {
 	return nil
 }
 
+func (x *StreamEventsResponse) GetSyncProgress() *SyncProgress {
+	if x != nil {
+		if x, ok := x.Event.(*StreamEventsResponse_SyncProgress); ok {
+			return x.SyncProgress
+		}
+	}
+	return nil
+}
+
+func (x *StreamEventsResponse) GetThreadsChanged() *ThreadsChanged {
+	if x != nil {
+		if x, ok := x.Event.(*StreamEventsResponse_ThreadsChanged); ok {
+			return x.ThreadsChanged
+		}
+	}
+	return nil
+}
+
 type isStreamEventsResponse_Event interface {
 	isStreamEventsResponse_Event()
 }
@@ -121,7 +205,146 @@ type StreamEventsResponse_ConfigLoaded struct {
 	ConfigLoaded *ConfigLoaded `protobuf:"bytes,1,opt,name=config_loaded,json=configLoaded,proto3,oneof"`
 }
 
+type StreamEventsResponse_SyncProgress struct {
+	SyncProgress *SyncProgress `protobuf:"bytes,2,opt,name=sync_progress,json=syncProgress,proto3,oneof"`
+}
+
+type StreamEventsResponse_ThreadsChanged struct {
+	ThreadsChanged *ThreadsChanged `protobuf:"bytes,3,opt,name=threads_changed,json=threadsChanged,proto3,oneof"`
+}
+
 func (*StreamEventsResponse_ConfigLoaded) isStreamEventsResponse_Event() {}
+
+func (*StreamEventsResponse_SyncProgress) isStreamEventsResponse_Event() {}
+
+func (*StreamEventsResponse_ThreadsChanged) isStreamEventsResponse_Event() {}
+
+// SyncProgress is how far the sync of one account has come.
+type SyncProgress struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The account's ID, a decimal integer.
+	AccountId string             `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Phase     SyncProgress_Phase `protobuf:"varint,2,opt,name=phase,proto3,enum=inbie.v1.SyncProgress_Phase" json:"phase,omitempty"`
+	Done      int64              `protobuf:"varint,3,opt,name=done,proto3" json:"done,omitempty"`
+	Total     int64              `protobuf:"varint,4,opt,name=total,proto3" json:"total,omitempty"`
+	// Why the last attempt failed or the sync is paused; empty otherwise.
+	Error         string `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SyncProgress) Reset() {
+	*x = SyncProgress{}
+	mi := &file_inbie_v1_event_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncProgress) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncProgress) ProtoMessage() {}
+
+func (x *SyncProgress) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_event_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncProgress.ProtoReflect.Descriptor instead.
+func (*SyncProgress) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_event_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *SyncProgress) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *SyncProgress) GetPhase() SyncProgress_Phase {
+	if x != nil {
+		return x.Phase
+	}
+	return SyncProgress_PHASE_UNSPECIFIED
+}
+
+func (x *SyncProgress) GetDone() int64 {
+	if x != nil {
+		return x.Done
+	}
+	return 0
+}
+
+func (x *SyncProgress) GetTotal() int64 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
+}
+
+func (x *SyncProgress) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+// ThreadsChanged names threads whose messages sync added, changed or removed, or whose
+// bodies a server search downloaded, so the app reloads the ones it shows, and runs a
+// search again when it shows one. A thread may be gone.
+type ThreadsChanged struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Decimal integers.
+	ThreadIds     []string `protobuf:"bytes,1,rep,name=thread_ids,json=threadIds,proto3" json:"thread_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ThreadsChanged) Reset() {
+	*x = ThreadsChanged{}
+	mi := &file_inbie_v1_event_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ThreadsChanged) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ThreadsChanged) ProtoMessage() {}
+
+func (x *ThreadsChanged) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_event_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ThreadsChanged.ProtoReflect.Descriptor instead.
+func (*ThreadsChanged) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_event_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ThreadsChanged) GetThreadIds() []string {
+	if x != nil {
+		return x.ThreadIds
+	}
+	return nil
+}
 
 // ConfigLoaded is the latest state of the config: the last good config, and the problems
 // of the latest load. Config stays the last good config when problems hold an error.
@@ -136,7 +359,7 @@ type ConfigLoaded struct {
 
 func (x *ConfigLoaded) Reset() {
 	*x = ConfigLoaded{}
-	mi := &file_inbie_v1_event_proto_msgTypes[2]
+	mi := &file_inbie_v1_event_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -148,7 +371,7 @@ func (x *ConfigLoaded) String() string {
 func (*ConfigLoaded) ProtoMessage() {}
 
 func (x *ConfigLoaded) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_event_proto_msgTypes[2]
+	mi := &file_inbie_v1_event_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -161,7 +384,7 @@ func (x *ConfigLoaded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigLoaded.ProtoReflect.Descriptor instead.
 func (*ConfigLoaded) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_event_proto_rawDescGZIP(), []int{2}
+	return file_inbie_v1_event_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ConfigLoaded) GetPath() string {
@@ -190,10 +413,30 @@ var File_inbie_v1_event_proto protoreflect.FileDescriptor
 const file_inbie_v1_event_proto_rawDesc = "" +
 	"\n" +
 	"\x14inbie/v1/event.proto\x12\binbie.v1\x1a\x15inbie/v1/config.proto\"\x15\n" +
-	"\x13StreamEventsRequest\"^\n" +
+	"\x13StreamEventsRequest\"\xe2\x01\n" +
 	"\x14StreamEventsResponse\x12=\n" +
-	"\rconfig_loaded\x18\x01 \x01(\v2\x16.inbie.v1.ConfigLoadedH\x00R\fconfigLoadedB\a\n" +
-	"\x05event\"{\n" +
+	"\rconfig_loaded\x18\x01 \x01(\v2\x16.inbie.v1.ConfigLoadedH\x00R\fconfigLoaded\x12=\n" +
+	"\rsync_progress\x18\x02 \x01(\v2\x16.inbie.v1.SyncProgressH\x00R\fsyncProgress\x12C\n" +
+	"\x0fthreads_changed\x18\x03 \x01(\v2\x18.inbie.v1.ThreadsChangedH\x00R\x0ethreadsChangedB\a\n" +
+	"\x05event\"\x9e\x02\n" +
+	"\fSyncProgress\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x122\n" +
+	"\x05phase\x18\x02 \x01(\x0e2\x1c.inbie.v1.SyncProgress.PhaseR\x05phase\x12\x12\n" +
+	"\x04done\x18\x03 \x01(\x03R\x04done\x12\x14\n" +
+	"\x05total\x18\x04 \x01(\x03R\x05total\x12\x14\n" +
+	"\x05error\x18\x05 \x01(\tR\x05error\"{\n" +
+	"\x05Phase\x12\x15\n" +
+	"\x11PHASE_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10PHASE_CONNECTING\x10\x01\x12\x11\n" +
+	"\rPHASE_HEADERS\x10\x02\x12\x10\n" +
+	"\fPHASE_BODIES\x10\x03\x12\x0e\n" +
+	"\n" +
+	"PHASE_IDLE\x10\x04\x12\x10\n" +
+	"\fPHASE_PAUSED\x10\x05\"/\n" +
+	"\x0eThreadsChanged\x12\x1d\n" +
+	"\n" +
+	"thread_ids\x18\x01 \x03(\tR\tthreadIds\"{\n" +
 	"\fConfigLoaded\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12(\n" +
 	"\x06config\x18\x02 \x01(\v2\x10.inbie.v1.ConfigR\x06config\x12-\n" +
@@ -215,25 +458,32 @@ func file_inbie_v1_event_proto_rawDescGZIP() []byte {
 	return file_inbie_v1_event_proto_rawDescData
 }
 
-var file_inbie_v1_event_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_inbie_v1_event_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_inbie_v1_event_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_inbie_v1_event_proto_goTypes = []any{
-	(*StreamEventsRequest)(nil),  // 0: inbie.v1.StreamEventsRequest
-	(*StreamEventsResponse)(nil), // 1: inbie.v1.StreamEventsResponse
-	(*ConfigLoaded)(nil),         // 2: inbie.v1.ConfigLoaded
-	(*Config)(nil),               // 3: inbie.v1.Config
-	(*Problem)(nil),              // 4: inbie.v1.Problem
+	(SyncProgress_Phase)(0),      // 0: inbie.v1.SyncProgress.Phase
+	(*StreamEventsRequest)(nil),  // 1: inbie.v1.StreamEventsRequest
+	(*StreamEventsResponse)(nil), // 2: inbie.v1.StreamEventsResponse
+	(*SyncProgress)(nil),         // 3: inbie.v1.SyncProgress
+	(*ThreadsChanged)(nil),       // 4: inbie.v1.ThreadsChanged
+	(*ConfigLoaded)(nil),         // 5: inbie.v1.ConfigLoaded
+	(*Config)(nil),               // 6: inbie.v1.Config
+	(*Problem)(nil),              // 7: inbie.v1.Problem
 }
 var file_inbie_v1_event_proto_depIdxs = []int32{
-	2, // 0: inbie.v1.StreamEventsResponse.config_loaded:type_name -> inbie.v1.ConfigLoaded
-	3, // 1: inbie.v1.ConfigLoaded.config:type_name -> inbie.v1.Config
-	4, // 2: inbie.v1.ConfigLoaded.problems:type_name -> inbie.v1.Problem
-	0, // 3: inbie.v1.EventService.StreamEvents:input_type -> inbie.v1.StreamEventsRequest
-	1, // 4: inbie.v1.EventService.StreamEvents:output_type -> inbie.v1.StreamEventsResponse
-	4, // [4:5] is the sub-list for method output_type
-	3, // [3:4] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	5, // 0: inbie.v1.StreamEventsResponse.config_loaded:type_name -> inbie.v1.ConfigLoaded
+	3, // 1: inbie.v1.StreamEventsResponse.sync_progress:type_name -> inbie.v1.SyncProgress
+	4, // 2: inbie.v1.StreamEventsResponse.threads_changed:type_name -> inbie.v1.ThreadsChanged
+	0, // 3: inbie.v1.SyncProgress.phase:type_name -> inbie.v1.SyncProgress.Phase
+	6, // 4: inbie.v1.ConfigLoaded.config:type_name -> inbie.v1.Config
+	7, // 5: inbie.v1.ConfigLoaded.problems:type_name -> inbie.v1.Problem
+	1, // 6: inbie.v1.EventService.StreamEvents:input_type -> inbie.v1.StreamEventsRequest
+	2, // 7: inbie.v1.EventService.StreamEvents:output_type -> inbie.v1.StreamEventsResponse
+	7, // [7:8] is the sub-list for method output_type
+	6, // [6:7] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_inbie_v1_event_proto_init() }
@@ -244,19 +494,22 @@ func file_inbie_v1_event_proto_init() {
 	file_inbie_v1_config_proto_init()
 	file_inbie_v1_event_proto_msgTypes[1].OneofWrappers = []any{
 		(*StreamEventsResponse_ConfigLoaded)(nil),
+		(*StreamEventsResponse_SyncProgress)(nil),
+		(*StreamEventsResponse_ThreadsChanged)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_inbie_v1_event_proto_rawDesc), len(file_inbie_v1_event_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   3,
+			NumEnums:      1,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_inbie_v1_event_proto_goTypes,
 		DependencyIndexes: file_inbie_v1_event_proto_depIdxs,
+		EnumInfos:         file_inbie_v1_event_proto_enumTypes,
 		MessageInfos:      file_inbie_v1_event_proto_msgTypes,
 	}.Build()
 	File_inbie_v1_event_proto = out.File

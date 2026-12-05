@@ -1,0 +1,58 @@
+syntax = "proto3";
+
+package inbie.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service AccountService {
+  rpc ListAccounts(ListAccountsRequest) returns (ListAccountsResponse);
+  // AddAccount logs in before it saves anything, so a wrong password fails with
+  // INVALID_ARGUMENT. A Gmail address with no IMAP host gets Gmail's server.
+  rpc AddAccount(AddAccountRequest) returns (AddAccountResponse);
+  // RemoveAccount deletes the account, its mail, and its password.
+  rpc RemoveAccount(RemoveAccountRequest) returns (RemoveAccountResponse);
+}
+
+enum ImapSecurity {
+  IMAP_SECURITY_UNSPECIFIED = 0;
+  IMAP_SECURITY_TLS = 1;
+  IMAP_SECURITY_STARTTLS = 2;
+}
+
+// Account is one IMAP login. Its ID is a decimal integer.
+message Account {
+  string id = 1;
+  string email = 2;
+  string imap_host = 3;
+  int32 imap_port = 4;
+  ImapSecurity imap_security = 5;
+  string username = 6;
+  google.protobuf.Timestamp created_at = 7;
+}
+
+message ListAccountsRequest {}
+
+// ListAccountsResponse holds every account, by email.
+message ListAccountsResponse {
+  repeated Account accounts = 1;
+}
+
+// AddAccountRequest is an account to add. An empty username is the email.
+message AddAccountRequest {
+  string email = 1;
+  string imap_host = 2;
+  int32 imap_port = 3;
+  ImapSecurity imap_security = 4;
+  string username = 5;
+  string password = 6;
+}
+
+message AddAccountResponse {
+  Account account = 1;
+}
+
+message RemoveAccountRequest {
+  string id = 1;
+}
+
+message RemoveAccountResponse {}

@@ -104,6 +104,7 @@ struct CoreClientTests {
                 "server", "run",
                 "--socket", directory.path("inbie.sock"),
                 "--config", directory.path("config.toml"),
+                "--data-dir", directory.path("data"),
             ],
             output: .nullDevice
         )
