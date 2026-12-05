@@ -29,8 +29,14 @@ struct ThreadRowMarkTests {
         #expect(summary(deliveredTo: deliveredTo).alias(in: space) == expected)
     }
 
-    @Test(arguments: [[], ["support@lumen.test"], ["*@lumen.test"]])
-    func namesNoAliasInASpaceWithOneRouteOrNone(routes: [String]) {
+    @Test func namesTheAliasInASpaceWithAWildcardRoute() {
+        let space = space(routes: ["*@lumen.test"])
+
+        #expect(summary(deliveredTo: "support@lumen.test").alias(in: space) == "support@")
+    }
+
+    @Test(arguments: [[], ["support@lumen.test"]])
+    func namesNoAliasInASpaceWithOneAddressOrNone(routes: [String]) {
         #expect(summary(deliveredTo: "support@lumen.test").alias(in: space(routes: routes)) == nil)
     }
 
