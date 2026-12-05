@@ -22,3 +22,8 @@ WHERE id = @id;
 -- name: MailboxDelete :execrows
 DELETE FROM mailboxes
 WHERE id = @id;
+
+-- name: MailboxGetByID :one
+SELECT id, account_id, path, role, uid_validity, uid_next, highest_modseq, oldest_synced_uid, synced_at
+FROM mailboxes
+WHERE id = @id;

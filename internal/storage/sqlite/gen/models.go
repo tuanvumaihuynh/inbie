@@ -54,6 +54,7 @@ type Message struct {
 	Seen           bool
 	Flagged        bool
 	HasAttachments bool
+	Answered       bool
 }
 
 type MessageAddress struct {
@@ -84,6 +85,18 @@ type MessagesFt struct {
 	Body        string
 	Quoted      string
 	Attachments string
+}
+
+type PendingChange struct {
+	ID            int64
+	AccountID     int64
+	MessageRowid  int64
+	Kind          string
+	Value         *bool
+	FromMailboxID *int64
+	FromUid       *int64
+	ToMailboxID   *int64
+	Version       int64
 }
 
 type Thread struct {

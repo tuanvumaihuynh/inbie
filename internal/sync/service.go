@@ -92,6 +92,12 @@ type MessageStore interface {
 	ListThreadMessagesWithoutBody(ctx context.Context, threadID domain.ThreadID) ([]domain.Location, error)
 	ListLocationsWithoutBodyByUIDs(ctx context.Context, mailboxID domain.MailboxID, uids []int64) ([]domain.Location, error)
 	ListThreadIDsByMessageIDs(ctx context.Context, ids []domain.MessageID) ([]domain.ThreadID, error)
+	ListPendingChanges(ctx context.Context, accountID domain.AccountID) ([]domain.PendingChange, error)
+	ListMessageLocations(ctx context.Context, id domain.MessageID) ([]domain.Location, error)
+	ListPendingMoveUIDs(ctx context.Context, mailboxID domain.MailboxID) ([]int64, error)
+	CompletePendingChange(ctx context.Context, change domain.PendingChange, result domain.ChangeResult) (domain.CompletedChange, error)
+	RevertPendingChange(ctx context.Context, change domain.PendingChange) ([]domain.ThreadID, error)
+	DropPendingChange(ctx context.Context, change domain.PendingChange) error
 	GetThreadByID(ctx context.Context, id domain.ThreadID) (domain.Thread, error)
 	PutMessageBody(ctx context.Context, body domain.MessageBody) error
 	GetMessageBodiesSize(ctx context.Context) (int64, error)
@@ -116,6 +122,12 @@ type IMAPClient interface {
 	FetchStructures(ctx context.Context, uids []uint32) (map[uint32]mime.Part, error)
 	FetchParts(ctx context.Context, params imap.FetchPartsParams) (map[uint32][][]byte, error)
 	Idle(ctx context.Context, timeout time.Duration) error
+	Wake()
+	SelectMailbox(ctx context.Context, path string) error
+	StoreFlag(ctx context.Context, params imap.StoreFlagParams) error
+	StoreGmailLabel(ctx context.Context, params imap.StoreGmailLabelParams) error
+	MoveMessages(ctx context.Context, uids []uint32, dest string) (imap.MoveResult, error)
+	CreateMailbox(ctx context.Context, path string) error
 	Logout(ctx context.Context) error
 	Close() error
 }
@@ -478,6 +490,24 @@ func (s *Service) publishProgressLocked(id domain.AccountID) {
 	for sub := range s.subscriptions {
 		sub.addProgress(progress)
 	}
+}
+
+// ChangesQueued tells the loop of each account that local writes wait for its server,
+// so it sends them now instead of after its IDLE. It never blocks.
+func (s *Service) ChangesQueued(accountIDs []domain.AccountID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for _, id := range accountIDs {
+		if a, ok := s.running[id]; ok {
+			a.wake()
+		}
+	}
+}
+
+// PublishThreads tells the subscribers that the threads with ids changed.
+func (s *Service) PublishThreads(ids []domain.ThreadID) {
+	s.publishThreads(ids)
 }
 
 func (s *Service) publishThreads(ids []domain.ThreadID) {

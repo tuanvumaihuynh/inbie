@@ -91,7 +91,9 @@ func (s *memoryAccountService) RemoveAccount(_ context.Context, id domain.Accoun
 }
 
 // memoryMailService holds one thread, with ID 7, and suggests nothing.
-type memoryMailService struct{}
+type memoryMailService struct {
+	api.MailService
+}
 
 func (memoryMailService) ListThreads(_ context.Context, params mail.ListThreadsParams) (mail.ListThreadsResult, error) {
 	return mail.ListThreadsResult{

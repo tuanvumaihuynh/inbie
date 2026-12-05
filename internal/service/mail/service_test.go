@@ -27,6 +27,8 @@ import (
 // fakeSearchStore matches every message it holds, whatever the words, and pages and
 // groups them as the store does.
 type fakeSearchStore struct {
+	mail.SearchStore
+
 	matches  []domain.MessageMatch
 	err      error
 	filters  []domain.SearchFilter
@@ -76,6 +78,8 @@ func (f *fakeSearchStore) ListRecentSubjects(_ context.Context, word string, lim
 }
 
 type fakeMessageStore struct {
+	mail.MessageStore
+
 	mu       sync.Mutex
 	threads  [][]domain.ThreadMessage
 	err      error
@@ -125,6 +129,10 @@ func (f *fakeMessageStore) ListContactsByPrefix(_ context.Context, prefix string
 }
 
 type fakeSyncService struct {
+	mu        sync.Mutex
+	published []domain.ThreadID
+	queued    []domain.AccountID
+
 	fetchErr error
 	fetched  []domain.ThreadID
 	searches []inbiesync.SearchServerParams
@@ -140,6 +148,20 @@ func (f *fakeSyncService) FetchThreadBodies(ctx context.Context, id domain.Threa
 
 func (f *fakeSyncService) SearchServer(params inbiesync.SearchServerParams) {
 	f.searches = append(f.searches, params)
+}
+
+func (f *fakeSyncService) PublishThreads(ids []domain.ThreadID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.published = append(f.published, ids...)
+}
+
+func (f *fakeSyncService) ChangesQueued(ids []domain.AccountID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.queued = append(f.queued, ids...)
 }
 
 func newService(search *fakeSearchStore, messages *fakeMessageStore, syncService *fakeSyncService) *mail.Service {

@@ -21,6 +21,8 @@ import (
 )
 
 type fakeMailService struct {
+	MailService
+
 	threads     mail.ListThreadsResult
 	messages    []domain.ThreadMessage
 	suggestions []mail.Suggestion
@@ -308,4 +310,83 @@ func TestMailHandlerMapsErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+type fakeWriteService struct {
+	MailService
+
+	counts   mail.UnreadCounts
+	move     domain.Move
+	err      error
+	seen     []mail.SetSeenParams
+	archived [][]domain.ThreadID
+	undone   []domain.Move
+}
+
+func (f *fakeWriteService) GetUnreadCounts(context.Context) (mail.UnreadCounts, error) {
+	return f.counts, f.err
+}
+
+func (f *fakeWriteService) SetSeen(_ context.Context, params mail.SetSeenParams) error {
+	f.seen = append(f.seen, params)
+	return f.err
+}
+
+func (f *fakeWriteService) Archive(_ context.Context, ids []domain.ThreadID) (domain.Move, error) {
+	f.archived = append(f.archived, ids)
+	return f.move, f.err
+}
+
+func (f *fakeWriteService) Undo(_ context.Context, move domain.Move) error {
+	f.undone = append(f.undone, move)
+	return f.err
+}
+
+func TestMailWrites(t *testing.T) {
+	inbox := domain.MailboxID(3)
+	service := &fakeWriteService{
+		counts: mail.UnreadCounts{AllInboxes: 4, Flagged: 1, Mailboxes: map[domain.MailboxRole]int{
+			domain.MailboxRoleInbox: 4,
+			domain.MailboxRoleTrash: 2,
+		}},
+		move: domain.Move{
+			{MessageID: 1883635565199360, Role: new(domain.MailboxRoleInbox)},
+			{MessageID: -5, Role: new(domain.MailboxRoleInbox), MailboxID: &inbox},
+		},
+	}
+	logger := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
+	handler := mailHandler{logger: logger, mailService: service}
+
+	counts, err := handler.GetUnreadCounts(t.Context(), &inbiev1.GetUnreadCountsRequest{})
+	require.NoError(t, err)
+	assert.True(t, proto.Equal(&inbiev1.GetUnreadCountsResponse{
+		AllInboxes: 4,
+		Flagged:    1,
+		Mailboxes: []*inbiev1.MailboxCount{
+			{Role: inbiev1.MailboxRole_MAILBOX_ROLE_INBOX, Unread: 4},
+			{Role: inbiev1.MailboxRole_MAILBOX_ROLE_TRASH, Unread: 2},
+		},
+	}, counts), counts)
+
+	_, err = handler.SetSeen(t.Context(), &inbiev1.SetSeenRequest{ThreadIds: []string{"7", "8"}, Seen: true})
+	require.NoError(t, err)
+	assert.Equal(t, []mail.SetSeenParams{{ThreadIDs: []domain.ThreadID{7, 8}, Seen: true}}, service.seen)
+
+	_, err = handler.SetSeen(t.Context(), &inbiev1.SetSeenRequest{})
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+	archived, err := handler.Archive(t.Context(), &inbiev1.ArchiveRequest{ThreadIds: []string{"7"}})
+	require.NoError(t, err)
+	assert.True(t, proto.Equal(&inbiev1.Move{Messages: []*inbiev1.MovedMessage{
+		{MessageId: "1883635565199360", Role: inbiev1.MailboxRole_MAILBOX_ROLE_INBOX},
+		{MessageId: "-5", Role: inbiev1.MailboxRole_MAILBOX_ROLE_INBOX, MailboxId: "3"},
+	}}, archived.GetMove()))
+
+	_, err = handler.Undo(t.Context(), &inbiev1.UndoRequest{Move: archived.GetMove()})
+	require.NoError(t, err)
+	assert.Equal(t, []domain.Move{service.move}, service.undone, "a move comes back as it went")
+
+	service.err = mail.ErrThreadNotFound
+	_, err = handler.Archive(t.Context(), &inbiev1.ArchiveRequest{ThreadIds: []string{"9"}})
+	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
 }

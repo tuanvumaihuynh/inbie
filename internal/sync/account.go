@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
@@ -20,6 +21,9 @@ import (
 // mailbox in its first sync, so a long first sync never holds up new mail or the other
 // mailboxes for long.
 const firstSyncBatchesPerPass = 10
+
+// archiveMailboxName is the folder that is the archive on a server that marks none.
+const archiveMailboxName = "Archive"
 
 // logoutTimeout limits how long a polite logout may take.
 const logoutTimeout = 10 * time.Second
@@ -43,6 +47,8 @@ type accountSync struct {
 
 	// bodiesWanted holds a value when new headers may need bodies.
 	bodiesWanted chan struct{}
+	// changesWaiting holds a value when local writes wait for the server.
+	changesWaiting chan struct{}
 
 	// The state of the header loop's current connection.
 	gmail bool
@@ -53,6 +59,9 @@ type accountSync struct {
 	saved bool
 	// mailboxes are the mailboxes the connection syncs.
 	mailboxes []*domain.Mailbox
+	// examined is the path of the mailbox the last sync of a mailbox left open, empty
+	// when another command opened one since.
+	examined string
 }
 
 // mailboxCount is how many messages of a mailbox are stored, of how many the server has.
@@ -63,12 +72,20 @@ type mailboxCount struct {
 
 func newAccountSync(s *Service, a domain.Account, cancel context.CancelFunc) *accountSync {
 	return &accountSync{
-		s:            s,
-		account:      a,
-		logger:       s.logger.With(slog.Int64("account_id", int64(a.ID))),
-		cancel:       cancel,
-		bodiesWanted: make(chan struct{}, 1),
-		counts:       map[domain.MailboxID]mailboxCount{},
+		s:              s,
+		account:        a,
+		logger:         s.logger.With(slog.Int64("account_id", int64(a.ID))),
+		cancel:         cancel,
+		bodiesWanted:   make(chan struct{}, 1),
+		changesWaiting: make(chan struct{}, 1),
+		counts:         map[domain.MailboxID]mailboxCount{},
+	}
+}
+
+func (a *accountSync) wake() {
+	select {
+	case a.changesWaiting <- struct{}{}:
+	default:
 	}
 }
 
@@ -84,6 +101,14 @@ func (a *accountSync) runHeaders(ctx context.Context) {
 
 		if worked {
 			delay = a.s.cfg.MinRetryDelay
+		}
+
+		// Servers close IDLE connections after a while; a connection that synced comes
+		// back at once.
+		if worked && errors.Is(err, imap.ErrServerClosed) {
+			a.logger.InfoContext(ctx, "server closed the connection, connecting again")
+
+			continue
 		}
 
 		wait := delay
@@ -138,6 +163,11 @@ func (a *accountSync) syncHeaders(ctx context.Context) (bool, error) {
 	targets := mailboxes
 	listMailboxes := true
 	for {
+		a.examined = ""
+		if err := a.runPendingChanges(ctx, client); err != nil {
+			return worked, fmt.Errorf("run pending changes: %w", err)
+		}
+
 		if listMailboxes {
 			mailboxes, err = a.syncMailboxList(ctx, client)
 			if err != nil {
@@ -170,7 +200,7 @@ func (a *accountSync) syncHeaders(ctx context.Context) (bool, error) {
 		idle := a.idleMailbox(mailboxes)
 		start := time.Now()
 		if err := a.waitForChanges(ctx, client, idle); err != nil {
-			return worked, err
+			return worked, fmt.Errorf("wait for changes: %w", err)
 		}
 
 		// A change wakes IDLE before the poll interval: then only the watched mailbox,
@@ -190,21 +220,38 @@ func (a *accountSync) waitForChanges(ctx context.Context, client IMAPClient, mai
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-a.changesWaiting:
+			return nil
 		case <-time.After(a.s.cfg.PollInterval):
 			return nil
 		}
 	}
 
-	state, err := client.ExamineMailbox(ctx, mailbox.Path)
-	if err != nil {
-		return err
+	// The mailbox the sync looked at last is still open, and mail that came since shows
+	// when IDLE starts. Another one is opened, and mail that came after the sync looked
+	// shows in its state, not in IDLE.
+	if a.examined != mailbox.Path {
+		state, err := client.ExamineMailbox(ctx, mailbox.Path)
+		if err != nil {
+			return err
+		}
+
+		if int64(state.UIDValidity) != mailbox.UIDValidity || (state.UIDNext != 0 && int64(state.UIDNext) != mailbox.UIDNext) ||
+			int64(state.NumMessages) != a.counts[mailbox.ID].total || modSeqToInt(state.HighestModSeq) != mailbox.HighestModSeq {
+			return nil
+		}
 	}
 
-	// Mail that came after the sync looked shows in the mailbox's state, not in IDLE.
-	if int64(state.UIDValidity) != mailbox.UIDValidity || (state.UIDNext != 0 && int64(state.UIDNext) != mailbox.UIDNext) ||
-		int64(state.NumMessages) != a.counts[mailbox.ID].total || modSeqToInt(state.HighestModSeq) != mailbox.HighestModSeq {
-		return nil
-	}
+	stop := make(chan struct{})
+	defer close(stop)
+
+	go func() {
+		select {
+		case <-a.changesWaiting:
+			client.Wake()
+		case <-stop:
+		}
+	}()
 
 	if err := client.Idle(ctx, a.s.cfg.PollInterval); err != nil {
 		return fmt.Errorf("idle: %w", err)
@@ -310,13 +357,27 @@ func (a *accountSync) syncMailboxList(ctx context.Context, client IMAPClient) ([
 			wanted = append(wanted, mb)
 		}
 	} else {
+		hasArchive := false
 		for _, mb := range listed {
 			// A server's \All mailbox holds a second copy of every message elsewhere.
 			if mb.NoSelect || mb.Junk || mb.Flagged || (mb.Role != nil && *mb.Role == domain.MailboxRoleAll) {
 				continue
 			}
 
+			hasArchive = hasArchive || (mb.Role != nil && *mb.Role == domain.MailboxRoleArchive)
 			wanted = append(wanted, mb)
+		}
+
+		// A folder named Archive is the archive of a server that marks none, as the
+		// one Archive creates.
+		if !hasArchive {
+			for i, mb := range wanted {
+				if mb.Role == nil && strings.EqualFold(mb.Path, archiveMailboxName) {
+					wanted[i].Role = new(domain.MailboxRoleArchive)
+
+					break
+				}
+			}
 		}
 	}
 
@@ -353,6 +414,11 @@ func (a *accountSync) syncMailboxList(ctx context.Context, client IMAPClient) ([
 	}
 
 	for _, gone := range byPath {
+		// A folder Archive added locally waits for the move that creates it.
+		if gone.UIDValidity == 0 {
+			continue
+		}
+
 		if err := a.s.mailboxStore.DeleteMailbox(ctx, gone.ID); err != nil && !errors.Is(err, domain.ErrMailboxNotFound) {
 			return nil, fmt.Errorf("delete mailbox: %w", err)
 		}
@@ -373,6 +439,14 @@ func (a *accountSync) syncMailboxList(ctx context.Context, client IMAPClient) ([
 	return mailboxes, nil
 }
 
+func boolRank(b bool) int {
+	if b {
+		return 1
+	}
+
+	return 0
+}
+
 func sameRole(a, b *domain.MailboxRole) bool {
 	if a == nil || b == nil {
 		return a == b
@@ -384,6 +458,13 @@ func sameRole(a, b *domain.MailboxRole) bool {
 // syncMailboxes syncs targets, which are among mailboxes, and reports whether a first
 // sync has mail left for another pass.
 func (a *accountSync) syncMailboxes(ctx context.Context, client IMAPClient, mailboxes, targets []*domain.Mailbox) (bool, error) {
+	// The mailbox IDLE watches goes last, so it is still open when IDLE starts.
+	idle := a.idleMailbox(mailboxes)
+	targets = slices.Clone(targets)
+	slices.SortStableFunc(targets, func(x, y *domain.Mailbox) int {
+		return cmp.Compare(boolRank(x == idle), boolRank(y == idle))
+	})
+
 	more := false
 	for _, mb := range targets {
 		left, err := a.syncMailbox(ctx, client, mb)
@@ -470,6 +551,8 @@ func (a *accountSync) syncMailbox(ctx context.Context, client IMAPClient, mb *do
 		return false, err
 	}
 
+	a.examined = mb.Path
+
 	switch {
 	case mb.UIDValidity == 0:
 		mb.UIDValidity = int64(state.UIDValidity)
@@ -545,8 +628,14 @@ func (a *accountSync) syncUIDs(ctx context.Context, client IMAPClient, mb *domai
 		return false, fmt.Errorf("list location uids: %w", err)
 	}
 
-	stored := make(map[int64]bool, len(storedUIDs))
-	for _, uid := range storedUIDs {
+	movingUIDs, err := a.s.messageStore.ListPendingMoveUIDs(ctx, mb.ID)
+	if err != nil {
+		return false, fmt.Errorf("list pending move uids: %w", err)
+	}
+
+	// Mail a pending move takes out is still on the server, and is not new.
+	stored := make(map[int64]bool, len(storedUIDs)+len(movingUIDs))
+	for _, uid := range slices.Concat(storedUIDs, movingUIDs) {
 		stored[uid] = true
 	}
 
