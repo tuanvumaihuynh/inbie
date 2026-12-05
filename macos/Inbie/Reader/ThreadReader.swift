@@ -32,10 +32,16 @@ struct ThreadReader: View {
                                 message: message,
                                 date: dates.long(message.date),
                                 recipients: RecipientLine(message, identities: identities, space: space),
+                                isSent: message.isWritten(byOneOf: identities),
                                 ruleColor: ruleColor
                             )
                         } else {
-                            CollapsedMessage(message: message, date: dates.short(message.date), ruleColor: ruleColor) {
+                            CollapsedMessage(
+                                message: message,
+                                date: dates.short(message.date),
+                                isSent: message.isWritten(byOneOf: identities),
+                                ruleColor: ruleColor
+                            ) {
                                 expandedIDs.insert(message.id)
                             }
                         }
