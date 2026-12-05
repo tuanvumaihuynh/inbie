@@ -395,6 +395,8 @@ func testSearchMessagesRoles(t *testing.T) {
 	require.Equal(t, []domain.MessageID{trashedByLabel, trashedByMailbox, sentTrashed}, search(domain.SearchFilter{From: []string{"lena@nordicstudio.co"}, Role: role(domain.MailboxRoleTrash)}))
 	require.Equal(t, []domain.MessageID{sentTrashed}, search(domain.SearchFilter{Role: role(domain.MailboxRoleTrash), Before: new(testTime(2))}))
 	require.Equal(t, []domain.MessageID{trashedByLabel}, search(domain.SearchFilter{Words: []string{"trashed"}, Role: role(domain.MailboxRoleTrash), After: new(testTime(3))}))
+	require.Equal(t, []domain.MessageID{sent}, search(domain.SearchFilter{Role: role(domain.MailboxRoleArchive)}), "All Mail stands in for an archive")
+	require.Equal(t, []domain.MessageID{sent}, search(domain.SearchFilter{Words: []string{"sent"}, Role: role(domain.MailboxRoleArchive)}))
 	require.Empty(t, search(domain.SearchFilter{Role: role(domain.MailboxRoleDrafts)}), "no mail has the role")
 	require.Empty(t, search(domain.SearchFilter{Words: []string{"sent"}, Role: role(domain.MailboxRoleDrafts)}))
 

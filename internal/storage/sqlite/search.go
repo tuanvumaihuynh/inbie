@@ -22,13 +22,25 @@ var searchColumns = map[domain.SearchColumn]string{
 const (
 	fromKinds = "'from'"
 	toKinds   = "'to', 'cc', 'bcc', 'delivered_to'"
-	// roleIDs and hasRole take the role twice: a message has a role through a Gmail
-	// label or through a mailbox that holds it.
+	// roleIDs and hasRole take the three arguments roleArgs returns: a message has a
+	// role through a Gmail label or through a mailbox that holds it.
 	roleIDs = "SELECT message_rowid FROM message_label_roles WHERE role = ?" +
-		" UNION ALL SELECT l.message_rowid FROM mailboxes mb JOIN locations l ON l.account_id = mb.account_id AND l.mailbox_id = mb.id WHERE mb.role = ?"
+		" UNION ALL SELECT l.message_rowid FROM mailboxes mb JOIN locations l ON l.account_id = mb.account_id AND l.mailbox_id = mb.id WHERE mb.role IN (?, ?)"
 	hasRole = "(EXISTS (SELECT 1 FROM message_label_roles r WHERE r.message_rowid = m.rowid AND r.role = ?)" +
-		" OR EXISTS (SELECT 1 FROM locations l JOIN mailboxes mb ON mb.id = l.mailbox_id WHERE l.message_rowid = m.rowid AND mb.role = ?))"
+		" OR EXISTS (SELECT 1 FROM locations l JOIN mailboxes mb ON mb.id = l.mailbox_id WHERE l.message_rowid = m.rowid AND mb.role IN (?, ?)))"
 )
+
+// roleArgs returns the arguments of roleIDs and hasRole for a role. Gmail has no
+// archive mailbox, so its All Mail stands in for one; sync keeps an All Mail mailbox
+// only on Gmail.
+func roleArgs(role domain.MailboxRole) []any {
+	mailboxRole := role
+	if role == domain.MailboxRoleArchive {
+		mailboxRole = domain.MailboxRoleAll
+	}
+
+	return []any{string(role), string(role), string(mailboxRole)}
+}
 
 // sparseRoleSize is the number of messages under which a role is read whole and its
 // IDs checked from memory. A role with more messages is common enough that walking
@@ -130,7 +142,7 @@ func getRoleSize(ctx context.Context, tx *sql.Tx, role domain.MailboxRole) (role
 	// keeps each source on its index; a UNION can run as a merge that reads every
 	// location in message order.
 	err := tx.QueryRowContext(ctx, "SELECT count(*), min(message_rowid), max(message_rowid) FROM (SELECT DISTINCT message_rowid FROM ("+roleIDs+") LIMIT ?)",
-		string(role), string(role), sparseRoleSize).Scan(&size.count, &first, &last)
+		append(roleArgs(role), sparseRoleSize)...).Scan(&size.count, &first, &last)
 	if err != nil {
 		return roleSize{}, fmt.Errorf("count role messages: %w", err)
 	}
@@ -270,15 +282,15 @@ func searchQuery(filter domain.SearchFilter, sparseRole *idRange) (string, []any
 			b.WriteString(" AND m.rowid IN (" + roleIDs + ")")
 		}
 
-		args = append(args, string(*filter.Role), string(*filter.Role))
+		args = append(args, roleArgs(*filter.Role)...)
 	default:
 		b.WriteString(" AND " + hasRole)
-		args = append(args, string(*filter.Role), string(*filter.Role))
+		args = append(args, roleArgs(*filter.Role)...)
 	}
 
 	if !filter.Anywhere && (filter.Role == nil || *filter.Role != domain.MailboxRoleTrash) {
 		b.WriteString(" AND NOT " + hasRole)
-		args = append(args, string(domain.MailboxRoleTrash), string(domain.MailboxRoleTrash))
+		args = append(args, roleArgs(domain.MailboxRoleTrash)...)
 	}
 
 	// The receive time decides; the ID range only lets the driving index skip to the
@@ -418,12 +430,14 @@ func (s *SearchStore) ListRecentSubjects(ctx context.Context, word string, limit
 		return subjects, nil
 	}
 
+	args := []any{columnTerm(domain.ColumnWord{Column: domain.SearchColumnSubject, Word: word})}
+	args = append(args, roleArgs(domain.MailboxRoleTrash)...)
+	args = append(args, limit*subjectScanFactor)
+
 	rows, err := s.db.reader.QueryContext(ctx,
 		"SELECT m.subject FROM messages_fts JOIN messages m ON m.rowid = messages_fts.rowid WHERE messages_fts MATCH ? AND NOT "+hasRole+
 			" ORDER BY messages_fts.rowid DESC LIMIT ?",
-		columnTerm(domain.ColumnWord{Column: domain.SearchColumnSubject, Word: word}),
-		string(domain.MailboxRoleTrash), string(domain.MailboxRoleTrash),
-		limit*subjectScanFactor,
+		args...,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list recent subjects: %w", err)
