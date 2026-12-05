@@ -1,16 +1,15 @@
 import InbieKit
 import Observation
 
-/// The accounts of the core, for the Accounts tab.
+/// The accounts of the core, for the Accounts pane.
 @MainActor
 @Observable
 final class AccountsModel {
     private(set) var accounts: [Inbie_V1_Account] = []
     private(set) var hasLoaded = false
     private(set) var loadProblem: String?
-    private(set) var removalProblem: String?
+    private(set) var removalFailure: (accountID: String, message: String)?
     private(set) var isRemoving = false
-    var selectedID: String?
     var addition: AccountAddition?
     var isConfirmingRemoval = false
     private(set) var removalCandidate: Inbie_V1_Account?
@@ -24,15 +23,19 @@ final class AccountsModel {
         self.didChangeAccounts = didChangeAccounts
     }
 
-    var canRemove: Bool {
-        selectedID != nil && !isRemoving
+    var accountIDs: [String] {
+        accounts.map(\.id)
+    }
+
+    func account(id: String) -> Inbie_V1_Account? {
+        accounts.first { $0.id == id }
     }
 
     func status(of account: Inbie_V1_Account) -> String {
         account.statusText(progress[account.id])
     }
 
-    /// Reads the accounts, and follows their sync for as long as the tab shows.
+    /// Reads the accounts, and follows their sync for as long as the pane shows.
     func follow() async {
         await refresh()
         for await event in client.events() {
@@ -67,7 +70,7 @@ final class AccountsModel {
         addition.problem = nil
         defer { addition.isSigningIn = false }
         do {
-            selectedID = try await client.addAccount(request).id
+            _ = try await client.addAccount(request)
         } catch {
             if Task.isCancelled {
                 // The core may have saved the account before the cancel reached it.
@@ -83,25 +86,27 @@ final class AccountsModel {
         return true
     }
 
-    func askToRemove(_ id: String?) {
-        guard !isRemoving, let account = accounts.first(where: { $0.id == id }) else {
+    func askToRemove(_ id: String) {
+        guard !isRemoving, let account = account(id: id) else {
             return
         }
         removalCandidate = account
         isConfirmingRemoval = true
     }
 
-    func remove(_ account: Inbie_V1_Account) async {
+    /// Returns whether the account was removed.
+    func remove(_ account: Inbie_V1_Account) async -> Bool {
         isRemoving = true
         defer { isRemoving = false }
-        removalProblem = nil
+        removalFailure = nil
         do {
             try await client.removeAccount(id: account.id)
         } catch {
             coreLogger.error("remove an account: \(error.localizedDescription, privacy: .public)")
-            removalProblem = error.localizedDescription
+            removalFailure = (account.id, error.localizedDescription)
         }
         await reloadAfterChange()
+        return removalFailure == nil
     }
 
     private func reloadAfterChange() async {
@@ -115,11 +120,8 @@ final class AccountsModel {
             accounts = latest
             hasLoaded = true
             loadProblem = nil
-            if !latest.contains(where: { $0.id == selectedID }) {
-                selectedID = nil
-            }
         } catch {
-            // Leaving the tab cancels the read, which is no problem to show.
+            // Leaving the pane cancels the read, which is no problem to show.
             if !Task.isCancelled {
                 coreLogger.error("list the accounts: \(error.localizedDescription, privacy: .public)")
                 loadProblem = error.localizedDescription

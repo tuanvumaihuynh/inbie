@@ -6,6 +6,7 @@ import InbieMailMock
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = CoreModel()
+    let settings = SettingsNavigation()
     private(set) lazy var mail = MailModel(store: makeMailStore())
     // The mail window lists the accounts' addresses and mail, so it reads them again.
     private(set) lazy var accounts = AccountsModel(client: model.client) { [weak self] in

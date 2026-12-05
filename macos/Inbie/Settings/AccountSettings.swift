@@ -1,18 +1,20 @@
 import InbieKit
 import SwiftUI
 
+/// The Accounts pane: the list of accounts, or the page of one of them.
 struct AccountSettings: View {
     @Bindable var model: AccountsModel
+    let navigation: SettingsNavigation
 
     var body: some View {
-        Form {
-            Section {
-                AccountList(model: model)
-            } footer: {
-                AccountsFooter(model: model)
+        // Not a Group, which would restart the task on every move between the list and a page.
+        ZStack {
+            if case .account(let id) = navigation.history.current, let account = model.account(id: id) {
+                AccountPage(model: model, account: account)
+            } else {
+                AccountList(model: model, navigation: navigation)
             }
         }
-        .formStyle(.grouped)
         .task {
             await model.follow()
         }
@@ -35,7 +37,9 @@ struct AccountSettings: View {
 
     private func remove(_ account: Inbie_V1_Account) {
         Task {
-            await model.remove(account)
+            if await model.remove(account) {
+                navigation.forgetAccounts { $0 == account.id }
+            }
         }
     }
 }

@@ -17,8 +17,9 @@ struct InbieApp: App {
         }
 
         Settings {
-            SettingsView(core: delegate.model, accounts: delegate.accounts)
+            SettingsView(core: delegate.model, accounts: delegate.accounts, navigation: delegate.settings)
         }
-        .windowResizability(.contentSize)
+        .defaultSize(width: 715, height: 560)
+        .windowResizability(.contentMinSize)
     }
 }
