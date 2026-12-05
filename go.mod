@@ -43,4 +43,4 @@ require (
 
 replace modernc.org/libc => modernc.org/libc v1.80.1
 
-replace github.com/emersion/go-imap/v2 => github.com/tuanvumaihuynh/go-imap/v2 v2.0.0-beta.9.0.20261205032109-d814c24a2712
+replace github.com/emersion/go-imap/v2 => github.com/tuanvumaihuynh/go-imap/v2 v2.0.0-beta.9.0.20261205035304-0b157dee94b9
