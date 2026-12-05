@@ -120,6 +120,22 @@ func TestOutboxFailsInterruptedSends(t *testing.T) {
 	assert.False(t, messages[1].Failed)
 }
 
+func TestOutboxNeverGivesAnIDAgain(t *testing.T) {
+	f := newFixture(t)
+	store := sqlite.NewOutboxStore(f.db, gen.Queries{})
+	ctx := t.Context()
+
+	first, err := store.CreateOutboxMessage(ctx, newOutboxMessage(f.account.ID, outboxBase, nil))
+	require.NoError(t, err)
+	require.NoError(t, store.DeleteWaitingOutboxMessage(ctx, first))
+
+	// A late Undo Send names the ID of a message that is gone; it must not reach a new one.
+	second, err := store.CreateOutboxMessage(ctx, newOutboxMessage(f.account.ID, outboxBase, nil))
+	require.NoError(t, err)
+	assert.Greater(t, second, first)
+	require.ErrorIs(t, store.DeleteWaitingOutboxMessage(ctx, first), domain.ErrOutboxMessageNotFound)
+}
+
 func TestOutboxKeepsMessagesOfTheAccount(t *testing.T) {
 	f := newFixture(t)
 	store := sqlite.NewOutboxStore(f.db, gen.Queries{})

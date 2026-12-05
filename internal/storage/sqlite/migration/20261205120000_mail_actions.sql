@@ -31,7 +31,7 @@ CREATE INDEX pending_changes_account_id_id_idx ON pending_changes (account_id, i
 CREATE INDEX pending_changes_from_mailbox_id_from_uid_idx ON pending_changes (from_mailbox_id, from_uid);
 
 CREATE TABLE outbox (
-    id                    INTEGER PRIMARY KEY,
+    id                    INTEGER PRIMARY KEY AUTOINCREMENT,
     account_id            INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
     sender                TEXT NOT NULL,
     to_addresses          TEXT NOT NULL,
