@@ -56,7 +56,9 @@ struct ThreadRow: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(2, reservesSpace: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    LabelChip(model: model, threadID: threadID, title: content.chipTitle, color: content.chipColor)
+                    if model.capabilities.contains(.labels) {
+                        LabelChip(model: model, threadID: threadID, title: content.chipTitle, color: content.chipColor)
+                    }
                 }
             }
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }

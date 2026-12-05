@@ -16,9 +16,12 @@ struct AttachmentCard: View {
                     .font(.callout.weight(.medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(Int64(attachment.byteCount), format: .byteCount(style: .file))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                // Zero where the size is unknown.
+                if attachment.byteCount > 0 {
+                    Text(Int64(attachment.byteCount), format: .byteCount(style: .file))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .padding(.horizontal, 12)

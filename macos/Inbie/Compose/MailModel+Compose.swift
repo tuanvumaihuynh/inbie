@@ -34,13 +34,16 @@ extension MailModel {
         draft.isSending = true
         enqueue { [self] in
             do {
-                let sent = try await store.reply(reply)
+                let queued = try await store.reply(reply)
                 if replyDraft === draft {
                     closeReply()
                 }
-                showToast("Sent from \(sent.from)")
+                holdForUndo(UndoableSend(queued: queued, draft: .reply(draft, sent: reply)))
             } catch MailStoreError.noIdentity(let address) {
-                draft.problem = "No sending address matches \(address). Unlock From to choose one."
+                draft.problem =
+                    address.isEmpty
+                    ? "The address this mail came to is unknown. Unlock From to choose one."
+                    : "No sending address matches \(address). Unlock From to choose one."
                 announce(draft.problem)
             } catch {
                 Self.logger.error("send a reply: \(error.localizedDescription, privacy: .public)")
@@ -71,11 +74,11 @@ extension MailModel {
         draft.isSending = true
         enqueue { [self] in
             do {
-                let sent = try await store.send(message)
+                let queued = try await store.send(message)
                 if composeDraft === draft {
                     composeDraft = nil
                 }
-                showToast("Sent from \(sent.from)")
+                holdForUndo(UndoableSend(queued: queued, draft: .message(draft)))
             } catch {
                 Self.logger.error("send a message: \(error.localizedDescription, privacy: .public)")
                 draft.problem = error.localizedDescription

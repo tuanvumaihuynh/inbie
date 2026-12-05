@@ -1,34 +1,33 @@
 import SwiftUI
 
+/// The messages waiting to leave, then what the last action did.
 struct ToastView: View {
     let model: MailModel
 
+    private static let maximumWidth: CGFloat = 520
+
     var body: some View {
-        ZStack {
+        VStack(spacing: 8) {
+            ForEach(model.undoableSends) { send in
+                ToastCapsule(text: "Sending…", undo: { model.undoSend(send.id) })
+            }
             if let toast = model.toast {
-                HStack(spacing: 12) {
-                    Text(toast.text)
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    if toast.canUndo {
-                        Button("Undo", action: model.undoFromToast)
-                            .buttonStyle(.link)
+                ToastCapsule(text: toast.text, undo: undoAction(for: toast))
+                    .task(id: toast.id) {
+                        await model.expireToast(toast.id)
                     }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .background(.regularMaterial, in: .capsule)
-                .overlay {
-                    Capsule().strokeBorder(.separator)
-                }
-                .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
-                .transition(.opacity)
-                .task(id: toast.id) {
-                    await model.expireToast(toast.id)
-                }
             }
         }
+        .frame(maxWidth: Self.maximumWidth)
         .padding(.bottom, 20)
         .animation(.easeInOut(duration: 0.2), value: model.toast)
+        .animation(.easeInOut(duration: 0.2), value: model.undoableSends.map(\.id))
+    }
+
+    private func undoAction(for toast: Toast) -> (@MainActor () -> Void)? {
+        guard toast.canUndo else {
+            return nil
+        }
+        return { model.undoFromToast() }
     }
 }

@@ -10,6 +10,7 @@ extension MailModel {
             target: selectedTarget,
             spaces: spaces,
             labels: labels,
+            capabilities: capabilities,
             unreadOnly: unreadOnly,
             isShowingSheet: isShowingSheet
         )
@@ -27,7 +28,7 @@ extension MailModel {
             labelIDs: Set(summary.labelIDs),
             // Only a loaded thread can say that it holds nothing but drafts.
             canReply: thread?.id != id || thread?.messageToAnswer != nil,
-            canArchive: inboxThreadIDs.contains(id),
+            canArchive: canArchive(id),
             canDelete: listedView.scope != .mailbox(.trash),
             canRemoveFromSpace: canRemoveFromSpace(summary)
         )
@@ -150,6 +151,18 @@ extension MailModel {
             return nil
         }
         return { try await $0.undo(move) }
+    }
+
+    /// Outside the inbox's own views only a loaded thread can say that it holds no inbox mail.
+    /// Archiving a thread that holds none changes nothing.
+    private func canArchive(_ id: MailThread.ID) -> Bool {
+        if listedView.scope == .allInboxes || listedView.scope == .mailbox(.inbox) {
+            return true
+        }
+        guard let thread, thread.id == id else {
+            return true
+        }
+        return thread.messages.contains { $0.mailbox == .inbox }
     }
 
     /// Whether clearing the Space override would change the thread's Space. A route keeps it there.

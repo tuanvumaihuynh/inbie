@@ -15,8 +15,11 @@ final class ComposeDraft: Identifiable {
     var problem: String?
     var isSending = false
 
-    init(fromAddress: String) {
+    init(fromAddress: String, to: [Address] = [], subject: String = "", body: String = "") {
         self.fromAddress = fromAddress
+        recipientText = Address.typedList(to)
+        self.subject = subject
+        self.body = body
     }
 
     /// What Send hands to the store, or nil until there is an address to send from and one to send to.

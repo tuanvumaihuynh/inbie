@@ -21,14 +21,16 @@ struct SubjectHeader: View {
                 if let space {
                     SpacePill(space: space)
                 }
-                // Every label has its place, so a chip with an open popover keeps its identity.
-                ForEach(model.labels.filter { !$0.isTab }) { label in
-                    LabelChip(
-                        model: model,
-                        threadID: threadID,
-                        title: labelIDs.contains(label.id) ? label.name : nil,
-                        color: label.color
-                    )
+                if model.capabilities.contains(.labels) {
+                    // Every label has its place, so a chip with an open popover keeps its identity.
+                    ForEach(model.labels.filter { !$0.isTab }) { label in
+                        LabelChip(
+                            model: model,
+                            threadID: threadID,
+                            title: labelIDs.contains(label.id) ? label.name : nil,
+                            color: label.color
+                        )
+                    }
                 }
             }
         }
