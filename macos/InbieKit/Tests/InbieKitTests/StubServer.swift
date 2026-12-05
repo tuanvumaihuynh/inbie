@@ -4,7 +4,7 @@ import NIOCore
 import NIOHTTP1
 import NIOPosix
 
-/// An HTTP/1.1 server on a Unix socket that records one kind of request and gives one answer.
+/// An HTTP/1.1 server on a Unix socket that records requests and answers each by its path.
 final class StubServer: Sendable {
     struct Request: Sendable {
         var uri = ""
@@ -39,7 +39,8 @@ final class StubServer: Sendable {
         log.withLockedValue { $0.closed }
     }
 
-    init(socketPath: String, response: Response) async throws {
+    /// `routes` answer their paths, and `response` every other one.
+    init(socketPath: String, response: Response, routes: [String: Response] = [:]) async throws {
         let log = NIOLockedValueBox(Log())
         self.log = log
         let accepted = NIOLockedValueBox<[any Channel]>([])
@@ -52,7 +53,8 @@ final class StubServer: Sendable {
                     // The pipelining assistance stops reading while an answer is open, so the
                     // server would not see the client close the connection.
                     try channel.pipeline.syncOperations.configureHTTPServerPipeline(withPipeliningAssistance: false)
-                    try channel.pipeline.syncOperations.addHandler(Handler(response: response, log: log))
+                    try channel.pipeline.syncOperations.addHandler(
+                        Handler(response: response, routes: routes, log: log))
                 }
             }
             .bind(unixDomainSocketPath: socketPath)
@@ -74,12 +76,14 @@ final class StubServer: Sendable {
         typealias OutboundOut = HTTPServerResponsePart
 
         private let response: Response
+        private let routes: [String: Response]
         private let log: NIOLockedValueBox<Log>
         private var request = Request()
         private var index: Int?
 
-        init(response: Response, log: NIOLockedValueBox<Log>) {
+        init(response: Response, routes: [String: Response], log: NIOLockedValueBox<Log>) {
             self.response = response
+            self.routes = routes
             self.log = log
         }
 
@@ -103,6 +107,7 @@ final class StubServer: Sendable {
                     return log.requests.count - 1
                 }
 
+                let response = routes[request.uri] ?? response
                 let headers: HTTPHeaders = ["Content-Type": response.contentType, "Connection": "close"]
                 let head = HTTPResponseHead(version: .http1_1, status: response.status, headers: headers)
                 context.write(wrapOutboundOut(.head(head)), promise: nil)

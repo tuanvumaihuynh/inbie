@@ -9,6 +9,10 @@ public enum MailStoreError: Error, Sendable, Hashable, LocalizedError {
     case emptySpaceName
     case routeTaken(pattern: String, spaceName: String)
     case alreadySent
+    case notSupported
+    case unnamableSpace
+    case spaceExists(name: String)
+    case moveNotFound
 
     public var errorDescription: String? {
         switch self {
@@ -28,6 +32,14 @@ public enum MailStoreError: Error, Sendable, Hashable, LocalizedError {
             "\(pattern) already belongs to \(spaceName)."
         case .alreadySent:
             "The message was already sent."
+        case .notSupported:
+            "Inbie can’t do this yet."
+        case .unnamableSpace:
+            "A Space name needs a letter from A to Z or a digit."
+        case .spaceExists(let name):
+            "A Space named \(name) already exists."
+        case .moveNotFound:
+            "This change can no longer be undone."
         }
     }
 }
