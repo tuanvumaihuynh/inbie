@@ -3,8 +3,10 @@ package api
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strconv"
 
+	"github.com/tuanvumaihuynh/inbie/internal/config"
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	inbiesync "github.com/tuanvumaihuynh/inbie/internal/sync"
 	inbiev1 "github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1"
@@ -12,7 +14,9 @@ import (
 )
 
 type eventHandler struct {
+	logger        *slog.Logger
 	configService ConfigService
+	mailService   MailService
 	syncService   SyncService
 	stopped       <-chan struct{}
 }
@@ -20,6 +24,20 @@ type eventHandler struct {
 func (h eventHandler) StreamEvents(ctx context.Context, _ *inbiev1.StreamEventsRequest, stream inbiev1connect.EventServiceStreamEventsServerStream) error {
 	loads := h.configService.Subscribe(ctx)
 	syncEvents := h.syncService.Subscribe(ctx)
+
+	// The current config goes first, before the sync state.
+	select {
+	case <-h.stopped:
+		return nil
+	case loaded, ok := <-loads:
+		if !ok {
+			return nil
+		}
+
+		if err := h.sendConfig(stream, loaded); err != nil {
+			return err
+		}
+	}
 
 	for {
 		select {
@@ -30,26 +48,47 @@ func (h eventHandler) StreamEvents(ctx context.Context, _ *inbiev1.StreamEventsR
 				return nil
 			}
 
-			err := stream.Send(&inbiev1.StreamEventsResponse{
-				Event: &inbiev1.StreamEventsResponse_ConfigLoaded{
-					ConfigLoaded: &inbiev1.ConfigLoaded{
-						Path:     h.configService.Path(),
-						Config:   configToProto(loaded.Config),
-						Problems: problemsToProto(loaded.Problems),
-					},
-				},
-			})
-			if err != nil {
-				return fmt.Errorf("send config loaded: %w", err)
+			if err := h.sendConfig(stream, loaded); err != nil {
+				return err
 			}
 		case <-syncEvents.Ready():
-			for _, res := range syncEventsToProto(syncEvents.Take()) {
+			events := syncEvents.Take()
+			responses := syncEventsToProto(events)
+			if events.Outbox {
+				outbox, err := h.mailService.ListOutbox(ctx)
+				if err != nil {
+					return serviceError(ctx, h.logger, "list outbox", err)
+				}
+
+				responses = append(responses, &inbiev1.StreamEventsResponse{
+					Event: &inbiev1.StreamEventsResponse_OutboxChanged{OutboxChanged: outboxToProto(outbox)},
+				})
+			}
+
+			for _, res := range responses {
 				if err := stream.Send(res); err != nil {
 					return fmt.Errorf("send sync event: %w", err)
 				}
 			}
 		}
 	}
+}
+
+func (h eventHandler) sendConfig(stream inbiev1connect.EventServiceStreamEventsServerStream, loaded config.Loaded) error {
+	err := stream.Send(&inbiev1.StreamEventsResponse{
+		Event: &inbiev1.StreamEventsResponse_ConfigLoaded{
+			ConfigLoaded: &inbiev1.ConfigLoaded{
+				Path:     h.configService.Path(),
+				Config:   configToProto(loaded.Config),
+				Problems: problemsToProto(loaded.Problems),
+			},
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("send config loaded: %w", err)
+	}
+
+	return nil
 }
 
 func syncEventsToProto(events inbiesync.Events) []*inbiev1.StreamEventsResponse {
@@ -96,4 +135,13 @@ func threadIDsToProto(ids []domain.ThreadID) []string {
 	}
 
 	return out
+}
+
+func outboxToProto(messages []domain.OutboxMessage) *inbiev1.OutboxChanged {
+	res := &inbiev1.OutboxChanged{Messages: make([]*inbiev1.OutboxMessage, len(messages))}
+	for i, m := range messages {
+		res.Messages[i] = outboxMessageToProto(m)
+	}
+
+	return res
 }

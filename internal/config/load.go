@@ -223,6 +223,10 @@ func ruleKeys(section string) []string {
 // typeMessage says what the value at key must be, in the file's terms, for a value of
 // the wrong type.
 func typeMessage(key []string) string {
+	if len(key) == 1 && strings.EqualFold(key[0], "send_delay") {
+		return "send_delay must be a whole number of seconds"
+	}
+
 	section, ok := matchName(sectionNames(), key[0])
 	if !ok {
 		return fmt.Sprintf("%s has a value of the wrong type", strings.Join(key, "."))
@@ -307,6 +311,16 @@ func check(cfg Config, doc *document) []Problem {
 			Line:     line,
 			Column:   column,
 			Message:  fmt.Sprintf(format, args...),
+		})
+	}
+
+	if cfg.SendDelay != nil && (*cfg.SendDelay < 0 || *cfg.SendDelay > maxSendDelay) {
+		line, column := doc.keyPosition("send_delay")
+		problems = append(problems, Problem{
+			Severity: SeverityError,
+			Line:     line,
+			Column:   column,
+			Message:  fmt.Sprintf("send_delay must be between 0 and %d seconds", maxSendDelay),
 		})
 	}
 

@@ -1114,3 +1114,40 @@ func (c *Client) CreateMailbox(ctx context.Context, path string) error {
 
 	return nil
 }
+
+// AppendParams is a message to add to a mailbox.
+type AppendParams struct {
+	Path  string
+	Raw   []byte
+	Flags []goimap.Flag
+	Date  time.Time
+}
+
+// AppendMessage adds a message to the mailbox at params.Path, as a client files the mail
+// it sent.
+func (c *Client) AppendMessage(ctx context.Context, params AppendParams) error {
+	err := c.run(ctx, func() error {
+		cmd := c.client.Append(params.Path, int64(len(params.Raw)), &goimap.AppendOptions{
+			Flags: params.Flags,
+			Time:  params.Date,
+		})
+		if _, err := cmd.Write(params.Raw); err != nil {
+			_ = cmd.Close()
+
+			return err
+		}
+
+		if err := cmd.Close(); err != nil {
+			return err
+		}
+
+		_, err := cmd.Wait()
+
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("append to %q: %w", params.Path, err)
+	}
+
+	return nil
+}

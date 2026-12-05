@@ -17,7 +17,18 @@ const (
 	IMAPSecuritySTARTTLS IMAPSecurity = "starttls"
 )
 
-// Account is one IMAP login. Its password lives in the Keychain.
+// SMTPSecurity is how a connection to an SMTP server is encrypted.
+type SMTPSecurity string
+
+// The ways to encrypt an SMTP connection.
+const (
+	SMTPSecurityTLS      SMTPSecurity = "tls"
+	SMTPSecuritySTARTTLS SMTPSecurity = "starttls"
+)
+
+// Account is one IMAP login, and the SMTP server that sends its mail with the same
+// username and password. Its password lives in the Keychain. SMTPHost is empty for an
+// account added before Inbie could send.
 type Account struct {
 	ID           AccountID
 	Email        string
@@ -26,10 +37,16 @@ type Account struct {
 	IMAPSecurity IMAPSecurity
 	Username     string
 	CreatedAt    time.Time
+	SMTPHost     string
+	SMTPPort     int
+	SMTPSecurity SMTPSecurity
 }
 
-// GmailIMAPHost is the IMAP server of every Gmail account.
-const GmailIMAPHost = "imap.gmail.com"
+// The servers of every Gmail account.
+const (
+	GmailIMAPHost = "imap.gmail.com"
+	GmailSMTPHost = "smtp.gmail.com"
+)
 
 // IsGmail reports whether the account logs in to Gmail.
 func (a Account) IsGmail() bool {

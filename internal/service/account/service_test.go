@@ -14,6 +14,7 @@ import (
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/imap"
 	"github.com/tuanvumaihuynh/inbie/internal/keychain"
+	"github.com/tuanvumaihuynh/inbie/internal/smtp"
 )
 
 type fakeStore struct {
@@ -104,6 +105,17 @@ func (f *fakeDialer) LoginAndListMailboxes(_ context.Context, params imap.LoginA
 	return f.mailboxes, f.err
 }
 
+type fakeSMTPDialer struct {
+	err error
+
+	got []smtp.LoginParams
+}
+
+func (f *fakeSMTPDialer) CheckLogin(_ context.Context, params smtp.LoginParams) error {
+	f.got = append(f.got, params)
+	return f.err
+}
+
 type fakeSyncService struct {
 	changes int
 }
@@ -116,6 +128,7 @@ type fixture struct {
 	store    *fakeStore
 	keychain *fakeKeychain
 	dialer   *fakeDialer
+	smtp     *fakeSMTPDialer
 	sync     *fakeSyncService
 	service  *Service
 	now      time.Time
@@ -126,10 +139,11 @@ func newFixture() *fixture {
 		store:    &fakeStore{},
 		keychain: &fakeKeychain{passwords: map[string]string{}},
 		dialer:   &fakeDialer{mailboxes: gmailMailboxes()},
+		smtp:     &fakeSMTPDialer{},
 		sync:     &fakeSyncService{},
 		now:      time.Date(2026, 12, 4, 9, 30, 0, 0, time.UTC),
 	}
-	f.service = New(f.store, f.keychain, f.dialer, f.sync)
+	f.service = New(f.store, f.keychain, f.dialer, f.smtp, f.sync)
 	f.service.now = func() time.Time { return f.now.Add(123456 * time.Nanosecond) }
 
 	return f
@@ -171,6 +185,9 @@ func TestAddGmailAccount(t *testing.T) {
 		IMAPHost:     "imap.gmail.com",
 		IMAPPort:     993,
 		IMAPSecurity: domain.IMAPSecurityTLS,
+		SMTPHost:     "smtp.gmail.com",
+		SMTPPort:     465,
+		SMTPSecurity: domain.SMTPSecurityTLS,
 		Username:     "ana@gmail.com",
 		CreatedAt:    f.now,
 	}
@@ -183,6 +200,11 @@ func TestAddGmailAccount(t *testing.T) {
 		Username: "ana@gmail.com",
 		Password: "app-password",
 	}}, f.dialer.got)
+	assert.Equal(t, []smtp.LoginParams{{
+		Server:   smtp.Server{Host: "smtp.gmail.com", Port: 465, Security: domain.SMTPSecurityTLS},
+		Username: "ana@gmail.com",
+		Password: "app-password",
+	}}, f.smtp.got)
 }
 
 func TestAddCustomAccount(t *testing.T) {
@@ -194,6 +216,9 @@ func TestAddCustomAccount(t *testing.T) {
 		IMAPHost:     "mail.stint.dev",
 		IMAPPort:     143,
 		IMAPSecurity: domain.IMAPSecuritySTARTTLS,
+		SMTPHost:     "smtp.stint.dev",
+		SMTPPort:     587,
+		SMTPSecurity: domain.SMTPSecuritySTARTTLS,
 		Username:     "ana",
 		Password:     "s3cret",
 	})
@@ -204,6 +229,9 @@ func TestAddCustomAccount(t *testing.T) {
 		IMAPHost:     "mail.stint.dev",
 		IMAPPort:     143,
 		IMAPSecurity: domain.IMAPSecuritySTARTTLS,
+		SMTPHost:     "smtp.stint.dev",
+		SMTPPort:     587,
+		SMTPSecurity: domain.SMTPSecuritySTARTTLS,
 		Username:     "ana",
 		CreatedAt:    f.now,
 	}, account)
@@ -231,6 +259,9 @@ func TestAddAccountRejectsBadParams(t *testing.T) {
 		IMAPHost:     "mail.stint.dev",
 		IMAPPort:     993,
 		IMAPSecurity: domain.IMAPSecurityTLS,
+		SMTPHost:     "smtp.stint.dev",
+		SMTPPort:     465,
+		SMTPSecurity: domain.SMTPSecurityTLS,
 		Password:     "s3cret",
 	}
 
@@ -247,6 +278,9 @@ func TestAddAccountRejectsBadParams(t *testing.T) {
 		{name: "no port", edit: func(p *AddAccountParams) { p.IMAPPort = 0 }, message: "imap port must be between 1 and 65535"},
 		{name: "port too large", edit: func(p *AddAccountParams) { p.IMAPPort = 65536 }, message: "imap port must be between 1 and 65535"},
 		{name: "no security", edit: func(p *AddAccountParams) { p.IMAPSecurity = "" }, message: "imap security must be tls or starttls"},
+		{name: "no smtp host", edit: func(p *AddAccountParams) { p.SMTPHost = " " }, message: "smtp host is required"},
+		{name: "no smtp port", edit: func(p *AddAccountParams) { p.SMTPPort = 0 }, message: "smtp port must be between 1 and 65535"},
+		{name: "no smtp security", edit: func(p *AddAccountParams) { p.SMTPSecurity = "" }, message: "smtp security must be tls or starttls"},
 	}
 
 	for _, tt := range tests {
@@ -258,6 +292,7 @@ func TestAddAccountRejectsBadParams(t *testing.T) {
 			_, err := f.service.AddAccount(t.Context(), params)
 			assertAppErr(t, err, apperr.KindInvalid, tt.message)
 			assert.Empty(t, f.dialer.got)
+			assert.Empty(t, f.smtp.got)
 			assert.Empty(t, f.store.accounts)
 		})
 	}
@@ -307,6 +342,50 @@ func TestAddAccountUnexpectedIMAPError(t *testing.T) {
 	assert.False(t, ok)
 }
 
+func TestAddAccountSMTPLoginFails(t *testing.T) {
+	tests := []struct {
+		name    string
+		err     error
+		kind    apperr.Kind
+		message string
+	}{
+		{
+			name:    "wrong password",
+			err:     &smtp.LoginError{Text: "5.7.8 Username and Password not accepted"},
+			kind:    apperr.KindInvalid,
+			message: "the SMTP server refused the username or password: 5.7.8 Username and Password not accepted",
+		},
+		{
+			name:    "unreachable",
+			err:     fmt.Errorf("%w smtp.gmail.com:465: dial tcp: no route to host", smtp.ErrConnect),
+			kind:    apperr.KindUnavailable,
+			message: "connect to the SMTP server smtp.gmail.com:465: dial tcp: no route to host",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture()
+			f.smtp.err = tt.err
+
+			_, err := f.service.AddAccount(t.Context(), AddAccountParams{Email: "ana@gmail.com", Password: "app-password"})
+			assertAppErr(t, err, tt.kind, tt.message)
+			assert.Len(t, f.dialer.got, 1, "the IMAP login is checked first")
+			assert.Empty(t, f.store.accounts)
+			assert.Empty(t, f.keychain.passwords)
+		})
+	}
+}
+
+func TestAddAccountChecksSMTPAfterIMAP(t *testing.T) {
+	f := newFixture()
+	f.dialer.err = &imap.LoginError{Text: "no"}
+
+	_, err := f.service.AddAccount(t.Context(), AddAccountParams{Email: "ana@gmail.com", Password: "wrong"})
+	require.Error(t, err)
+	assert.Empty(t, f.smtp.got)
+}
+
 func TestAddGmailAccountWithHiddenMailboxes(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -341,6 +420,9 @@ func TestAddCustomAccountNeedsNoGmailMailboxes(t *testing.T) {
 		IMAPHost:     "mail.stint.dev",
 		IMAPPort:     993,
 		IMAPSecurity: domain.IMAPSecurityTLS,
+		SMTPHost:     "mail.stint.dev",
+		SMTPPort:     465,
+		SMTPSecurity: domain.SMTPSecurityTLS,
 		Password:     "s3cret",
 	})
 	require.NoError(t, err)

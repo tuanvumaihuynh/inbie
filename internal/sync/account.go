@@ -49,6 +49,8 @@ type accountSync struct {
 	bodiesWanted chan struct{}
 	// changesWaiting holds a value when local writes wait for the server.
 	changesWaiting chan struct{}
+	// outboxWanted holds a value when a message may be due.
+	outboxWanted chan struct{}
 
 	// The state of the header loop's current connection.
 	gmail bool
@@ -78,6 +80,7 @@ func newAccountSync(s *Service, a domain.Account, cancel context.CancelFunc) *ac
 		cancel:         cancel,
 		bodiesWanted:   make(chan struct{}, 1),
 		changesWaiting: make(chan struct{}, 1),
+		outboxWanted:   make(chan struct{}, 1),
 		counts:         map[domain.MailboxID]mailboxCount{},
 	}
 }

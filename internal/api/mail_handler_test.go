@@ -342,6 +342,101 @@ func (f *fakeWriteService) Undo(_ context.Context, move domain.Move) error {
 	return f.err
 }
 
+type fakeSendService struct {
+	MailService
+
+	sent     []mail.SendParams
+	canceled []domain.OutboxID
+	err      error
+}
+
+func (f *fakeSendService) Send(_ context.Context, params mail.SendParams) (domain.OutboxMessage, error) {
+	f.sent = append(f.sent, params)
+	if f.err != nil {
+		return domain.OutboxMessage{}, f.err
+	}
+
+	return domain.OutboxMessage{
+		ID:        9,
+		AccountID: 1,
+		To:        params.To,
+		Subject:   params.Subject,
+		SendAt:    time.Date(2026, 12, 5, 10, 0, 10, 0, time.UTC),
+	}, nil
+}
+
+func (f *fakeSendService) CancelSend(_ context.Context, id domain.OutboxID) error {
+	f.canceled = append(f.canceled, id)
+	return f.err
+}
+
+func TestSendAndCancel(t *testing.T) {
+	service := &fakeSendService{}
+	handler := mailHandler{logger: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), mailService: service}
+
+	res, err := handler.Send(t.Context(), &inbiev1.SendRequest{
+		Kind:      inbiev1.SendRequest_KIND_REPLY,
+		MessageId: "-12",
+		From:      "ana@stint.dev",
+		To:        []*inbiev1.Address{{Email: " bo@stint.dev ", Name: "Bo"}},
+		Cc:        []*inbiev1.Address{{Email: "cy@stint.dev"}},
+		Bcc:       []*inbiev1.Address{{Email: "dee@stint.dev"}},
+		Subject:   "Re: Lunch",
+		Body:      "Yes.",
+	})
+	require.NoError(t, err)
+
+	answered := domain.MessageID(-12)
+	assert.Equal(t, []mail.SendParams{{
+		Kind:      mail.SendKindReply,
+		MessageID: &answered,
+		From:      "ana@stint.dev",
+		To:        []domain.Address{{Email: "bo@stint.dev", Name: "Bo"}},
+		Cc:        []domain.Address{{Email: "cy@stint.dev"}},
+		Bcc:       []domain.Address{{Email: "dee@stint.dev"}},
+		Subject:   "Re: Lunch",
+		Body:      "Yes.",
+	}}, service.sent)
+	assert.True(t, proto.Equal(&inbiev1.OutboxMessage{
+		Id:        "9",
+		AccountId: "1",
+		To:        []*inbiev1.Address{{Email: "bo@stint.dev", Name: "Bo"}},
+		Subject:   "Re: Lunch",
+		SendAt:    timestamppb.New(time.Date(2026, 12, 5, 10, 0, 10, 0, time.UTC)),
+	}, res.GetMessage()), res.GetMessage())
+
+	_, err = handler.Send(t.Context(), &inbiev1.SendRequest{Kind: inbiev1.SendRequest_KIND_REPLY, MessageId: "x"})
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+	_, err = handler.CancelSend(t.Context(), &inbiev1.CancelSendRequest{Id: "9"})
+	require.NoError(t, err)
+	assert.Equal(t, []domain.OutboxID{9}, service.canceled)
+
+	_, err = handler.CancelSend(t.Context(), &inbiev1.CancelSendRequest{Id: "nine"})
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+	tests := []struct {
+		err  error
+		code connect.Code
+	}{
+		{err: mail.ErrSendFromAlias, code: connect.CodeFailedPrecondition},
+		{err: mail.ErrSendStarted, code: connect.CodeFailedPrecondition},
+		{err: mail.ErrOutboxMessageNotFound, code: connect.CodeNotFound},
+	}
+	for _, tt := range tests {
+		service.err = tt.err
+		_, err = handler.CancelSend(t.Context(), &inbiev1.CancelSendRequest{Id: "9"})
+		assert.Equal(t, tt.code, connect.CodeOf(err), tt.err)
+	}
+
+	service.err = mail.ErrSendFromAlias
+	_, err = handler.Send(t.Context(), &inbiev1.SendRequest{Kind: inbiev1.SendRequest_KIND_NEW, From: "hello@stint.dev"})
+	var connectErr *connect.Error
+	require.ErrorAs(t, err, &connectErr)
+	assert.Equal(t, connect.CodeFailedPrecondition, connectErr.Code())
+	assert.Equal(t, "Sending from aliases comes with Spaces", connectErr.Message())
+}
+
 func TestMailWrites(t *testing.T) {
 	inbox := domain.MailboxID(3)
 	service := &fakeWriteService{

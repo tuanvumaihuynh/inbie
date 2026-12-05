@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 
 	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -15,12 +16,9 @@ import (
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/service/mail"
 	inbiev1 "github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1"
-	"github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1/inbiev1connect"
 )
 
 type mailHandler struct {
-	inbiev1connect.UnimplementedMailServiceHandler
-
 	logger      *slog.Logger
 	mailService MailService
 }
@@ -176,6 +174,88 @@ func (h mailHandler) Undo(ctx context.Context, req *inbiev1.UndoRequest) (*inbie
 	return &inbiev1.UndoResponse{}, nil
 }
 
+var sendKinds = map[inbiev1.SendRequest_Kind]mail.SendKind{
+	inbiev1.SendRequest_KIND_NEW:     mail.SendKindNew,
+	inbiev1.SendRequest_KIND_REPLY:   mail.SendKindReply,
+	inbiev1.SendRequest_KIND_FORWARD: mail.SendKindForward,
+}
+
+func (h mailHandler) Send(ctx context.Context, req *inbiev1.SendRequest) (*inbiev1.SendResponse, error) {
+	params := mail.SendParams{
+		Kind:    sendKinds[req.GetKind()],
+		From:    req.GetFrom(),
+		To:      addressesFromProto(req.GetTo()),
+		Cc:      addressesFromProto(req.GetCc()),
+		Bcc:     addressesFromProto(req.GetBcc()),
+		Subject: req.GetSubject(),
+		Body:    req.GetBody(),
+	}
+	if req.GetMessageId() != "" {
+		id, err := messageIDFromProto(req.GetMessageId())
+		if err != nil {
+			return nil, err
+		}
+
+		params.MessageID = &id
+	}
+
+	res, err := h.mailService.Send(ctx, params)
+	if err != nil {
+		return nil, serviceError(ctx, h.logger, "send", err)
+	}
+
+	return &inbiev1.SendResponse{Message: outboxMessageToProto(res)}, nil
+}
+
+func (h mailHandler) CancelSend(ctx context.Context, req *inbiev1.CancelSendRequest) (*inbiev1.CancelSendResponse, error) {
+	id, err := idFromProto("outbox message", req.GetId())
+	if err != nil {
+		return nil, err
+	}
+
+	if err := h.mailService.CancelSend(ctx, domain.OutboxID(id)); err != nil {
+		return nil, serviceError(ctx, h.logger, "cancel send", err)
+	}
+
+	return &inbiev1.CancelSendResponse{}, nil
+}
+
+func addressesFromProto(addresses []*inbiev1.Address) []domain.Address {
+	out := make([]domain.Address, len(addresses))
+	for i, a := range addresses {
+		out[i] = domain.Address{Email: strings.TrimSpace(a.GetEmail()), Name: strings.TrimSpace(a.GetName())}
+	}
+
+	return out
+}
+
+func outboxMessageToProto(m domain.OutboxMessage) *inbiev1.OutboxMessage {
+	to := make([]*inbiev1.Address, len(m.To))
+	for i, a := range m.To {
+		to[i] = addressToProto(a)
+	}
+
+	return &inbiev1.OutboxMessage{
+		Id:        strconv.FormatInt(int64(m.ID), 10),
+		AccountId: strconv.FormatInt(int64(m.AccountID), 10),
+		To:        to,
+		Subject:   m.Subject,
+		SendAt:    timestamppb.New(m.SendAt),
+		Error:     m.Error,
+		Failed:    m.Failed,
+	}
+}
+
+// messageIDFromProto reads a message ID; mail received before 1970 has a negative one.
+func messageIDFromProto(id string) (domain.MessageID, error) {
+	n, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		return 0, connect.NewError(connect.CodeInvalidArgument, fmt.Sprintf("message id %q is not a decimal integer", id))
+	}
+
+	return domain.MessageID(n), nil
+}
+
 func threadIDsFromProto(ids []string) ([]domain.ThreadID, error) {
 	if len(ids) == 0 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "thread ids are required")
@@ -214,13 +294,12 @@ func moveToProto(move domain.Move) *inbiev1.Move {
 func moveFromProto(move *inbiev1.Move) (domain.Move, error) {
 	out := make(domain.Move, 0, len(move.GetMessages()))
 	for _, m := range move.GetMessages() {
-		// A message received before 1970 has a negative ID.
-		id, err := strconv.ParseInt(m.GetMessageId(), 10, 64)
+		id, err := messageIDFromProto(m.GetMessageId())
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Sprintf("message id %q is not a decimal integer", m.GetMessageId()))
+			return nil, err
 		}
 
-		moved := domain.MovedMessage{MessageID: domain.MessageID(id)}
+		moved := domain.MovedMessage{MessageID: id}
 		if role, ok := mailboxRoleFromProto(m.GetRole()); ok {
 			moved.Role = &role
 		}

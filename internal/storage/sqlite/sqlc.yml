@@ -36,3 +36,9 @@ sql:
             go_type:
               type: "bool"
               pointer: true
+          - column: "outbox.send_at"
+            go_type: *time
+          - column: "outbox.sending_at"
+            go_type: *timeptr
+          - column: "outbox.failed"
+            go_type: "bool"

@@ -96,6 +96,8 @@ type harness struct {
 	mailboxes *sqlite.MailboxStore
 	messages  *sqlite.MessageStore
 	search    *sqlite.SearchStore
+	outbox    *sqlite.OutboxStore
+	smtp      *fakeSMTP
 	account   domain.Account
 	keychain  *passwords
 	dialer    sync.Dialer
@@ -129,6 +131,8 @@ func newHarness(t *testing.T, mailboxes []goimap.ListData) *harness {
 		mailboxes: sqlite.NewMailboxStore(db, gen.Queries{}),
 		messages:  sqlite.NewMessageStore(db, gen.Queries{}),
 		search:    sqlite.NewSearchStore(db),
+		outbox:    sqlite.NewOutboxStore(db, gen.Queries{}),
+		smtp:      &fakeSMTP{},
 	}
 
 	h.account = domain.Account{
@@ -136,6 +140,9 @@ func newHarness(t *testing.T, mailboxes []goimap.ListData) *harness {
 		IMAPHost:     server.Server.Host,
 		IMAPPort:     server.Server.Port,
 		IMAPSecurity: server.Server.Security,
+		SMTPHost:     "smtp.stint.dev",
+		SMTPPort:     465,
+		SMTPSecurity: domain.SMTPSecurityTLS,
 		Username:     imaptest.User,
 		CreatedAt:    time.Now().UTC().Truncate(time.Millisecond),
 	}
@@ -169,7 +176,7 @@ func (h *harness) start(t *testing.T, ctx context.Context, cfg sync.Config, mess
 	require.NoError(t, cfg.Validate())
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	service := sync.New(cfg, logger, h.accounts, h.mailboxes, messages, h.keychain, h.dialer)
+	service := sync.New(cfg, logger, h.accounts, h.mailboxes, messages, h.outbox, h.keychain, h.dialer, h.smtp)
 
 	done := make(chan error, 1)
 	go func() {

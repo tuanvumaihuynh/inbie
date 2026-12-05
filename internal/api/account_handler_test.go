@@ -51,6 +51,9 @@ var testAccount = domain.Account{
 	IMAPHost:     "imap.gmail.com",
 	IMAPPort:     993,
 	IMAPSecurity: domain.IMAPSecurityTLS,
+	SMTPHost:     "smtp.gmail.com",
+	SMTPPort:     465,
+	SMTPSecurity: domain.SMTPSecurityTLS,
 	Username:     "ana@gmail.com",
 	CreatedAt:    time.Date(2026, 12, 4, 9, 30, 0, 0, time.UTC),
 }
@@ -77,6 +80,9 @@ func TestListAccounts(t *testing.T) {
 	assert.Equal(t, "imap.gmail.com", got.GetImapHost())
 	assert.Equal(t, int32(993), got.GetImapPort())
 	assert.Equal(t, inbiev1.ImapSecurity_IMAP_SECURITY_TLS, got.GetImapSecurity())
+	assert.Equal(t, "smtp.gmail.com", got.GetSmtpHost())
+	assert.Equal(t, int32(465), got.GetSmtpPort())
+	assert.Equal(t, inbiev1.SmtpSecurity_SMTP_SECURITY_TLS, got.GetSmtpSecurity())
 	assert.Equal(t, "ana@gmail.com", got.GetUsername())
 	assert.Equal(t, testAccount.CreatedAt, got.GetCreatedAt().AsTime())
 }
@@ -98,6 +104,9 @@ func TestAddAccount(t *testing.T) {
 		ImapHost:     "mail.stint.dev",
 		ImapPort:     143,
 		ImapSecurity: inbiev1.ImapSecurity_IMAP_SECURITY_STARTTLS,
+		SmtpHost:     "mail.stint.dev",
+		SmtpPort:     587,
+		SmtpSecurity: inbiev1.SmtpSecurity_SMTP_SECURITY_STARTTLS,
 		Username:     "ana",
 		Password:     "s3cret",
 	})
@@ -108,6 +117,9 @@ func TestAddAccount(t *testing.T) {
 		IMAPHost:     "mail.stint.dev",
 		IMAPPort:     143,
 		IMAPSecurity: domain.IMAPSecuritySTARTTLS,
+		SMTPHost:     "mail.stint.dev",
+		SMTPPort:     587,
+		SMTPSecurity: domain.SMTPSecuritySTARTTLS,
 		Username:     "ana",
 		Password:     "s3cret",
 	}}, service.added)
@@ -115,6 +127,7 @@ func TestAddAccount(t *testing.T) {
 	_, err = handler.AddAccount(t.Context(), &inbiev1.AddAccountRequest{Email: "ana@gmail.com"})
 	require.NoError(t, err)
 	assert.Equal(t, domain.IMAPSecurity(""), service.added[1].IMAPSecurity, "unspecified security is empty")
+	assert.Equal(t, domain.SMTPSecurity(""), service.added[1].SMTPSecurity)
 }
 
 func TestRemoveAccount(t *testing.T) {

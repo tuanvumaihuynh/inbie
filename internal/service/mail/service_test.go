@@ -137,6 +137,9 @@ type fakeSyncService struct {
 	fetched  []domain.ThreadID
 	searches []inbiesync.SearchServerParams
 	deadline bool
+
+	outbox          []domain.AccountID
+	outboxPublished int
 }
 
 func (f *fakeSyncService) FetchThreadBodies(ctx context.Context, id domain.ThreadID) error {
@@ -164,8 +167,22 @@ func (f *fakeSyncService) ChangesQueued(ids []domain.AccountID) {
 	f.queued = append(f.queued, ids...)
 }
 
+func (f *fakeSyncService) OutboxChanged(id domain.AccountID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.outbox = append(f.outbox, id)
+}
+
+func (f *fakeSyncService) PublishOutbox() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.outboxPublished++
+}
+
 func newService(search *fakeSearchStore, messages *fakeMessageStore, syncService *fakeSyncService) *mail.Service {
-	return mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), search, messages, syncService)
+	return mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), search, messages, nil, nil, nil, syncService)
 }
 
 func role(r domain.MailboxRole) *domain.MailboxRole {
@@ -566,7 +583,7 @@ func TestListThreadsOnTheStore(t *testing.T) {
 		}
 	}
 
-	service := mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), sqlite.NewSearchStore(db), messages, &fakeSyncService{})
+	service := mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), sqlite.NewSearchStore(db), messages, nil, nil, nil, &fakeSyncService{})
 	for _, tt := range []struct {
 		query string
 		want  map[domain.ThreadID]domain.MessageID

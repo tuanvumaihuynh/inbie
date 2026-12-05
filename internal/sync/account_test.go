@@ -414,6 +414,15 @@ func (c *fakeClient) CreateMailbox(_ context.Context, path string) error {
 	return nil
 }
 
+func (c *fakeClient) AppendMessage(_ context.Context, params imap.AppendParams) error {
+	c.g.mu.Lock()
+	defer c.g.mu.Unlock()
+
+	c.g.stores = append(c.g.stores, "append "+params.Path)
+
+	return nil
+}
+
 func (g *fakeGmail) changes() []string {
 	g.mu.Lock()
 	defer g.mu.Unlock()

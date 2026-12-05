@@ -1,15 +1,15 @@
 -- name: AccountCreate :one
-INSERT INTO accounts (email, imap_host, imap_port, imap_security, username, created_at)
-VALUES (@email, @imap_host, @imap_port, @imap_security, @username, @created_at)
+INSERT INTO accounts (email, imap_host, imap_port, imap_security, username, created_at, smtp_host, smtp_port, smtp_security)
+VALUES (@email, @imap_host, @imap_port, @imap_security, @username, @created_at, @smtp_host, @smtp_port, @smtp_security)
 RETURNING id;
 
 -- name: AccountGetByID :one
-SELECT id, email, imap_host, imap_port, imap_security, username, created_at
+SELECT id, email, imap_host, imap_port, imap_security, username, created_at, smtp_host, smtp_port, smtp_security
 FROM accounts
 WHERE id = @id;
 
 -- name: AccountList :many
-SELECT id, email, imap_host, imap_port, imap_security, username, created_at
+SELECT id, email, imap_host, imap_port, imap_security, username, created_at, smtp_host, smtp_port, smtp_security
 FROM accounts
 ORDER BY email;
 

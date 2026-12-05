@@ -1,0 +1,387 @@
+package mail_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	gomail "github.com/emersion/go-message/mail"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tuanvumaihuynh/inbie/internal/config"
+	"github.com/tuanvumaihuynh/inbie/internal/domain"
+	"github.com/tuanvumaihuynh/inbie/internal/service/mail"
+)
+
+type sendMessages struct {
+	mail.MessageStore
+
+	messages map[domain.MessageID]domain.Message
+	bodies   map[domain.MessageID]domain.MessageBody
+}
+
+func (f *sendMessages) GetMessageByID(_ context.Context, id domain.MessageID) (domain.Message, error) {
+	m, ok := f.messages[id]
+	if !ok {
+		return domain.Message{}, domain.ErrMessageNotFound
+	}
+
+	return m, nil
+}
+
+func (f *sendMessages) GetMessageBody(_ context.Context, id domain.MessageID) (domain.MessageBody, error) {
+	b, ok := f.bodies[id]
+	if !ok {
+		return domain.MessageBody{}, domain.ErrMessageBodyNotFound
+	}
+
+	return b, nil
+}
+
+type fakeAccounts struct {
+	accounts []domain.Account
+}
+
+func (f *fakeAccounts) ListAccounts(context.Context) ([]domain.Account, error) {
+	return f.accounts, nil
+}
+
+type fakeOutbox struct {
+	created   []domain.OutboxMessage
+	deleted   []domain.OutboxID
+	deleteErr error
+}
+
+func (f *fakeOutbox) CreateOutboxMessage(_ context.Context, message domain.OutboxMessage) (domain.OutboxID, error) {
+	f.created = append(f.created, message)
+
+	return domain.OutboxID(len(f.created)), nil
+}
+
+func (f *fakeOutbox) ListOutboxMessages(context.Context) ([]domain.OutboxMessage, error) {
+	return f.created, nil
+}
+
+func (f *fakeOutbox) DeleteWaitingOutboxMessage(_ context.Context, id domain.OutboxID) error {
+	if f.deleteErr != nil {
+		return f.deleteErr
+	}
+
+	f.deleted = append(f.deleted, id)
+
+	return nil
+}
+
+type fakeConfig struct {
+	cfg config.Config
+}
+
+func (f *fakeConfig) Current() (config.Config, []config.Problem) {
+	return f.cfg, nil
+}
+
+var sendNow = time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+
+type sendFixture struct {
+	messages *sendMessages
+	outbox   *fakeOutbox
+	config   *fakeConfig
+	sync     *fakeSyncService
+	service  *mail.Service
+}
+
+func newSendFixture() *sendFixture {
+	f := &sendFixture{
+		messages: &sendMessages{messages: map[domain.MessageID]domain.Message{}, bodies: map[domain.MessageID]domain.MessageBody{}},
+		outbox:   &fakeOutbox{},
+		config:   &fakeConfig{},
+		sync:     &fakeSyncService{fetchErr: errors.New("offline")},
+	}
+	accounts := &fakeAccounts{accounts: []domain.Account{
+		{ID: 1, Email: "ana@stint.dev", SMTPHost: "smtp.stint.dev", SMTPPort: 465, SMTPSecurity: domain.SMTPSecurityTLS},
+		{ID: 2, Email: "ana@old.dev"},
+		{ID: 3, Email: "cy@stint.dev", SMTPHost: "smtp.stint.dev", SMTPPort: 465, SMTPSecurity: domain.SMTPSecurityTLS},
+	}}
+	f.service = mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), nil, f.messages, accounts, f.outbox, f.config, f.sync)
+	f.service.SetClock(func() time.Time { return sendNow }, time.UTC)
+
+	return f
+}
+
+// earlier is message 7 of account 1: Bo's mail about lunch, delivered to deliveredTo.
+func (f *sendFixture) earlier(deliveredTo string) domain.MessageID {
+	header := "lunch-1@stint.dev"
+	sentAt := time.Date(2026, 11, 30, 9, 15, 0, 0, time.UTC)
+	f.messages.messages[7] = domain.Message{
+		ID:              7,
+		AccountID:       1,
+		ThreadID:        70,
+		MessageIDHeader: &header,
+		References:      []string{"plan-1@stint.dev"},
+		Subject:         "Re: Lunch",
+		Addresses: []domain.Address{
+			{Kind: domain.AddressKindFrom, Name: "Bo", Email: "bo@stint.dev"},
+			{Kind: domain.AddressKindTo, Email: "ana@stint.dev"},
+			{Kind: domain.AddressKindCc, Email: "cy@stint.dev"},
+			{Kind: domain.AddressKindDeliveredTo, Email: deliveredTo},
+		},
+		SentAt:     &sentAt,
+		ReceivedAt: sentAt.Add(time.Minute),
+	}
+	f.messages.bodies[7] = domain.MessageBody{MessageID: 7, Text: "Noon?\n\nBo\n"}
+
+	return 7
+}
+
+type parsed struct {
+	header gomail.Header
+	body   string
+}
+
+func parse(t *testing.T, raw []byte) parsed {
+	t.Helper()
+
+	r, err := gomail.CreateReader(bytes.NewReader(raw))
+	require.NoError(t, err)
+
+	part, err := r.NextPart()
+	require.NoError(t, err)
+
+	body, err := io.ReadAll(part.Body)
+	require.NoError(t, err)
+
+	return parsed{header: r.Header, body: string(body)}
+}
+
+func TestSendNewMessage(t *testing.T) {
+	f := newSendFixture()
+	delay := 5
+	f.config.cfg.SendDelay = &delay
+
+	message, err := f.service.Send(t.Context(), mail.SendParams{
+		Kind: mail.SendKindNew,
+		From: " ANA@stint.dev ",
+		To:   []domain.Address{{Kind: domain.AddressKindTo, Name: "Bo", Email: "bo@stint.dev"}},
+		Cc:   []domain.Address{{Kind: domain.AddressKindCc, Email: "Bo@stint.dev"}},
+		Bcc:  []domain.Address{{Kind: domain.AddressKindBcc, Email: "dee@stint.dev"}},
+		Subject: " Plans ",
+		Body:    "Lunch at noon?\nAna",
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, domain.OutboxID(1), message.ID)
+	assert.Equal(t, domain.AccountID(1), message.AccountID)
+	assert.Equal(t, "ana@stint.dev", message.From)
+	assert.Equal(t, "Plans", message.Subject)
+	assert.Equal(t, []string{"bo@stint.dev", "dee@stint.dev"}, message.Recipients, "each address once, Bcc included")
+	assert.Equal(t, sendNow.Add(5*time.Second), message.SendAt)
+	assert.Nil(t, message.Answers)
+	assert.Equal(t, []domain.AccountID{1}, f.sync.outbox)
+
+	m := parse(t, message.Raw)
+	assert.Equal(t, "Lunch at noon?\r\nAna", m.body)
+	assert.Equal(t, "Plans", m.header.Get("Subject"))
+	assert.Equal(t, "<ana@stint.dev>", m.header.Get("From"))
+	assert.Equal(t, `"Bo" <bo@stint.dev>`, m.header.Get("To"))
+	assert.Empty(t, m.header.Get("Bcc"), "Bcc never goes in the header")
+	assert.Empty(t, m.header.Get("In-Reply-To"))
+	id, err := m.header.MessageID()
+	require.NoError(t, err)
+	assert.True(t, strings.HasSuffix(id, "@stint.dev"), id)
+	date, err := m.header.Date()
+	require.NoError(t, err)
+	assert.True(t, sendNow.Equal(date))
+}
+
+func TestSendUsesTheDefaultDelay(t *testing.T) {
+	f := newSendFixture()
+
+	message, err := f.service.Send(t.Context(), mail.SendParams{
+		Kind: mail.SendKindNew,
+		From: "ana@stint.dev",
+		To:   []domain.Address{{Email: "bo@stint.dev"}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, sendNow.Add(config.DefaultSendDelay), message.SendAt)
+}
+
+func TestSendReplyQuotesTheMessage(t *testing.T) {
+	f := newSendFixture()
+	id := f.earlier("Ana+lists@stint.dev")
+
+	message, err := f.service.Send(t.Context(), mail.SendParams{
+		Kind:      mail.SendKindReply,
+		MessageID: &id,
+		From:      "ana@stint.dev",
+		To:        []domain.Address{{Email: "bo@stint.dev"}},
+		Body:      "Yes.\n",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, &id, message.Answers)
+	assert.Equal(t, "Re: Lunch", message.Subject, "a reply keeps one Re:")
+
+	m := parse(t, message.Raw)
+	assert.Equal(t, "<lunch-1@stint.dev>", m.header.Get("In-Reply-To"))
+	refs, err := m.header.MsgIDList("References")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"plan-1@stint.dev", "lunch-1@stint.dev"}, refs)
+	assert.Equal(t, strings.Join([]string{
+		"Yes.",
+		"",
+		"On Mon, Nov 30, 2026 at 09:15, Bo <bo@stint.dev> wrote:",
+		"> Noon?",
+		">",
+		"> Bo",
+		"",
+	}, "\r\n"), m.body)
+}
+
+func TestSendForwardPassesTheMessageOn(t *testing.T) {
+	f := newSendFixture()
+	id := f.earlier("someone@else.dev")
+
+	message, err := f.service.Send(t.Context(), mail.SendParams{
+		Kind:      mail.SendKindForward,
+		MessageID: &id,
+		From:      "ana@stint.dev",
+		To:        []domain.Address{{Email: "dee@stint.dev"}},
+		Body:      "FYI",
+	})
+	require.NoError(t, err, "a forward may pass on mail that came to an alias")
+	assert.Nil(t, message.Answers, "a forward does not mark the message answered")
+	assert.Equal(t, "Fwd: Lunch", message.Subject)
+
+	m := parse(t, message.Raw)
+	assert.Equal(t, strings.Join([]string{
+		"FYI",
+		"",
+		"---------- Forwarded message ---------",
+		"From: Bo <bo@stint.dev>",
+		"Date: Mon, Nov 30, 2026 at 09:15",
+		"Subject: Re: Lunch",
+		"To: ana@stint.dev",
+		"Cc: cy@stint.dev",
+		"",
+		"Noon?",
+		"",
+		"Bo",
+		"",
+	}, "\r\n"), m.body)
+}
+
+func TestSendQuotesWithoutTheBodyWhenItCannotBeHad(t *testing.T) {
+	f := newSendFixture()
+	id := f.earlier("ana@stint.dev")
+	delete(f.messages.bodies, id)
+
+	message, err := f.service.Send(t.Context(), mail.SendParams{
+		Kind:      mail.SendKindReply,
+		MessageID: &id,
+		From:      "ana@stint.dev",
+		To:        []domain.Address{{Email: "bo@stint.dev"}},
+		Subject:   "Lunch",
+		Body:      "Yes.",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []domain.ThreadID{70}, f.sync.fetched, "the body is fetched first")
+	assert.True(t, f.sync.deadline)
+	assert.Equal(t, "Lunch", message.Subject, "a given subject stays")
+	assert.Equal(t, "Yes.\r\n\r\nOn Mon, Nov 30, 2026 at 09:15, Bo <bo@stint.dev> wrote:\r\n>\r\n", parse(t, message.Raw).body)
+}
+
+func TestSendRefusesAliases(t *testing.T) {
+	tests := []struct {
+		name   string
+		params func(id domain.MessageID) mail.SendParams
+	}{
+		{
+			name: "from an alias",
+			params: func(domain.MessageID) mail.SendParams {
+				return mail.SendParams{Kind: mail.SendKindNew, From: "hello@stint.dev", To: []domain.Address{{Email: "bo@stint.dev"}}}
+			},
+		},
+		{
+			name: "a reply to mail that came to an alias",
+			params: func(id domain.MessageID) mail.SendParams {
+				return mail.SendParams{Kind: mail.SendKindReply, MessageID: &id, From: "ana@stint.dev", To: []domain.Address{{Email: "bo@stint.dev"}}}
+			},
+		},
+		{
+			name: "a reply from another account",
+			params: func(id domain.MessageID) mail.SendParams {
+				return mail.SendParams{Kind: mail.SendKindReply, MessageID: &id, From: "cy@stint.dev", To: []domain.Address{{Email: "bo@stint.dev"}}}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newSendFixture()
+			id := f.earlier("hello@stint.dev")
+
+			_, err := f.service.Send(t.Context(), tt.params(id))
+			require.ErrorIs(t, err, mail.ErrSendFromAlias)
+			assert.Empty(t, f.outbox.created)
+			assert.Empty(t, f.sync.outbox)
+		})
+	}
+}
+
+func TestSendRejectsBadParams(t *testing.T) {
+	missing := domain.MessageID(99)
+	to := []domain.Address{{Email: "bo@stint.dev"}}
+
+	tests := []struct {
+		name   string
+		params mail.SendParams
+		err    error
+		text   string
+	}{
+		{name: "no kind", params: mail.SendParams{From: "ana@stint.dev", To: to}, err: mail.ErrUnknownSendKind},
+		{name: "no recipients", params: mail.SendParams{Kind: mail.SendKindNew, From: "ana@stint.dev"}, err: mail.ErrNoRecipients},
+		{
+			name:   "not an address",
+			params: mail.SendParams{Kind: mail.SendKindNew, From: "ana@stint.dev", To: []domain.Address{{Email: "Bo <bo@stint.dev>"}}},
+			text:   `"Bo <bo@stint.dev>" is not an email address`,
+		},
+		{name: "a reply to nothing", params: mail.SendParams{Kind: mail.SendKindReply, From: "ana@stint.dev", To: to}, err: mail.ErrNoAnsweredMessage},
+		{name: "a reply to a gone message", params: mail.SendParams{Kind: mail.SendKindReply, MessageID: &missing, From: "ana@stint.dev", To: to}, err: mail.ErrMessageNotFound},
+		{name: "an account without SMTP", params: mail.SendParams{Kind: mail.SendKindNew, From: "ana@old.dev", To: to}, err: mail.ErrNoSMTPServer},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newSendFixture()
+
+			_, err := f.service.Send(t.Context(), tt.params)
+			if tt.err != nil {
+				require.ErrorIs(t, err, tt.err)
+			} else {
+				require.EqualError(t, err, tt.text)
+			}
+
+			assert.Empty(t, f.outbox.created)
+		})
+	}
+}
+
+func TestCancelSend(t *testing.T) {
+	f := newSendFixture()
+
+	require.NoError(t, f.service.CancelSend(t.Context(), 4))
+	assert.Equal(t, []domain.OutboxID{4}, f.outbox.deleted)
+	assert.Equal(t, 1, f.sync.outboxPublished)
+
+	f.outbox.deleteErr = domain.ErrOutboxMessageSending
+	require.ErrorIs(t, f.service.CancelSend(t.Context(), 4), mail.ErrSendStarted)
+
+	f.outbox.deleteErr = domain.ErrOutboxMessageNotFound
+	require.ErrorIs(t, f.service.CancelSend(t.Context(), 4), mail.ErrOutboxMessageNotFound)
+	assert.Equal(t, 1, f.sync.outboxPublished)
+}

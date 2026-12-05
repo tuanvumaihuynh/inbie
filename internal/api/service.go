@@ -55,6 +55,9 @@ type MailService interface {
 	Archive(ctx context.Context, threadIDs []domain.ThreadID) (domain.Move, error)
 	Delete(ctx context.Context, threadIDs []domain.ThreadID) (domain.Move, error)
 	Undo(ctx context.Context, move domain.Move) error
+	Send(ctx context.Context, params mail.SendParams) (domain.OutboxMessage, error)
+	CancelSend(ctx context.Context, id domain.OutboxID) error
+	ListOutbox(ctx context.Context) ([]domain.OutboxMessage, error)
 }
 
 // SyncService reports how the sync of the accounts goes.
@@ -136,7 +139,9 @@ func (s *Service) newHandler() http.Handler {
 		mailService: s.mailService,
 	})
 	inbiev1connect.RegisterEventServiceHandler(server, eventHandler{
+		logger:        s.logger,
 		configService: s.configService,
+		mailService:   s.mailService,
 		syncService:   s.syncService,
 		stopped:       s.stopped,
 	})

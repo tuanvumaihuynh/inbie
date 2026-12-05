@@ -16,6 +16,9 @@ type Account struct {
 	ImapSecurity string
 	Username     string
 	CreatedAt    sqltype.Time
+	SmtpHost     string
+	SmtpPort     int64
+	SmtpSecurity string
 }
 
 type Location struct {
@@ -85,6 +88,21 @@ type MessagesFt struct {
 	Body        string
 	Quoted      string
 	Attachments string
+}
+
+type Outbox struct {
+	ID                  int64
+	AccountID           int64
+	Sender              string
+	ToAddresses         string
+	Subject             string
+	Recipients          string
+	Raw                 []byte
+	AnswersMessageRowid *int64
+	SendAt              sqltype.Time
+	SendingAt           *sqltype.Time
+	Error               string
+	Failed              bool
 }
 
 type PendingChange struct {

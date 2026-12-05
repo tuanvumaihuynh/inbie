@@ -18,6 +18,9 @@ func accountFromRow(row gen.Account) domain.Account {
 		IMAPSecurity: domain.IMAPSecurity(row.ImapSecurity),
 		Username:     row.Username,
 		CreatedAt:    time.Time(row.CreatedAt),
+		SMTPHost:     row.SmtpHost,
+		SMTPPort:     int(row.SmtpPort),
+		SMTPSecurity: domain.SMTPSecurity(row.SmtpSecurity),
 	}
 }
 

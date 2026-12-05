@@ -30,6 +30,9 @@ func (s *AccountStore) CreateAccount(ctx context.Context, account domain.Account
 		ImapSecurity: string(account.IMAPSecurity),
 		Username:     account.Username,
 		CreatedAt:    sqltype.Time(account.CreatedAt),
+		SmtpHost:     account.SMTPHost,
+		SmtpPort:     int64(account.SMTPPort),
+		SmtpSecurity: string(account.SMTPSecurity),
 	})
 	if err != nil {
 		if isUniqueError(err, "accounts.email") {

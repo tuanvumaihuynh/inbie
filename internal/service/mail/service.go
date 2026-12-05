@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/tuanvumaihuynh/inbie/internal/apperr"
+	"github.com/tuanvumaihuynh/inbie/internal/config"
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	inbiesync "github.com/tuanvumaihuynh/inbie/internal/sync"
 )
@@ -58,6 +59,25 @@ type MessageStore interface {
 	ArchiveThreads(ctx context.Context, ids []domain.ThreadID) (domain.LocalChange, error)
 	DeleteThreads(ctx context.Context, ids []domain.ThreadID) (domain.LocalChange, error)
 	UndoMove(ctx context.Context, move domain.Move) (domain.LocalChange, error)
+	GetMessageByID(ctx context.Context, id domain.MessageID) (domain.Message, error)
+	GetMessageBody(ctx context.Context, id domain.MessageID) (domain.MessageBody, error)
+}
+
+// AccountStore lists the accounts mail is sent from.
+type AccountStore interface {
+	ListAccounts(ctx context.Context) ([]domain.Account, error)
+}
+
+// OutboxStore keeps the messages waiting to leave.
+type OutboxStore interface {
+	CreateOutboxMessage(ctx context.Context, message domain.OutboxMessage) (domain.OutboxID, error)
+	ListOutboxMessages(ctx context.Context) ([]domain.OutboxMessage, error)
+	DeleteWaitingOutboxMessage(ctx context.Context, id domain.OutboxID) error
+}
+
+// ConfigService gives the settings of config.toml, such as the send delay.
+type ConfigService interface {
+	Current() (config.Config, []config.Problem)
 }
 
 // SyncService fetches bodies, searches the servers, tells the app which threads
@@ -67,26 +87,45 @@ type SyncService interface {
 	SearchServer(params inbiesync.SearchServerParams)
 	PublishThreads(ids []domain.ThreadID)
 	ChangesQueued(accountIDs []domain.AccountID)
+	OutboxChanged(accountID domain.AccountID)
+	PublishOutbox()
 }
 
-// Service lists, opens and searches the mail.
+// Service lists, opens, searches, changes and sends the mail.
 type Service struct {
-	logger       *slog.Logger
-	searchStore  SearchStore
-	messageStore MessageStore
-	syncService  SyncService
-	// location is the time zone of the days in after: and before:.
+	logger        *slog.Logger
+	searchStore   SearchStore
+	messageStore  MessageStore
+	accountStore  AccountStore
+	outboxStore   OutboxStore
+	configService ConfigService
+	syncService   SyncService
+	// location is the time zone of the days in after: and before:, and of the dates a
+	// reply quotes.
 	location *time.Location
+	now      func() time.Time
 }
 
 // New creates the mail service.
-func New(logger *slog.Logger, searchStore SearchStore, messageStore MessageStore, syncService SyncService) *Service {
+func New(
+	logger *slog.Logger,
+	searchStore SearchStore,
+	messageStore MessageStore,
+	accountStore AccountStore,
+	outboxStore OutboxStore,
+	configService ConfigService,
+	syncService SyncService,
+) *Service {
 	return &Service{
-		logger:       logger,
-		searchStore:  searchStore,
-		messageStore: messageStore,
-		syncService:  syncService,
-		location:     time.Local,
+		logger:        logger,
+		searchStore:   searchStore,
+		messageStore:  messageStore,
+		accountStore:  accountStore,
+		outboxStore:   outboxStore,
+		configService: configService,
+		syncService:   syncService,
+		location:      time.Local,
+		now:           time.Now,
 	}
 }
 

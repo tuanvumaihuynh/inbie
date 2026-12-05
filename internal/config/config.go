@@ -4,13 +4,32 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // Config is everything a user sets in config.toml.
 type Config struct {
-	Spaces map[string]Space `toml:"spaces"`
-	Splits map[string]Split `toml:"splits"`
-	Grants map[string]Grant `toml:"grants"`
+	// SendDelay is how many seconds a sent message waits in the outbox, so Undo Send can
+	// take it back; nil for the default.
+	SendDelay *int             `toml:"send_delay"`
+	Spaces    map[string]Space `toml:"spaces"`
+	Splits    map[string]Split `toml:"splits"`
+	Grants    map[string]Grant `toml:"grants"`
+}
+
+// The send delays config.toml allows, and the default.
+const (
+	DefaultSendDelay = 10 * time.Second
+	maxSendDelay     = 60
+)
+
+// SendDelayOrDefault returns how long a sent message waits in the outbox.
+func (c Config) SendDelayOrDefault() time.Duration {
+	if c.SendDelay == nil {
+		return DefaultSendDelay
+	}
+
+	return time.Duration(*c.SendDelay) * time.Second
 }
 
 // Space groups the mail sent to its aliases. ID is the key of its table.
