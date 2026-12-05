@@ -449,6 +449,29 @@ func TestSyncFollowsServerChanges(t *testing.T) {
 	}, waitFor, 20*time.Millisecond)
 }
 
+func TestBodiesDecodeEachMessageOnItsOwn(t *testing.T) {
+	h := newHarness(t, []goimap.ListData{{Mailbox: "INBOX", Delim: '/'}})
+
+	// Both messages keep their text in part 1, so they are fetched together, the newer
+	// first.
+	plain := "From: bo@stint.dev\r\nSubject: Plain\r\nContent-Type: text/plain; charset=us-ascii\r\n\r\nplainword here\r\n"
+	encoded := "From: cy@stint.dev\r\nSubject: Encoded\r\nContent-Type: text/plain; charset=utf-8\r\n" +
+		"Content-Transfer-Encoding: quoted-printable\r\n\r\nPeace, joy=C2=A0and a ve=\r\nry long line=0A\r\n"
+	h.server.Append(t, "INBOX", []byte(encoded), receivedBase)
+	h.server.Append(t, "INBOX", []byte(plain), receivedBase.Add(time.Minute))
+
+	service, _ := h.start(t, t.Context(), testConfig(), h.messages)
+	sub := service.Subscribe(t.Context())
+	waitForPhase(t, sub, sync.PhaseIdle)
+
+	m, ok := h.messageAt(t, "INBOX", 1)
+	require.True(t, ok)
+
+	var text string
+	require.NoError(t, h.reader.QueryRowContext(t.Context(), `SELECT text FROM message_bodies WHERE message_rowid = ?`, m.ID).Scan(&text))
+	assert.Equal(t, "Peace, joy\u00a0and a very long line", text)
+}
+
 func TestIdlePicksUpNewMail(t *testing.T) {
 	h := newHarness(t, []goimap.ListData{{Mailbox: "INBOX", Delim: '/'}})
 	appendMessages(t, h.server, "INBOX", 0, 2)

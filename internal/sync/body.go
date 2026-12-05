@@ -198,10 +198,10 @@ func (a *accountSync) fetchMailboxBodies(ctx context.Context, client IMAPClient,
 		return 0, err
 	}
 
-	// Messages whose text sits in the same parts are fetched together.
+	// Messages whose text sits in the same parts are fetched together. Each is decoded
+	// with its own parts, since their encodings and charsets differ.
 	type group struct {
 		paths [][]int
-		parts []mime.Part
 		uids  []uint32
 	}
 
@@ -217,7 +217,7 @@ func (a *accountSync) fetchMailboxBodies(ctx context.Context, client IMAPClient,
 		key := partsKey(parts)
 		g, ok := groups[key]
 		if !ok {
-			g = &group{parts: parts}
+			g = &group{}
 			for _, p := range parts {
 				g.paths = append(g.paths, p.Path)
 			}
@@ -238,8 +238,9 @@ func (a *accountSync) fetchMailboxBodies(ctx context.Context, client IMAPClient,
 		}
 
 		for _, uid := range g.uids {
-			fetched := make([]mime.FetchedPart, 0, len(g.parts))
-			for i, p := range g.parts {
+			parts := structures[uid].TextParts()
+			fetched := make([]mime.FetchedPart, 0, len(parts))
+			for i, p := range parts {
 				if partData := data[uid]; partData != nil && partData[i] != nil {
 					fetched = append(fetched, mime.FetchedPart{Part: p, Data: partData[i]})
 				}
