@@ -7,6 +7,8 @@ struct ThreadRowContent {
     var subject: String
     var snippet: String
     var hasUnread: Bool
+    var mark: ThreadMark?
+    var alias: String?
     var isFlagged: Bool
     var chipTitle: String?
     var chipColor: LabelColor?
@@ -17,11 +19,13 @@ struct ThreadRowContent {
         subject = summary.subject
         snippet = summary.snippet
         hasUnread = summary.hasUnread
+        mark = summary.mark
         isFlagged = summary.isFlagged
 
         let date = dates.short(summary.date)
-        if case .space = scope {
+        if case .space(let id) = scope {
             trailing = date
+            alias = spaces.first { $0.id == id }.flatMap(summary.alias(in:))
         } else if let space = spaces.first(where: { $0.id == summary.spaceID }) {
             trailing = "\(space.name) · \(date)"
         } else {

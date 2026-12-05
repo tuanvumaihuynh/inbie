@@ -5,6 +5,7 @@ struct MessageHeader: View {
     let sender: Address
     let date: String
     let recipients: RecipientLine
+    let isSent: Bool
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -22,6 +23,9 @@ struct MessageHeader: View {
                             .truncationMode(.middle)
                     }
                     Spacer(minLength: 12)
+                    if isSent {
+                        SentCaption()
+                    }
                     Text(date)
                         .font(.callout)
                         .monospacedDigit()

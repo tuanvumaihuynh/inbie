@@ -7,19 +7,12 @@ struct ThreadRow: View {
     let content: ThreadRowContent
     @Environment(\.backgroundProminence) private var backgroundProminence
 
-    private static let dotSize: CGFloat = 8
-    private static let dotSpacing: CGFloat = 6
+    private static let gutterSpacing: CGFloat = 6
 
     var body: some View {
         let isSelected = backgroundProminence == .increased
-        HStack(alignment: .top, spacing: Self.dotSpacing) {
-            Circle()
-                .fill(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
-                .frame(width: Self.dotSize, height: Self.dotSize)
-                .padding(.top, 4)
-                .opacity(content.hasUnread ? 1 : 0)
-                .accessibilityLabel("Unread")
-                .accessibilityHidden(!content.hasUnread)
+        HStack(alignment: .top, spacing: Self.gutterSpacing) {
+            ThreadGutter(mark: content.mark)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
@@ -46,9 +39,19 @@ struct ThreadRow: View {
                         .layoutPriority(1)
                 }
 
-                Text(content.subject)
-                    .font(.callout)
-                    .lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(content.subject)
+                        .font(.callout)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let alias = content.alias {
+                        Text(verbatim: alias)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
 
                 HStack(alignment: .bottom, spacing: 8) {
                     Text(content.snippet)
