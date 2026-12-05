@@ -24,6 +24,9 @@ public struct CoreClient: Sendable {
     private static let longestRetryDelay = Duration.seconds(2)
     /// `GetThread` first fetches the bodies that are not downloaded yet.
     private static let shortestFetchTimeout: TimeInterval = 30
+    /// `AddAccount` first logs in to both of the account's servers, and the core waits a minute
+    /// for a server that does not answer. `RemoveAccount` deletes all the account's mail.
+    private static let shortestAccountWriteTimeout: TimeInterval = 150
 
     public let socketPath: String
 
@@ -33,6 +36,7 @@ public struct CoreClient: Sendable {
     private let mailService: Inbie_V1_MailServiceClient
     private let fetchingMailService: Inbie_V1_MailServiceClient
     private let accountService: Inbie_V1_AccountServiceClient
+    private let writingAccountService: Inbie_V1_AccountServiceClient
 
     public init(socketPath: String = CoreClient.defaultSocketPath, timeout: TimeInterval = 5) {
         self.socketPath = socketPath
@@ -49,6 +53,11 @@ public struct CoreClient: Sendable {
             config: ProtocolClientConfig(
                 host: host, codec: ProtoCodec(), timeout: max(timeout, Self.shortestFetchTimeout))
         )
+        let writingAccounts = ProtocolClient(
+            httpClient: httpClient,
+            config: ProtocolClientConfig(
+                host: host, codec: ProtoCodec(), timeout: max(timeout, Self.shortestAccountWriteTimeout))
+        )
         // A timeout would end the event stream, which stays open as long as the app does.
         let streaming = ProtocolClient(
             httpClient: httpClient,
@@ -61,6 +70,7 @@ public struct CoreClient: Sendable {
         mailService = Inbie_V1_MailServiceClient(client: unary)
         fetchingMailService = Inbie_V1_MailServiceClient(client: fetching)
         accountService = Inbie_V1_AccountServiceClient(client: unary)
+        writingAccountService = Inbie_V1_AccountServiceClient(client: writingAccounts)
     }
 
     public func version() async throws -> Inbie_V1_GetVersionResponse {
@@ -78,6 +88,15 @@ public struct CoreClient: Sendable {
 
     public func accounts() async throws -> [Inbie_V1_Account] {
         try await accountService.listAccounts(request: .init()).result.get().accounts
+    }
+
+    public func addAccount(_ request: Inbie_V1_AddAccountRequest) async throws -> Inbie_V1_Account {
+        try await writingAccountService.addAccount(request: request).result.get().account
+    }
+
+    public func removeAccount(id: String) async throws {
+        let request = Inbie_V1_RemoveAccountRequest.with { $0.id = id }
+        _ = try await writingAccountService.removeAccount(request: request).result.get()
     }
 
     public func listThreads(_ request: Inbie_V1_ListThreadsRequest) async throws -> Inbie_V1_ListThreadsResponse {

@@ -7,6 +7,12 @@ import InbieMailMock
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = CoreModel()
     private(set) lazy var mail = MailModel(store: makeMailStore())
+    // The mail window lists the accounts' addresses and mail, so it reads them again.
+    private(set) lazy var accounts = AccountsModel(client: model.client) { [weak self] in
+        Task {
+            await self?.mail.reload()
+        }
+    }
     private var isQuitting = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
