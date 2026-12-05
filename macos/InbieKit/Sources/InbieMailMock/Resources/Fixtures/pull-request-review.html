@@ -1,0 +1,75 @@
+<p dir="auto"><b>@reviewbot</b> commented on this pull request.</p>
+
+<p dir="auto"><strong>Actionable comments posted (1)</strong></p>
+<hr>
+<ul class="contains-task-list">
+<li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="" aria-label="Incomplete task"> <!-- {"checkboxId": "00000000-0000-0000-0000-000000000001"} --> Create a follow-up pull request with the suggested fixes</li>
+</ul>
+<details>
+<summary><picture><source media="(prefers-color-scheme: dark)" srcset="https://assets.codeharbor.test/reviewbot/info-dark-32.png"><img src="https://assets.codeharbor.test/reviewbot/info-light-32.png" width="16" height="16" alt=""></picture> Review details</summary>
+<blockquote>
+<details>
+<summary><picture><source media="(prefers-color-scheme: dark)" srcset="https://assets.codeharbor.test/reviewbot/settings-dark-32.png"><img src="https://assets.codeharbor.test/reviewbot/settings-light-32.png" width="16" height="16" alt=""></picture> Run configuration</summary>
+<pre lang="text" dir="auto"><code>Configuration used: .reviewbot.yaml
+Review profile: assertive
+Run ID: 00000000-0000-0000-0000-000000000000
+Commits: reviewing changes between 0000000 and abc1234
+</code></pre>
+</details>
+<details>
+<summary><picture><source media="(prefers-color-scheme: dark)" srcset="https://assets.codeharbor.test/reviewbot/files-dark-32.png"><img src="https://assets.codeharbor.test/reviewbot/files-light-32.png" width="16" height="16" alt=""></picture> Files selected for processing (8)</summary>
+<ul dir="auto">
+<li><code>crates/kite-sync/src/lib.rs</code></li>
+<li><code>crates/kite-sync/src/config.rs</code></li>
+<li><code>crates/kite-sync/src/engine/mod.rs</code></li>
+<li><code>crates/kite-sync/src/engine/retry.rs</code></li>
+<li><code>crates/kite-sync/src/engine/queue.rs</code></li>
+<li><code>crates/kite-sync/src/transport/mod.rs</code></li>
+<li><code>crates/kite-sync/src/transport/http.rs</code></li>
+<li><code>crates/kite-sync/src/transport/error.rs</code></li>
+</ul>
+</details>
+</blockquote>
+</details>
+<hr>
+<p dir="auto">In <a href="https://codeharbor.test/john/kite/pull/12#discussion_r0000000001">crates/kite-sync/src/engine/retry.rs</a>:</p>
+<pre style='color:#555'>&gt; @@ -40,6 +40,14 @@ impl RetryPolicy {
+&gt; +    pub fn delay(&amp;self, attempt: u32) -&gt; Duration {
+&gt; +        let factor = 2u64.pow(attempt);
+&gt; +        let millis = self.base_millis * factor;
+&gt; +        Duration::from_millis(millis.min(self.max_millis))
+&gt; +    }
+</pre>
+<p dir="auto"><em>Potential issue</em> | <em>Major</em></p>
+<p dir="auto"><strong>The delay can overflow after many failed attempts.</strong></p>
+<p dir="auto"><code>2u64.pow(attempt)</code> and the multiplication both overflow once <code>attempt</code> grows large, before <code>max_millis</code> can cap the result. A debug build panics, and a release build wraps to a very short delay. Use saturating arithmetic so the cap always applies.</p>
+<details>
+<summary><picture><source media="(prefers-color-scheme: dark)" srcset="https://assets.codeharbor.test/reviewbot/fix-dark-32.png"><img src="https://assets.codeharbor.test/reviewbot/fix-light-32.png" width="16" height="16" alt=""></picture> Suggested fix</summary>
+<div class="highlight highlight-source-diff" dir="auto"><pre> pub fn delay(&amp;self, attempt: u32) -&gt; Duration {
+<span class="pl-md"><span class="pl-md">-</span>    let factor = 2u64.pow(attempt);</span>
+<span class="pl-md"><span class="pl-md">-</span>    let millis = self.base_millis * factor;</span>
+<span class="pl-mi1"><span class="pl-mi1">+</span>    let factor = 2u64.saturating_pow(attempt);</span>
+<span class="pl-mi1"><span class="pl-mi1">+</span>    let millis = self.base_millis.saturating_mul(factor);</span>
+     Duration::from_millis(millis.min(self.max_millis))
+ }</pre></div>
+</details>
+
+<p style="font-size:small;-webkit-text-size-adjust:none;color:#666;">&mdash;<br>Reply to this email directly, view it on <a href="https://codeharbor.test/john/kite/pull/12#pullrequestreview-0000000001">Codeharbor</a>, or <a href="https://codeharbor.test/notifications/unsubscribe/EXAMPLETOKEN0000">unsubscribe</a>.<img src="https://codeharbor.test/notifications/beacon/EXAMPLEBEACON0000.gif" height="1" width="1" alt=""><span style="color: transparent; font-size: 0; display: none; visibility: hidden; overflow: hidden; opacity: 0; width: 0; height: 0; max-width: 0; max-height: 0; mso-hide: all">Message ID: <span>&lt;john/kite/pull/12/review/0000000001@codeharbor.test&gt;</span></span></p>
+<script type="application/ld+json">[
+{
+"@context": "https://schema.example.org",
+"@type": "EmailMessage",
+"potentialAction": {
+"@type": "ViewAction",
+"target": "https://codeharbor.test/john/kite/pull/12#pullrequestreview-0000000001",
+"url": "https://codeharbor.test/john/kite/pull/12#pullrequestreview-0000000001",
+"name": "View Pull Request"
+},
+"description": "View this Pull Request on Codeharbor",
+"publisher": {
+"@type": "Organization",
+"name": "Codeharbor",
+"url": "https://codeharbor.test"
+}
+}
+]</script>

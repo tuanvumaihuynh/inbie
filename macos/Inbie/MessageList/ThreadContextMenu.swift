@@ -1,0 +1,35 @@
+import SwiftUI
+
+struct ThreadContextMenu: View {
+    let model: MailModel
+    let target: ThreadTarget
+
+    var body: some View {
+        Button(target.seenTitle, systemImage: target.hasUnread ? "envelope.open" : "envelope.badge") {
+            model.toggleSeen(target)
+        }
+        Button(target.flagTitle, systemImage: target.isFlagged ? "flag.slash" : "flag") {
+            model.toggleFlag(target)
+        }
+        if target.canArchive || target.canDelete {
+            Divider()
+        }
+        if target.canArchive {
+            Button("Archive", systemImage: "archivebox") {
+                model.archive(target)
+            }
+        }
+        if target.canDelete {
+            Button("Move to Trash", systemImage: "trash", role: .destructive) {
+                model.moveToTrash(target)
+            }
+        }
+        Divider()
+        Menu("Move to Space", systemImage: "folder") {
+            SpaceMenuItems(model: model, spaces: model.spaces, target: target)
+        }
+        Menu("Labels", systemImage: "tag") {
+            LabelMenuItems(model: model, labels: model.labels, target: target)
+        }
+    }
+}

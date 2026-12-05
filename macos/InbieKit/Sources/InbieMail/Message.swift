@@ -1,0 +1,48 @@
+import Foundation
+
+public struct Message: Sendable, Hashable, Identifiable {
+    public var id: String
+    public var threadID: String
+    public var from: Address
+    public var to: [Address]
+    /// The receiving address. A sent message or a draft carries the address it is from.
+    public var deliveredTo: String
+    public var subject: String
+    public var date: Date
+    public var isSeen: Bool
+    public var isFlagged: Bool
+    public var mailbox: MailboxRole
+    public var labelIDs: Set<MailLabel.ID>
+    public var body: MessageBody
+    public var attachments: [Attachment]
+
+    public init(
+        id: String,
+        threadID: String,
+        from: Address,
+        to: [Address],
+        deliveredTo: String,
+        subject: String,
+        date: Date,
+        isSeen: Bool,
+        isFlagged: Bool = false,
+        mailbox: MailboxRole,
+        labelIDs: Set<MailLabel.ID> = [],
+        body: MessageBody,
+        attachments: [Attachment] = []
+    ) {
+        self.id = id
+        self.threadID = threadID
+        self.from = from
+        self.to = to
+        self.deliveredTo = deliveredTo
+        self.subject = subject
+        self.date = date
+        self.isSeen = isSeen
+        self.isFlagged = isFlagged
+        self.mailbox = mailbox
+        self.labelIDs = labelIDs
+        self.body = body
+        self.attachments = attachments
+    }
+}

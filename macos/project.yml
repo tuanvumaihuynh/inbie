@@ -13,6 +13,7 @@ targets:
       - Inbie
     dependencies:
       - package: InbieKit
+        products: [InbieKit, InbieMail, InbieMailMock]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.vumht.inbie
