@@ -38,7 +38,7 @@ extension MailModel {
                 if replyDraft === draft {
                     closeReply()
                 }
-                showToast("Sent from \(sent.from.email)")
+                showToast("Sent from \(sent.from)")
             } catch MailStoreError.noIdentity(let address) {
                 draft.problem = "No sending address matches \(address). Unlock From to choose one."
                 announce(draft.problem)
@@ -75,7 +75,7 @@ extension MailModel {
                 if composeDraft === draft {
                     composeDraft = nil
                 }
-                showToast("Sent from \(sent.from.email)")
+                showToast("Sent from \(sent.from)")
             } catch {
                 Self.logger.error("send a message: \(error.localizedDescription, privacy: .public)")
                 draft.problem = error.localizedDescription

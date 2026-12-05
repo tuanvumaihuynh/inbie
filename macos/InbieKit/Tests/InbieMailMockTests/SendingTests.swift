@@ -15,11 +15,15 @@ struct SendingTests {
             )
         )
 
-        #expect(sent.mailbox == .sent)
-        #expect(sent.from == Address(name: "John at Kite", email: "hello@kitemail.test"))
-        #expect(sent.date >= referenceDate)
-        #expect(try await store.threadIDs(.mailbox(.sent)).first == sent.threadID)
-        #expect(try await store.summary(sent.threadID, in: .mailbox(.sent))?.spaceID == "kite")
+        #expect(sent.from == "hello@kitemail.test")
+        #expect(sent.subject == "Hello")
+        let thread = try await store.sentThread(of: sent)
+        let message = try #require(thread.messages.first)
+        #expect(message.mailbox == .sent)
+        #expect(message.from == Address(name: "John at Kite", email: "hello@kitemail.test"))
+        #expect(message.date >= referenceDate)
+        #expect(try await store.threadIDs(.mailbox(.sent)).first == thread.id)
+        #expect(try await store.summary(thread.id, in: .mailbox(.sent))?.spaceID == "kite")
         #expect(try await store.threadIDs(.allInboxes).count == 25)
     }
 
@@ -34,11 +38,13 @@ struct SendingTests {
 
         let sent = try await store.reply(reply(to: messageID, in: threadID))
 
-        #expect(sent.from.email == from)
-        #expect(sent.mailbox == .sent)
+        #expect(sent.from == from)
         let thread = try await store.thread(id: threadID)
         #expect(thread.messages.count == count + 1)
-        #expect(thread.messages.last == sent)
+        let message = try #require(thread.messages.last)
+        #expect(message.id == sent.id)
+        #expect(message.from.email == from)
+        #expect(message.mailbox == .sent)
         #expect(try await store.summary(threadID)?.spaceID == "lumen")
     }
 
@@ -55,11 +61,13 @@ struct SendingTests {
 
     @Test
     func repliesFromAnOverride() async throws {
-        let sent = try await makeStore().reply(
-            reply(to: "old-account-1", in: "old-account", from: "jd@johndoe.test")
-        )
+        let store = makeStore()
 
-        #expect(sent.from == Address(name: "John Doe", email: "jd@johndoe.test"))
+        let sent = try await store.reply(reply(to: "old-account-1", in: "old-account", from: "jd@johndoe.test"))
+
+        let thread = try await store.thread(id: "old-account")
+        #expect(thread.messages.last?.id == sent.id)
+        #expect(thread.messages.last?.from == Address(name: "John Doe", email: "jd@johndoe.test"))
     }
 
     @Test(arguments: [

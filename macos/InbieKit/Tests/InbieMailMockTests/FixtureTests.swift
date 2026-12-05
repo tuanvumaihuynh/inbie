@@ -6,7 +6,7 @@ struct FixtureTests {
     @Test
     func inboxKeepsTheShapeOfTheDesign() async throws {
         let store = makeStore()
-        let inbox = try await store.threads(matching: ThreadQuery(scope: .allInboxes))
+        let inbox = try await store.threads(matching: ThreadQuery(scope: .allInboxes), page: nil).threads
 
         #expect(inbox.count == 25)
         #expect(inbox.count { $0.hasUnread } == 12)

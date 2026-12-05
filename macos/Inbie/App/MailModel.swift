@@ -151,7 +151,7 @@ final class MailModel {
             let identities = try await store.identities()
             let routeCandidates = try await store.routeCandidates()
             let unreadCounts = try await store.unreadCounts()
-            let inbox = try await store.threads(matching: ThreadQuery(scope: .allInboxes))
+            let inbox = try await store.threads(matching: ThreadQuery(scope: .allInboxes), page: nil).threads
             let rows = try await listedThreads(matching: query)
             guard current == latestReload else {
                 return
@@ -175,7 +175,7 @@ final class MailModel {
     }
 
     private func listedThreads(matching query: ThreadQuery) async throws -> [ThreadSummary] {
-        let matching = try await store.threads(matching: query)
+        let matching = try await store.threads(matching: query, page: nil).threads
         guard query.unreadOnly, keepsOpenedThread, let openedThreadID,
             !matching.contains(where: { $0.id == openedThreadID })
         else {
@@ -183,7 +183,9 @@ final class MailModel {
         }
         var seenToo = query
         seenToo.unreadOnly = false
-        return try await store.threads(matching: seenToo).filter { $0.hasUnread || $0.id == openedThreadID }
+        return try await store.threads(matching: seenToo, page: nil).threads.filter {
+            $0.hasUnread || $0.id == openedThreadID
+        }
     }
 
     // Writes the storage directly: a thread the app picks is not marked seen, or the Unread filter
@@ -313,7 +315,7 @@ final class MailModel {
     private func isListed(_ id: MailThread.ID) async throws -> Bool {
         var query = query
         query.unreadOnly = false
-        return try await store.threads(matching: query).contains { $0.id == id }
+        return try await store.threads(matching: query, page: nil).threads.contains { $0.id == id }
     }
 
     /// Writes run one at a time, in the order the person asked for them.

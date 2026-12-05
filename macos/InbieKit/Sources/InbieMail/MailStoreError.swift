@@ -8,6 +8,7 @@ public enum MailStoreError: Error, Sendable, Hashable, LocalizedError {
     case noIdentity(for: String)
     case emptySpaceName
     case routeTaken(pattern: String, spaceName: String)
+    case alreadySent
 
     public var errorDescription: String? {
         switch self {
@@ -25,6 +26,8 @@ public enum MailStoreError: Error, Sendable, Hashable, LocalizedError {
             "A Space needs a name."
         case .routeTaken(let pattern, let spaceName):
             "\(pattern) already belongs to \(spaceName)."
+        case .alreadySent:
+            "The message was already sent."
         }
     }
 }

@@ -53,6 +53,7 @@ struct ThreadMatcher {
             hasUnread: hasUnread,
             isFlagged: scoped.contains(where: \.isFlagged)
                 || thread.messages.contains { $0.isFlagged && $0.mailbox != .trash },
+            isAnswered: thread.messages.last { $0.mailbox != .sent && $0.mailbox != .drafts }?.isAnswered ?? false,
             labelIDs: labels.map(\.id).filter(carried.contains),
             deliveredTo: latest.deliveredTo
         )

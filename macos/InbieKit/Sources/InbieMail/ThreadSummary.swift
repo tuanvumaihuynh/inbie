@@ -10,6 +10,8 @@ public struct ThreadSummary: Sendable, Hashable, Identifiable {
     public var messageCount: Int
     public var hasUnread: Bool
     public var isFlagged: Bool
+    /// The newest received message of the thread was answered.
+    public var isAnswered: Bool
     public var labelIDs: [MailLabel.ID]
     public var deliveredTo: String
 
@@ -23,6 +25,7 @@ public struct ThreadSummary: Sendable, Hashable, Identifiable {
         messageCount: Int,
         hasUnread: Bool,
         isFlagged: Bool,
+        isAnswered: Bool = false,
         labelIDs: [MailLabel.ID],
         deliveredTo: String
     ) {
@@ -35,6 +38,7 @@ public struct ThreadSummary: Sendable, Hashable, Identifiable {
         self.messageCount = messageCount
         self.hasUnread = hasUnread
         self.isFlagged = isFlagged
+        self.isAnswered = isAnswered
         self.labelIDs = labelIDs
         self.deliveredTo = deliveredTo
     }

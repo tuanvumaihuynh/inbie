@@ -11,6 +11,7 @@ public struct Message: Sendable, Hashable, Identifiable {
     public var date: Date
     public var isSeen: Bool
     public var isFlagged: Bool
+    public var isAnswered: Bool
     public var mailbox: MailboxRole
     public var labelIDs: Set<MailLabel.ID>
     public var body: MessageBody
@@ -26,6 +27,7 @@ public struct Message: Sendable, Hashable, Identifiable {
         date: Date,
         isSeen: Bool,
         isFlagged: Bool = false,
+        isAnswered: Bool = false,
         mailbox: MailboxRole,
         labelIDs: Set<MailLabel.ID> = [],
         body: MessageBody,
@@ -40,6 +42,7 @@ public struct Message: Sendable, Hashable, Identifiable {
         self.date = date
         self.isSeen = isSeen
         self.isFlagged = isFlagged
+        self.isAnswered = isAnswered
         self.mailbox = mailbox
         self.labelIDs = labelIDs
         self.body = body

@@ -19,6 +19,7 @@ extension MailFixtures {
                         subject: "Moving my Lumen license to a second computer?",
                         date: ago(4320),
                         isSeen: true,
+                        isAnswered: true,
                         mailbox: .inbox,
                         labelIDs: ["people"],
                         body: .plain(
@@ -143,6 +144,7 @@ extension MailFixtures {
                         subject: "Quick check on the connection pool change",
                         date: ago(300),
                         isSeen: true,
+                        isAnswered: true,
                         mailbox: .inbox,
                         labelIDs: ["people", "pr"],
                         body: .plain(

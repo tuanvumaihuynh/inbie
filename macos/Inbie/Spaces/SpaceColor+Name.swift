@@ -9,6 +9,10 @@ extension SpaceColor {
         case .green: "Green"
         case .pink: "Pink"
         case .teal: "Teal"
+        case .red: "Red"
+        case .yellow: "Yellow"
+        case .indigo: "Indigo"
+        case .gray: "Gray"
         }
     }
 }

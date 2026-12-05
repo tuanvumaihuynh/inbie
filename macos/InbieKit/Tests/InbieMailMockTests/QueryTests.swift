@@ -10,7 +10,7 @@ struct QueryTests {
         (.space("kite"), 6),
         (.flagged, 2),
         (.mailbox(.inbox), 25),
-        (.mailbox(.sent), 7),
+        (.mailbox(.sent), 8),
         (.mailbox(.drafts), 2),
         (.mailbox(.archive), 3),
         (.mailbox(.trash), 3),

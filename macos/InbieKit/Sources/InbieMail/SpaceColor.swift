@@ -5,4 +5,8 @@ public enum SpaceColor: Sendable, Hashable, CaseIterable {
     case green
     case pink
     case teal
+    case red
+    case yellow
+    case indigo
+    case gray
 }
