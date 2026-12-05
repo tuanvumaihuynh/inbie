@@ -61,12 +61,21 @@ public nonisolated struct Inbie_V1_StreamEventsResponse: Sendable {
     set {event = .threadsChanged(newValue)}
   }
 
+  public var outboxChanged: Inbie_V1_OutboxChanged {
+    get {
+      if case .outboxChanged(let v)? = event {return v}
+      return Inbie_V1_OutboxChanged()
+    }
+    set {event = .outboxChanged(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Event: Equatable, Sendable {
     case configLoaded(Inbie_V1_ConfigLoaded)
     case syncProgress(Inbie_V1_SyncProgress)
     case threadsChanged(Inbie_V1_ThreadsChanged)
+    case outboxChanged(Inbie_V1_OutboxChanged)
 
   }
 
@@ -173,6 +182,20 @@ public nonisolated struct Inbie_V1_ThreadsChanged: Sendable {
   public init() {}
 }
 
+/// OutboxChanged is every message the outbox holds, after a message was added, sent,
+/// cancelled, or failed. It comes first when the stream starts.
+public nonisolated struct Inbie_V1_OutboxChanged: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var messages: [Inbie_V1_OutboxMessage] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 /// ConfigLoaded is the latest state of the config: the last good config, and the problems
 /// of the latest load. Config stays the last good config when problems hold an error.
 public nonisolated struct Inbie_V1_ConfigLoaded: Sendable {
@@ -225,7 +248,7 @@ nonisolated extension Inbie_V1_StreamEventsRequest: SwiftProtobuf.Message, Swift
 
 nonisolated extension Inbie_V1_StreamEventsResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".StreamEventsResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}config_loaded\0\u{3}sync_progress\0\u{3}threads_changed\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}config_loaded\0\u{3}sync_progress\0\u{3}threads_changed\0\u{3}outbox_changed\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -272,6 +295,19 @@ nonisolated extension Inbie_V1_StreamEventsResponse: SwiftProtobuf.Message, Swif
           self.event = .threadsChanged(v)
         }
       }()
+      case 4: try {
+        var v: Inbie_V1_OutboxChanged?
+        var hadOneofValue = false
+        if let current = self.event {
+          hadOneofValue = true
+          if case .outboxChanged(let m) = current {v = m; self.event = nil}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.event = .outboxChanged(v)
+        }
+      }()
       default: break
       }
     }
@@ -294,6 +330,10 @@ nonisolated extension Inbie_V1_StreamEventsResponse: SwiftProtobuf.Message, Swif
     case .threadsChanged?: try {
       guard case .threadsChanged(let v)? = self.event else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    }()
+    case .outboxChanged?: try {
+      guard case .outboxChanged(let v)? = self.event else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
     }()
     case nil: break
     }
@@ -386,6 +426,36 @@ nonisolated extension Inbie_V1_ThreadsChanged: SwiftProtobuf.Message, SwiftProto
 
   public static func ==(lhs: Inbie_V1_ThreadsChanged, rhs: Inbie_V1_ThreadsChanged) -> Bool {
     if lhs.threadIds != rhs.threadIds {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_OutboxChanged: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".OutboxChanged"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}messages\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.messages) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.messages.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.messages, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_OutboxChanged, rhs: Inbie_V1_OutboxChanged) -> Bool {
+    if lhs.messages != rhs.messages {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

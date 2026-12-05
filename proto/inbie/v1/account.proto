@@ -6,8 +6,9 @@ import "google/protobuf/timestamp.proto";
 
 service AccountService {
   rpc ListAccounts(ListAccountsRequest) returns (ListAccountsResponse);
-  // AddAccount logs in before it saves anything, so a wrong password fails with
-  // INVALID_ARGUMENT. A Gmail address with no IMAP host gets Gmail's server.
+  // AddAccount logs in to IMAP and SMTP before it saves anything, so a wrong password
+  // fails with INVALID_ARGUMENT. A Gmail address with no IMAP or SMTP host gets Gmail's
+  // servers.
   rpc AddAccount(AddAccountRequest) returns (AddAccountResponse);
   // RemoveAccount deletes the account, its mail, and its password.
   rpc RemoveAccount(RemoveAccountRequest) returns (RemoveAccountResponse);
@@ -19,7 +20,14 @@ enum ImapSecurity {
   IMAP_SECURITY_STARTTLS = 2;
 }
 
-// Account is one IMAP login. Its ID is a decimal integer.
+enum SmtpSecurity {
+  SMTP_SECURITY_UNSPECIFIED = 0;
+  SMTP_SECURITY_TLS = 1;
+  SMTP_SECURITY_STARTTLS = 2;
+}
+
+// Account is one IMAP login, and the SMTP server that sends its mail with the same
+// username and password. Its ID is a decimal integer.
 message Account {
   string id = 1;
   string email = 2;
@@ -28,6 +36,9 @@ message Account {
   ImapSecurity imap_security = 5;
   string username = 6;
   google.protobuf.Timestamp created_at = 7;
+  string smtp_host = 8;
+  int32 smtp_port = 9;
+  SmtpSecurity smtp_security = 10;
 }
 
 message ListAccountsRequest {}
@@ -45,6 +56,9 @@ message AddAccountRequest {
   ImapSecurity imap_security = 4;
   string username = 5;
   string password = 6;
+  string smtp_host = 7;
+  int32 smtp_port = 8;
+  SmtpSecurity smtp_security = 9;
 }
 
 message AddAccountResponse {

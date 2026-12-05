@@ -61,8 +61,9 @@ var (
 // AccountServiceClient is a client for the inbie.v1.AccountService service.
 type AccountServiceClient interface {
 	ListAccounts(context.Context, *v1.ListAccountsRequest) (*v1.ListAccountsResponse, error)
-	// AddAccount logs in before it saves anything, so a wrong password fails with
-	// INVALID_ARGUMENT. A Gmail address with no IMAP host gets Gmail's server.
+	// AddAccount logs in to IMAP and SMTP before it saves anything, so a wrong password
+	// fails with INVALID_ARGUMENT. A Gmail address with no IMAP or SMTP host gets Gmail's
+	// servers.
 	AddAccount(context.Context, *v1.AddAccountRequest) (*v1.AddAccountResponse, error)
 	// RemoveAccount deletes the account, its mail, and its password.
 	RemoveAccount(context.Context, *v1.RemoveAccountRequest) (*v1.RemoveAccountResponse, error)
@@ -77,8 +78,9 @@ func NewAccountServiceClient(client *connect.Client) AccountServiceClient {
 // AccountServiceHandler is an implementation of the inbie.v1.AccountService service.
 type AccountServiceHandler interface {
 	ListAccounts(context.Context, *v1.ListAccountsRequest) (*v1.ListAccountsResponse, error)
-	// AddAccount logs in before it saves anything, so a wrong password fails with
-	// INVALID_ARGUMENT. A Gmail address with no IMAP host gets Gmail's server.
+	// AddAccount logs in to IMAP and SMTP before it saves anything, so a wrong password
+	// fails with INVALID_ARGUMENT. A Gmail address with no IMAP or SMTP host gets Gmail's
+	// servers.
 	AddAccount(context.Context, *v1.AddAccountRequest) (*v1.AddAccountResponse, error)
 	// RemoveAccount deletes the account, its mail, and its password.
 	RemoveAccount(context.Context, *v1.RemoveAccountRequest) (*v1.RemoveAccountResponse, error)

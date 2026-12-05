@@ -12,9 +12,12 @@ import (
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/service/mail"
 	inbiev1 "github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1"
+	"github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1/inbiev1connect"
 )
 
 type mailHandler struct {
+	inbiev1connect.UnimplementedMailServiceHandler
+
 	logger      *slog.Logger
 	mailService MailService
 }

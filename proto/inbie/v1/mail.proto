@@ -13,6 +13,33 @@ service MailService {
   rpc GetThread(GetThreadRequest) returns (GetThreadResponse);
   // SuggestSearch suggests ways to complete the last term of the search bar.
   rpc SuggestSearch(SuggestSearchRequest) returns (SuggestSearchResponse);
+  // GetUnreadCounts returns how many threads with unread mail each view of the sidebar
+  // holds.
+  rpc GetUnreadCounts(GetUnreadCountsRequest) returns (GetUnreadCountsResponse);
+
+  // The writes below change the local mail at once and reach the server in the
+  // background. Threads they change come through ThreadsChanged. An unknown thread fails
+  // with NOT_FOUND.
+
+  // SetSeen marks threads read or unread. Read covers every message of a thread; unread
+  // marks its newest received message.
+  rpc SetSeen(SetSeenRequest) returns (SetSeenResponse);
+  // SetFlagged flags the newest received message of each thread, or unflags every
+  // message of the threads.
+  rpc SetFlagged(SetFlaggedRequest) returns (SetFlaggedResponse);
+  // Archive takes the threads' messages out of the inbox.
+  rpc Archive(ArchiveRequest) returns (ArchiveResponse);
+  // Delete moves the threads' messages outside the trash to the trash.
+  rpc Delete(DeleteRequest) returns (DeleteResponse);
+  // Undo puts the messages of an Archive or a Delete back where they were.
+  rpc Undo(UndoRequest) returns (UndoResponse);
+  // Send puts a message in the outbox, where it waits for the send delay before it
+  // leaves. It fails with FAILED_PRECONDITION when From is not an account's own address,
+  // or when a reply answers mail that came to another address.
+  rpc Send(SendRequest) returns (SendResponse);
+  // CancelSend takes a message out of the outbox before it leaves. It fails with
+  // FAILED_PRECONDITION once the message is being sent, and with NOT_FOUND after.
+  rpc CancelSend(CancelSendRequest) returns (CancelSendResponse);
 }
 
 enum MailboxRole {
@@ -81,6 +108,11 @@ message ThreadSummary {
   bool unread = 9;
   bool flagged = 10;
   bool has_attachments = 11;
+  // The thread's newest received message was answered.
+  bool answered = 12;
+  // The address the thread's newest received message was received at; empty when
+  // unknown.
+  string delivered_to = 13;
 }
 
 message Address {
@@ -116,6 +148,12 @@ message Message {
   bool has_attachments = 14;
   // Unset until the body is downloaded.
   MessageBody body = 15;
+  bool answered = 16;
+  // The role the message has outside the trash: inbox, drafts, sent, then archive, in
+  // that order when it has several. Unspecified for mail only in a folder with no role.
+  MailboxRole mailbox_role = 17;
+  // The message is in the trash.
+  bool trashed = 18;
 }
 
 message MessageBody {
@@ -156,4 +194,120 @@ message SearchSuggestion {
   string title = 3;
   // A contact's address under the name; empty otherwise.
   string detail = 4;
+}
+
+message GetUnreadCountsRequest {}
+
+// GetUnreadCountsResponse counts threads with unread mail in each view, as ListThreads
+// with unread set lists them.
+message GetUnreadCountsResponse {
+  int32 all_inboxes = 1;
+  int32 flagged = 2;
+  // One count for each mailbox role.
+  repeated MailboxCount mailboxes = 3;
+}
+
+message MailboxCount {
+  MailboxRole role = 1;
+  int32 unread = 2;
+}
+
+message SetSeenRequest {
+  repeated string thread_ids = 1;
+  bool seen = 2;
+}
+
+message SetSeenResponse {}
+
+message SetFlaggedRequest {
+  repeated string thread_ids = 1;
+  bool flagged = 2;
+}
+
+message SetFlaggedResponse {}
+
+message ArchiveRequest {
+  repeated string thread_ids = 1;
+}
+
+message ArchiveResponse {
+  Move move = 1;
+}
+
+message DeleteRequest {
+  repeated string thread_ids = 1;
+}
+
+message DeleteResponse {
+  Move move = 1;
+}
+
+// Move is what an Archive or a Delete changed. Undo takes it back as it came.
+message Move {
+  repeated MovedMessage messages = 1;
+}
+
+// MovedMessage is a message a Move took from where it was.
+message MovedMessage {
+  string message_id = 1;
+  // The role the message had, as Message.mailbox_role.
+  MailboxRole role = 2;
+  // The mailbox the message left, a decimal integer; empty when only a Gmail label
+  // changed.
+  string mailbox_id = 3;
+}
+
+message UndoRequest {
+  Move move = 1;
+}
+
+message UndoResponse {}
+
+message SendRequest {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_NEW = 1;
+    // A reply or a reply to all: it answers message_id, and quotes it below the body.
+    KIND_REPLY = 2;
+    // It passes message_id on below the body.
+    KIND_FORWARD = 3;
+  }
+
+  Kind kind = 1;
+  // The message a reply answers or a forward passes on; empty for a new message.
+  string message_id = 2;
+  // An account's own address.
+  string from = 3;
+  repeated Address to = 4;
+  repeated Address cc = 5;
+  repeated Address bcc = 6;
+  // Empty in a reply or a forward takes the earlier subject with Re: or Fwd:.
+  string subject = 7;
+  // Plain text.
+  string body = 8;
+}
+
+message SendResponse {
+  OutboxMessage message = 1;
+}
+
+message CancelSendRequest {
+  string id = 1;
+}
+
+message CancelSendResponse {}
+
+// OutboxMessage is a message waiting to leave. Its ID is a decimal integer.
+message OutboxMessage {
+  string id = 1;
+  string account_id = 2;
+  repeated Address to = 3;
+  string subject = 4;
+  // When it leaves, or tries again after an error.
+  google.protobuf.Timestamp send_at = 5;
+  // Why the last try failed; empty before it.
+  string error = 6;
+  // Set when the server refused the message, so it is not tried again. CancelSend
+  // takes it out.
+  bool failed = 7;
 }

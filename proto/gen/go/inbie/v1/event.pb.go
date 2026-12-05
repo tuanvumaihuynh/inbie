@@ -128,6 +128,7 @@ type StreamEventsResponse struct {
 	//	*StreamEventsResponse_ConfigLoaded
 	//	*StreamEventsResponse_SyncProgress
 	//	*StreamEventsResponse_ThreadsChanged
+	//	*StreamEventsResponse_OutboxChanged
 	Event         isStreamEventsResponse_Event `protobuf_oneof:"event"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -197,6 +198,15 @@ func (x *StreamEventsResponse) GetThreadsChanged() *ThreadsChanged {
 	return nil
 }
 
+func (x *StreamEventsResponse) GetOutboxChanged() *OutboxChanged {
+	if x != nil {
+		if x, ok := x.Event.(*StreamEventsResponse_OutboxChanged); ok {
+			return x.OutboxChanged
+		}
+	}
+	return nil
+}
+
 type isStreamEventsResponse_Event interface {
 	isStreamEventsResponse_Event()
 }
@@ -213,11 +223,17 @@ type StreamEventsResponse_ThreadsChanged struct {
 	ThreadsChanged *ThreadsChanged `protobuf:"bytes,3,opt,name=threads_changed,json=threadsChanged,proto3,oneof"`
 }
 
+type StreamEventsResponse_OutboxChanged struct {
+	OutboxChanged *OutboxChanged `protobuf:"bytes,4,opt,name=outbox_changed,json=outboxChanged,proto3,oneof"`
+}
+
 func (*StreamEventsResponse_ConfigLoaded) isStreamEventsResponse_Event() {}
 
 func (*StreamEventsResponse_SyncProgress) isStreamEventsResponse_Event() {}
 
 func (*StreamEventsResponse_ThreadsChanged) isStreamEventsResponse_Event() {}
+
+func (*StreamEventsResponse_OutboxChanged) isStreamEventsResponse_Event() {}
 
 // SyncProgress is how far the sync of one account has come.
 type SyncProgress struct {
@@ -346,6 +362,52 @@ func (x *ThreadsChanged) GetThreadIds() []string {
 	return nil
 }
 
+// OutboxChanged is every message the outbox holds, after a message was added, sent,
+// cancelled, or failed. It comes first when the stream starts.
+type OutboxChanged struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Messages      []*OutboxMessage       `protobuf:"bytes,1,rep,name=messages,proto3" json:"messages,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OutboxChanged) Reset() {
+	*x = OutboxChanged{}
+	mi := &file_inbie_v1_event_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OutboxChanged) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OutboxChanged) ProtoMessage() {}
+
+func (x *OutboxChanged) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_event_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OutboxChanged.ProtoReflect.Descriptor instead.
+func (*OutboxChanged) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_event_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *OutboxChanged) GetMessages() []*OutboxMessage {
+	if x != nil {
+		return x.Messages
+	}
+	return nil
+}
+
 // ConfigLoaded is the latest state of the config: the last good config, and the problems
 // of the latest load. Config stays the last good config when problems hold an error.
 type ConfigLoaded struct {
@@ -359,7 +421,7 @@ type ConfigLoaded struct {
 
 func (x *ConfigLoaded) Reset() {
 	*x = ConfigLoaded{}
-	mi := &file_inbie_v1_event_proto_msgTypes[4]
+	mi := &file_inbie_v1_event_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -371,7 +433,7 @@ func (x *ConfigLoaded) String() string {
 func (*ConfigLoaded) ProtoMessage() {}
 
 func (x *ConfigLoaded) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_event_proto_msgTypes[4]
+	mi := &file_inbie_v1_event_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -384,7 +446,7 @@ func (x *ConfigLoaded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigLoaded.ProtoReflect.Descriptor instead.
 func (*ConfigLoaded) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_event_proto_rawDescGZIP(), []int{4}
+	return file_inbie_v1_event_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ConfigLoaded) GetPath() string {
@@ -412,12 +474,13 @@ var File_inbie_v1_event_proto protoreflect.FileDescriptor
 
 const file_inbie_v1_event_proto_rawDesc = "" +
 	"\n" +
-	"\x14inbie/v1/event.proto\x12\binbie.v1\x1a\x15inbie/v1/config.proto\"\x15\n" +
-	"\x13StreamEventsRequest\"\xe2\x01\n" +
+	"\x14inbie/v1/event.proto\x12\binbie.v1\x1a\x15inbie/v1/config.proto\x1a\x13inbie/v1/mail.proto\"\x15\n" +
+	"\x13StreamEventsRequest\"\xa4\x02\n" +
 	"\x14StreamEventsResponse\x12=\n" +
 	"\rconfig_loaded\x18\x01 \x01(\v2\x16.inbie.v1.ConfigLoadedH\x00R\fconfigLoaded\x12=\n" +
 	"\rsync_progress\x18\x02 \x01(\v2\x16.inbie.v1.SyncProgressH\x00R\fsyncProgress\x12C\n" +
-	"\x0fthreads_changed\x18\x03 \x01(\v2\x18.inbie.v1.ThreadsChangedH\x00R\x0ethreadsChangedB\a\n" +
+	"\x0fthreads_changed\x18\x03 \x01(\v2\x18.inbie.v1.ThreadsChangedH\x00R\x0ethreadsChanged\x12@\n" +
+	"\x0eoutbox_changed\x18\x04 \x01(\v2\x17.inbie.v1.OutboxChangedH\x00R\routboxChangedB\a\n" +
 	"\x05event\"\x9e\x02\n" +
 	"\fSyncProgress\x12\x1d\n" +
 	"\n" +
@@ -436,7 +499,9 @@ const file_inbie_v1_event_proto_rawDesc = "" +
 	"\fPHASE_PAUSED\x10\x05\"/\n" +
 	"\x0eThreadsChanged\x12\x1d\n" +
 	"\n" +
-	"thread_ids\x18\x01 \x03(\tR\tthreadIds\"{\n" +
+	"thread_ids\x18\x01 \x03(\tR\tthreadIds\"D\n" +
+	"\rOutboxChanged\x123\n" +
+	"\bmessages\x18\x01 \x03(\v2\x17.inbie.v1.OutboxMessageR\bmessages\"{\n" +
 	"\fConfigLoaded\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12(\n" +
 	"\x06config\x18\x02 \x01(\v2\x10.inbie.v1.ConfigR\x06config\x12-\n" +
@@ -459,31 +524,35 @@ func file_inbie_v1_event_proto_rawDescGZIP() []byte {
 }
 
 var file_inbie_v1_event_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_inbie_v1_event_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_inbie_v1_event_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_inbie_v1_event_proto_goTypes = []any{
 	(SyncProgress_Phase)(0),      // 0: inbie.v1.SyncProgress.Phase
 	(*StreamEventsRequest)(nil),  // 1: inbie.v1.StreamEventsRequest
 	(*StreamEventsResponse)(nil), // 2: inbie.v1.StreamEventsResponse
 	(*SyncProgress)(nil),         // 3: inbie.v1.SyncProgress
 	(*ThreadsChanged)(nil),       // 4: inbie.v1.ThreadsChanged
-	(*ConfigLoaded)(nil),         // 5: inbie.v1.ConfigLoaded
-	(*Config)(nil),               // 6: inbie.v1.Config
-	(*Problem)(nil),              // 7: inbie.v1.Problem
+	(*OutboxChanged)(nil),        // 5: inbie.v1.OutboxChanged
+	(*ConfigLoaded)(nil),         // 6: inbie.v1.ConfigLoaded
+	(*OutboxMessage)(nil),        // 7: inbie.v1.OutboxMessage
+	(*Config)(nil),               // 8: inbie.v1.Config
+	(*Problem)(nil),              // 9: inbie.v1.Problem
 }
 var file_inbie_v1_event_proto_depIdxs = []int32{
-	5, // 0: inbie.v1.StreamEventsResponse.config_loaded:type_name -> inbie.v1.ConfigLoaded
+	6, // 0: inbie.v1.StreamEventsResponse.config_loaded:type_name -> inbie.v1.ConfigLoaded
 	3, // 1: inbie.v1.StreamEventsResponse.sync_progress:type_name -> inbie.v1.SyncProgress
 	4, // 2: inbie.v1.StreamEventsResponse.threads_changed:type_name -> inbie.v1.ThreadsChanged
-	0, // 3: inbie.v1.SyncProgress.phase:type_name -> inbie.v1.SyncProgress.Phase
-	6, // 4: inbie.v1.ConfigLoaded.config:type_name -> inbie.v1.Config
-	7, // 5: inbie.v1.ConfigLoaded.problems:type_name -> inbie.v1.Problem
-	1, // 6: inbie.v1.EventService.StreamEvents:input_type -> inbie.v1.StreamEventsRequest
-	2, // 7: inbie.v1.EventService.StreamEvents:output_type -> inbie.v1.StreamEventsResponse
-	7, // [7:8] is the sub-list for method output_type
-	6, // [6:7] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	5, // 3: inbie.v1.StreamEventsResponse.outbox_changed:type_name -> inbie.v1.OutboxChanged
+	0, // 4: inbie.v1.SyncProgress.phase:type_name -> inbie.v1.SyncProgress.Phase
+	7, // 5: inbie.v1.OutboxChanged.messages:type_name -> inbie.v1.OutboxMessage
+	8, // 6: inbie.v1.ConfigLoaded.config:type_name -> inbie.v1.Config
+	9, // 7: inbie.v1.ConfigLoaded.problems:type_name -> inbie.v1.Problem
+	1, // 8: inbie.v1.EventService.StreamEvents:input_type -> inbie.v1.StreamEventsRequest
+	2, // 9: inbie.v1.EventService.StreamEvents:output_type -> inbie.v1.StreamEventsResponse
+	9, // [9:10] is the sub-list for method output_type
+	8, // [8:9] is the sub-list for method input_type
+	8, // [8:8] is the sub-list for extension type_name
+	8, // [8:8] is the sub-list for extension extendee
+	0, // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_inbie_v1_event_proto_init() }
@@ -492,10 +561,12 @@ func file_inbie_v1_event_proto_init() {
 		return
 	}
 	file_inbie_v1_config_proto_init()
+	file_inbie_v1_mail_proto_init()
 	file_inbie_v1_event_proto_msgTypes[1].OneofWrappers = []any{
 		(*StreamEventsResponse_ConfigLoaded)(nil),
 		(*StreamEventsResponse_SyncProgress)(nil),
 		(*StreamEventsResponse_ThreadsChanged)(nil),
+		(*StreamEventsResponse_OutboxChanged)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -503,7 +574,7 @@ func file_inbie_v1_event_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_inbie_v1_event_proto_rawDesc), len(file_inbie_v1_event_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   5,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

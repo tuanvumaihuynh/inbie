@@ -24,6 +24,44 @@ public protocol Inbie_V1_MailServiceClientInterface: Sendable {
     /// SuggestSearch suggests ways to complete the last term of the search bar.
     @available(iOS 13, *)
     func `suggestSearch`(request: Inbie_V1_SuggestSearchRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_SuggestSearchResponse>
+
+    /// GetUnreadCounts returns how many threads with unread mail each view of the sidebar
+    /// holds.
+    @available(iOS 13, *)
+    func `getUnreadCounts`(request: Inbie_V1_GetUnreadCountsRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_GetUnreadCountsResponse>
+
+    /// SetSeen marks threads read or unread. Read covers every message of a thread; unread
+    /// marks its newest received message.
+    @available(iOS 13, *)
+    func `setSeen`(request: Inbie_V1_SetSeenRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_SetSeenResponse>
+
+    /// SetFlagged flags the newest received message of each thread, or unflags every
+    /// message of the threads.
+    @available(iOS 13, *)
+    func `setFlagged`(request: Inbie_V1_SetFlaggedRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_SetFlaggedResponse>
+
+    /// Archive takes the threads' messages out of the inbox.
+    @available(iOS 13, *)
+    func `archive`(request: Inbie_V1_ArchiveRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_ArchiveResponse>
+
+    /// Delete moves the threads' messages outside the trash to the trash.
+    @available(iOS 13, *)
+    func `delete`(request: Inbie_V1_DeleteRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_DeleteResponse>
+
+    /// Undo puts the messages of an Archive or a Delete back where they were.
+    @available(iOS 13, *)
+    func `undo`(request: Inbie_V1_UndoRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_UndoResponse>
+
+    /// Send puts a message in the outbox, where it waits for the send delay before it
+    /// leaves. It fails with FAILED_PRECONDITION when From is not an account's own address,
+    /// or when a reply answers mail that came to another address.
+    @available(iOS 13, *)
+    func `send`(request: Inbie_V1_SendRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_SendResponse>
+
+    /// CancelSend takes a message out of the outbox before it leaves. It fails with
+    /// FAILED_PRECONDITION once the message is being sent, and with NOT_FOUND after.
+    @available(iOS 13, *)
+    func `cancelSend`(request: Inbie_V1_CancelSendRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_CancelSendResponse>
 }
 
 /// Concrete implementation of `Inbie_V1_MailServiceClientInterface`.
@@ -49,11 +87,59 @@ public final class Inbie_V1_MailServiceClient: Inbie_V1_MailServiceClientInterfa
         return await self.client.unary(path: "/inbie.v1.MailService/SuggestSearch", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
+    @available(iOS 13, *)
+    public func `getUnreadCounts`(request: Inbie_V1_GetUnreadCountsRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_GetUnreadCountsResponse> {
+        return await self.client.unary(path: "/inbie.v1.MailService/GetUnreadCounts", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `setSeen`(request: Inbie_V1_SetSeenRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_SetSeenResponse> {
+        return await self.client.unary(path: "/inbie.v1.MailService/SetSeen", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `setFlagged`(request: Inbie_V1_SetFlaggedRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_SetFlaggedResponse> {
+        return await self.client.unary(path: "/inbie.v1.MailService/SetFlagged", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `archive`(request: Inbie_V1_ArchiveRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_ArchiveResponse> {
+        return await self.client.unary(path: "/inbie.v1.MailService/Archive", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `delete`(request: Inbie_V1_DeleteRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_DeleteResponse> {
+        return await self.client.unary(path: "/inbie.v1.MailService/Delete", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `undo`(request: Inbie_V1_UndoRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_UndoResponse> {
+        return await self.client.unary(path: "/inbie.v1.MailService/Undo", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `send`(request: Inbie_V1_SendRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_SendResponse> {
+        return await self.client.unary(path: "/inbie.v1.MailService/Send", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `cancelSend`(request: Inbie_V1_CancelSendRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_CancelSendResponse> {
+        return await self.client.unary(path: "/inbie.v1.MailService/CancelSend", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
     public enum Metadata {
         public enum Methods {
             public static let listThreads = Connect.MethodSpec(name: "ListThreads", service: "inbie.v1.MailService", type: .unary)
             public static let getThread = Connect.MethodSpec(name: "GetThread", service: "inbie.v1.MailService", type: .unary)
             public static let suggestSearch = Connect.MethodSpec(name: "SuggestSearch", service: "inbie.v1.MailService", type: .unary)
+            public static let getUnreadCounts = Connect.MethodSpec(name: "GetUnreadCounts", service: "inbie.v1.MailService", type: .unary)
+            public static let setSeen = Connect.MethodSpec(name: "SetSeen", service: "inbie.v1.MailService", type: .unary)
+            public static let setFlagged = Connect.MethodSpec(name: "SetFlagged", service: "inbie.v1.MailService", type: .unary)
+            public static let archive = Connect.MethodSpec(name: "Archive", service: "inbie.v1.MailService", type: .unary)
+            public static let delete = Connect.MethodSpec(name: "Delete", service: "inbie.v1.MailService", type: .unary)
+            public static let undo = Connect.MethodSpec(name: "Undo", service: "inbie.v1.MailService", type: .unary)
+            public static let send = Connect.MethodSpec(name: "Send", service: "inbie.v1.MailService", type: .unary)
+            public static let cancelSend = Connect.MethodSpec(name: "CancelSend", service: "inbie.v1.MailService", type: .unary)
         }
     }
 }

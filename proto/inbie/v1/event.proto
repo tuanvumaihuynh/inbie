@@ -3,6 +3,7 @@ syntax = "proto3";
 package inbie.v1;
 
 import "inbie/v1/config.proto";
+import "inbie/v1/mail.proto";
 
 service EventService {
   // StreamEvents sends the current state first, then the latest state after the config
@@ -20,6 +21,7 @@ message StreamEventsResponse {
     ConfigLoaded config_loaded = 1;
     SyncProgress sync_progress = 2;
     ThreadsChanged threads_changed = 3;
+    OutboxChanged outbox_changed = 4;
   }
 }
 
@@ -55,6 +57,12 @@ message SyncProgress {
 message ThreadsChanged {
   // Decimal integers.
   repeated string thread_ids = 1;
+}
+
+// OutboxChanged is every message the outbox holds, after a message was added, sent,
+// cancelled, or failed. It comes first when the stream starts.
+message OutboxChanged {
+  repeated OutboxMessage messages = 1;
 }
 
 // ConfigLoaded is the latest state of the config: the last good config, and the problems
