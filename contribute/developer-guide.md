@@ -48,7 +48,7 @@ INBIE_KEYCHAIN_TEST=1 go test ./internal/keychain/
 
 ## IMAP library
 
-The core uses go-imap v2 through a patched copy in `third_party/go-imap/`, which `go.mod` points to with a `replace` line. The patch adds Gmail's `X-GM-MSGID`, `X-GM-THRID`, and `X-GM-LABELS` fetch items and the `X-GM-RAW` search key; `third_party/go-imap.patch` is the whole difference from upstream v2.0.0-beta.9. To move to a newer upstream, copy it into `third_party/go-imap/` and apply the patch there with `patch -p1`.
+The core uses go-imap v2 through a fork, [`tuanvumaihuynh/go-imap`](https://github.com/tuanvumaihuynh/go-imap/tree/inbie), which `go.mod` points to with a `replace` line. Its `inbie` branch is upstream v2.0.0-beta.9 plus one commit that adds Gmail's `X-GM-MSGID`, `X-GM-THRID`, and `X-GM-LABELS` fetch items and the `X-GM-RAW` search key. To change the library, commit on that branch, push, then run `go mod edit -replace github.com/emersion/go-imap/v2=github.com/tuanvumaihuynh/go-imap/v2@<commit>` and `go mod tidy`. To move to a newer upstream, rebase the branch onto the new tag.
 
 ## Sync
 
