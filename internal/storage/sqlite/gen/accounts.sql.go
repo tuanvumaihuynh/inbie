@@ -12,8 +12,8 @@ import (
 )
 
 const accountCreate = `-- name: AccountCreate :one
-INSERT INTO accounts (email, imap_host, imap_port, imap_security, username, created_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+INSERT INTO accounts (email, imap_host, imap_port, imap_security, username, created_at, smtp_host, smtp_port, smtp_security)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
 RETURNING id
 `
 
@@ -24,6 +24,9 @@ type AccountCreateParams struct {
 	ImapSecurity string
 	Username     string
 	CreatedAt    sqltype.Time
+	SmtpHost     string
+	SmtpPort     int64
+	SmtpSecurity string
 }
 
 func (q *Queries) AccountCreate(ctx context.Context, db DBTX, arg AccountCreateParams) (int64, error) {
@@ -34,6 +37,9 @@ func (q *Queries) AccountCreate(ctx context.Context, db DBTX, arg AccountCreateP
 		arg.ImapSecurity,
 		arg.Username,
 		arg.CreatedAt,
+		arg.SmtpHost,
+		arg.SmtpPort,
+		arg.SmtpSecurity,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -54,7 +60,7 @@ func (q *Queries) AccountDelete(ctx context.Context, db DBTX, id int64) (int64, 
 }
 
 const accountGetByID = `-- name: AccountGetByID :one
-SELECT id, email, imap_host, imap_port, imap_security, username, created_at
+SELECT id, email, imap_host, imap_port, imap_security, username, created_at, smtp_host, smtp_port, smtp_security
 FROM accounts
 WHERE id = ?1
 `
@@ -70,12 +76,15 @@ func (q *Queries) AccountGetByID(ctx context.Context, db DBTX, id int64) (Accoun
 		&i.ImapSecurity,
 		&i.Username,
 		&i.CreatedAt,
+		&i.SmtpHost,
+		&i.SmtpPort,
+		&i.SmtpSecurity,
 	)
 	return i, err
 }
 
 const accountList = `-- name: AccountList :many
-SELECT id, email, imap_host, imap_port, imap_security, username, created_at
+SELECT id, email, imap_host, imap_port, imap_security, username, created_at, smtp_host, smtp_port, smtp_security
 FROM accounts
 ORDER BY email
 `
@@ -97,6 +106,9 @@ func (q *Queries) AccountList(ctx context.Context, db DBTX) ([]Account, error) {
 			&i.ImapSecurity,
 			&i.Username,
 			&i.CreatedAt,
+			&i.SmtpHost,
+			&i.SmtpPort,
+			&i.SmtpSecurity,
 		); err != nil {
 			return nil, err
 		}

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	goimap "github.com/emersion/go-imap/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -45,6 +46,9 @@ type fakeGmail struct {
 	modSeq    uint64
 	// searches are the server searches, as "mailbox: query".
 	searches []string
+	// stores are the writes, as "mailbox [uids] flag=value" or "mailbox [uids] -> dest".
+	stores []string
+	woken  chan struct{}
 }
 
 func ptr[T any](v T) *T {
@@ -65,6 +69,7 @@ func newFakeGmail() *fakeGmail {
 		},
 		hidden: map[string]bool{},
 		modSeq: 100,
+		woken:  make(chan struct{}, 1),
 	}
 }
 
@@ -275,12 +280,170 @@ func (c *fakeClient) FetchParts(_ context.Context, params imap.FetchPartsParams)
 }
 
 func (c *fakeClient) Idle(ctx context.Context, timeout time.Duration) error {
+	c.g.mu.Lock()
+	woken := c.g.woken
+	c.g.mu.Unlock()
+
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
+	case <-woken:
+		return nil
 	case <-time.After(timeout):
 		return nil
 	}
+}
+
+func (c *fakeClient) Wake() {
+	c.g.mu.Lock()
+	defer c.g.mu.Unlock()
+
+	select {
+	case c.g.woken <- struct{}{}:
+	default:
+	}
+}
+
+func (c *fakeClient) SelectMailbox(_ context.Context, path string) error {
+	c.g.mu.Lock()
+	defer c.g.mu.Unlock()
+
+	mb := c.g.mailbox(path)
+	if mb == nil {
+		return &goimap.Error{Type: goimap.StatusResponseTypeNo, Text: "no mailbox " + path}
+	}
+
+	c.selected = mb
+
+	return nil
+}
+
+func (c *fakeClient) message(uid uint32) *fakeMessage {
+	for _, m := range c.selected.messages {
+		if m.uid == uid {
+			return m
+		}
+	}
+
+	return nil
+}
+
+func (c *fakeClient) StoreFlag(_ context.Context, params imap.StoreFlagParams) error {
+	c.g.mu.Lock()
+	defer c.g.mu.Unlock()
+
+	c.g.stores = append(c.g.stores, fmt.Sprintf("%s %v %s=%v", c.selected.path, params.UIDs, params.Flag, params.Value))
+	c.g.modSeq++
+	for _, uid := range params.UIDs {
+		if m := c.message(uid); m != nil {
+			switch params.Flag {
+			case goimap.FlagSeen:
+				m.flags.Seen = params.Value
+			case goimap.FlagFlagged:
+				m.flags.Flagged = params.Value
+			case goimap.FlagAnswered:
+				m.flags.Answered = params.Value
+			}
+
+			m.modSeq = c.g.modSeq
+		}
+	}
+
+	return nil
+}
+
+func (c *fakeClient) StoreGmailLabel(_ context.Context, params imap.StoreGmailLabelParams) error {
+	c.g.mu.Lock()
+	defer c.g.mu.Unlock()
+
+	c.g.stores = append(c.g.stores, fmt.Sprintf("%s %v %s=%v", c.selected.path, params.UIDs, params.Label, params.Value))
+	c.g.modSeq++
+	for _, uid := range params.UIDs {
+		if m := c.message(uid); m != nil {
+			m.labels = slices.DeleteFunc(m.labels, func(l string) bool { return l == params.Label })
+			if params.Value {
+				m.labels = append(m.labels, params.Label)
+			}
+
+			m.modSeq = c.g.modSeq
+		}
+	}
+
+	return nil
+}
+
+func (c *fakeClient) MoveMessages(_ context.Context, uids []uint32, dest string) (imap.MoveResult, error) {
+	c.g.mu.Lock()
+	defer c.g.mu.Unlock()
+
+	to := c.g.mailbox(dest)
+	if to == nil {
+		return imap.MoveResult{}, &goimap.Error{Type: goimap.StatusResponseTypeNo, Text: "no mailbox " + dest}
+	}
+
+	c.g.stores = append(c.g.stores, fmt.Sprintf("%s %v -> %s", c.selected.path, uids, dest))
+	result := imap.MoveResult{UIDValidity: to.uidValidity, UIDs: map[uint32]uint32{}}
+	for _, uid := range uids {
+		m := c.message(uid)
+		if m == nil {
+			continue
+		}
+
+		c.selected.messages = slices.DeleteFunc(c.selected.messages, func(x *fakeMessage) bool { return x == m })
+		c.g.modSeq++
+		moved := *m
+		moved.uid, moved.modSeq = to.uidNext, c.g.modSeq
+		to.uidNext++
+		to.messages = append(to.messages, &moved)
+		result.UIDs[uid] = moved.uid
+	}
+
+	return result, nil
+}
+
+func (c *fakeClient) CreateMailbox(_ context.Context, path string) error {
+	c.g.mu.Lock()
+	defer c.g.mu.Unlock()
+
+	if c.g.mailbox(path) != nil {
+		return &goimap.Error{Type: goimap.StatusResponseTypeNo, Text: "exists"}
+	}
+
+	c.g.mailboxes = append(c.g.mailboxes, &fakeMailbox{path: path, uidValidity: 1, uidNext: 1})
+
+	return nil
+}
+
+func (c *fakeClient) AppendMessage(_ context.Context, params imap.AppendParams) error {
+	c.g.mu.Lock()
+	defer c.g.mu.Unlock()
+
+	c.g.stores = append(c.g.stores, "append "+params.Path)
+
+	return nil
+}
+
+func (g *fakeGmail) changes() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	return slices.Clone(g.stores)
+}
+
+func (g *fakeGmail) find(path string, msgID int64) *fakeMessage {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	for _, m := range g.mailbox(path).messages {
+		if m.msgID == msgID {
+			c := *m
+			c.labels = slices.Clone(m.labels)
+
+			return &c
+		}
+	}
+
+	return nil
 }
 
 func TestGmailSync(t *testing.T) {

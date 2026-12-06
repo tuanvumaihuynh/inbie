@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // MailboxID identifies a mailbox.
 type MailboxID int64
@@ -32,4 +35,38 @@ type Mailbox struct {
 	OldestSyncedUID *int64
 	// SyncedAt is when the first sync finished, nil until then.
 	SyncedAt *time.Time
+}
+
+// rolePrecedence orders the roles a message shows under outside the trash. All Mail
+// stands in for an archive.
+var rolePrecedence = []MailboxRole{MailboxRoleInbox, MailboxRoleDrafts, MailboxRoleSent, MailboxRoleArchive, MailboxRoleAll}
+
+// MessageRoles are every role a message has, from Gmail's labels and from the
+// mailboxes that hold it.
+type MessageRoles []MailboxRole
+
+// Shown returns the role the message shows under outside the trash: inbox, drafts,
+// sent, then archive. It is nil for mail only in folders with no role.
+func (r MessageRoles) Shown() *MailboxRole {
+	for _, role := range rolePrecedence {
+		if slices.Contains(r, role) {
+			if role == MailboxRoleAll {
+				role = MailboxRoleArchive
+			}
+
+			return &role
+		}
+	}
+
+	return nil
+}
+
+// Trashed reports whether the message is in the trash.
+func (r MessageRoles) Trashed() bool {
+	return slices.Contains(r, MailboxRoleTrash)
+}
+
+// Sent reports whether the message is mail the person sent or drafted.
+func (r MessageRoles) Sent() bool {
+	return slices.Contains(r, MailboxRoleSent) || slices.Contains(r, MailboxRoleDrafts)
 }

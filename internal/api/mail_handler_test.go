@@ -21,6 +21,8 @@ import (
 )
 
 type fakeMailService struct {
+	MailService
+
 	threads     mail.ListThreadsResult
 	messages    []domain.ThreadMessage
 	suggestions []mail.Suggestion
@@ -308,4 +310,178 @@ func TestMailHandlerMapsErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+type fakeWriteService struct {
+	MailService
+
+	counts   mail.UnreadCounts
+	move     domain.Move
+	err      error
+	seen     []mail.SetSeenParams
+	archived [][]domain.ThreadID
+	undone   []domain.Move
+}
+
+func (f *fakeWriteService) GetUnreadCounts(context.Context) (mail.UnreadCounts, error) {
+	return f.counts, f.err
+}
+
+func (f *fakeWriteService) SetSeen(_ context.Context, params mail.SetSeenParams) error {
+	f.seen = append(f.seen, params)
+	return f.err
+}
+
+func (f *fakeWriteService) Archive(_ context.Context, ids []domain.ThreadID) (domain.Move, error) {
+	f.archived = append(f.archived, ids)
+	return f.move, f.err
+}
+
+func (f *fakeWriteService) Undo(_ context.Context, move domain.Move) error {
+	f.undone = append(f.undone, move)
+	return f.err
+}
+
+type fakeSendService struct {
+	MailService
+
+	sent     []mail.SendParams
+	canceled []domain.OutboxID
+	err      error
+}
+
+func (f *fakeSendService) Send(_ context.Context, params mail.SendParams) (domain.OutboxMessage, error) {
+	f.sent = append(f.sent, params)
+	if f.err != nil {
+		return domain.OutboxMessage{}, f.err
+	}
+
+	return domain.OutboxMessage{
+		ID:        9,
+		AccountID: 1,
+		To:        params.To,
+		Subject:   params.Subject,
+		SendAt:    time.Date(2026, 12, 5, 10, 0, 10, 0, time.UTC),
+	}, nil
+}
+
+func (f *fakeSendService) CancelSend(_ context.Context, id domain.OutboxID) error {
+	f.canceled = append(f.canceled, id)
+	return f.err
+}
+
+func TestSendAndCancel(t *testing.T) {
+	service := &fakeSendService{}
+	handler := mailHandler{logger: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), mailService: service}
+
+	res, err := handler.Send(t.Context(), &inbiev1.SendRequest{
+		Kind:      inbiev1.SendRequest_KIND_REPLY,
+		MessageId: "-12",
+		From:      "ana@stint.dev",
+		To:        []*inbiev1.Address{{Email: " bo@stint.dev ", Name: "Bo"}},
+		Cc:        []*inbiev1.Address{{Email: "cy@stint.dev"}},
+		Bcc:       []*inbiev1.Address{{Email: "dee@stint.dev"}},
+		Subject:   "Re: Lunch",
+		Body:      "Yes.",
+	})
+	require.NoError(t, err)
+
+	answered := domain.MessageID(-12)
+	assert.Equal(t, []mail.SendParams{{
+		Kind:      mail.SendKindReply,
+		MessageID: &answered,
+		From:      "ana@stint.dev",
+		To:        []domain.Address{{Email: "bo@stint.dev", Name: "Bo"}},
+		Cc:        []domain.Address{{Email: "cy@stint.dev"}},
+		Bcc:       []domain.Address{{Email: "dee@stint.dev"}},
+		Subject:   "Re: Lunch",
+		Body:      "Yes.",
+	}}, service.sent)
+	assert.True(t, proto.Equal(&inbiev1.OutboxMessage{
+		Id:        "9",
+		AccountId: "1",
+		To:        []*inbiev1.Address{{Email: "bo@stint.dev", Name: "Bo"}},
+		Subject:   "Re: Lunch",
+		SendAt:    timestamppb.New(time.Date(2026, 12, 5, 10, 0, 10, 0, time.UTC)),
+	}, res.GetMessage()), res.GetMessage())
+
+	_, err = handler.Send(t.Context(), &inbiev1.SendRequest{Kind: inbiev1.SendRequest_KIND_REPLY, MessageId: "x"})
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+	_, err = handler.CancelSend(t.Context(), &inbiev1.CancelSendRequest{Id: "9"})
+	require.NoError(t, err)
+	assert.Equal(t, []domain.OutboxID{9}, service.canceled)
+
+	_, err = handler.CancelSend(t.Context(), &inbiev1.CancelSendRequest{Id: "nine"})
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+	tests := []struct {
+		err  error
+		code connect.Code
+	}{
+		{err: mail.ErrSendFromAlias, code: connect.CodeFailedPrecondition},
+		{err: mail.ErrSendStarted, code: connect.CodeFailedPrecondition},
+		{err: mail.ErrOutboxMessageNotFound, code: connect.CodeNotFound},
+	}
+	for _, tt := range tests {
+		service.err = tt.err
+		_, err = handler.CancelSend(t.Context(), &inbiev1.CancelSendRequest{Id: "9"})
+		assert.Equal(t, tt.code, connect.CodeOf(err), tt.err)
+	}
+
+	service.err = mail.ErrSendFromAlias
+	_, err = handler.Send(t.Context(), &inbiev1.SendRequest{Kind: inbiev1.SendRequest_KIND_NEW, From: "hello@stint.dev"})
+	var connectErr *connect.Error
+	require.ErrorAs(t, err, &connectErr)
+	assert.Equal(t, connect.CodeFailedPrecondition, connectErr.Code())
+	assert.Equal(t, "Sending from aliases comes with Spaces", connectErr.Message())
+}
+
+func TestMailWrites(t *testing.T) {
+	inbox := domain.MailboxID(3)
+	service := &fakeWriteService{
+		counts: mail.UnreadCounts{AllInboxes: 4, Flagged: 1, Mailboxes: map[domain.MailboxRole]int{
+			domain.MailboxRoleInbox: 4,
+			domain.MailboxRoleTrash: 2,
+		}},
+		move: domain.Move{
+			{MessageID: 1883635565199360, Role: new(domain.MailboxRoleInbox)},
+			{MessageID: -5, Role: new(domain.MailboxRoleInbox), MailboxID: &inbox},
+		},
+	}
+	logger := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
+	handler := mailHandler{logger: logger, mailService: service}
+
+	counts, err := handler.GetUnreadCounts(t.Context(), &inbiev1.GetUnreadCountsRequest{})
+	require.NoError(t, err)
+	assert.True(t, proto.Equal(&inbiev1.GetUnreadCountsResponse{
+		AllInboxes: 4,
+		Flagged:    1,
+		Mailboxes: []*inbiev1.MailboxCount{
+			{Role: inbiev1.MailboxRole_MAILBOX_ROLE_INBOX, Unread: 4},
+			{Role: inbiev1.MailboxRole_MAILBOX_ROLE_TRASH, Unread: 2},
+		},
+	}, counts), counts)
+
+	_, err = handler.SetSeen(t.Context(), &inbiev1.SetSeenRequest{ThreadIds: []string{"7", "8"}, Seen: true})
+	require.NoError(t, err)
+	assert.Equal(t, []mail.SetSeenParams{{ThreadIDs: []domain.ThreadID{7, 8}, Seen: true}}, service.seen)
+
+	_, err = handler.SetSeen(t.Context(), &inbiev1.SetSeenRequest{})
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+	archived, err := handler.Archive(t.Context(), &inbiev1.ArchiveRequest{ThreadIds: []string{"7"}})
+	require.NoError(t, err)
+	assert.True(t, proto.Equal(&inbiev1.Move{Messages: []*inbiev1.MovedMessage{
+		{MessageId: "1883635565199360", Role: inbiev1.MailboxRole_MAILBOX_ROLE_INBOX},
+		{MessageId: "-5", Role: inbiev1.MailboxRole_MAILBOX_ROLE_INBOX, MailboxId: "3"},
+	}}, archived.GetMove()))
+
+	_, err = handler.Undo(t.Context(), &inbiev1.UndoRequest{Move: archived.GetMove()})
+	require.NoError(t, err)
+	assert.Equal(t, []domain.Move{service.move}, service.undone, "a move comes back as it went")
+
+	service.err = mail.ErrThreadNotFound
+	_, err = handler.Archive(t.Context(), &inbiev1.ArchiveRequest{ThreadIds: []string{"9"}})
+	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
 }

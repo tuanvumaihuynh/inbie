@@ -18,6 +18,9 @@ func accountFromRow(row gen.Account) domain.Account {
 		IMAPSecurity: domain.IMAPSecurity(row.ImapSecurity),
 		Username:     row.Username,
 		CreatedAt:    time.Time(row.CreatedAt),
+		SMTPHost:     row.SmtpHost,
+		SMTPPort:     int(row.SmtpPort),
+		SMTPSecurity: domain.SMTPSecurity(row.SmtpSecurity),
 	}
 }
 
@@ -56,7 +59,7 @@ func messageFromRows(row gen.Message, addresses []gen.MessageAddressListByMessag
 		SentAt:          (*time.Time)(row.SentAt),
 		ReceivedAt:      time.Time(row.ReceivedAt),
 		Size:            row.Size,
-		Flags:           domain.MessageFlags{Seen: row.Seen, Flagged: row.Flagged},
+		Flags:           domain.MessageFlags{Seen: row.Seen, Flagged: row.Flagged, Answered: row.Answered},
 		HasAttachments:  row.HasAttachments,
 	}
 
@@ -117,6 +120,11 @@ func threadSummaryFromRows(row gen.MessageListByIDsWithSnippetRow, states []gen.
 		MessageCount: len(states),
 	}
 
+	if i := newestReceivedState(states); i >= 0 {
+		summary.Answered = states[i].Answered
+		summary.DeliveredTo = states[i].DeliveredTo
+	}
+
 	seen := map[string]bool{}
 	for _, state := range states {
 		summary.Unread = summary.Unread || !state.Seen
@@ -137,6 +145,18 @@ func threadSummaryFromRows(row gen.MessageListByIDsWithSnippetRow, states []gen.
 	return summary
 }
 
+// newestReceivedState returns the index of the newest message that is not sent mail or a
+// draft, the newest message when all are, or -1 for none. states are oldest first.
+func newestReceivedState(states []gen.MessageListStatesByThreadsRow) int {
+	for i := len(states) - 1; i >= 0; i-- {
+		if states[i].Sent == 0 {
+			return i
+		}
+	}
+
+	return len(states) - 1
+}
+
 // snippetFromText folds the white space of text and cuts it to snippetRunes.
 func snippetFromText(text string) string {
 	text = strings.Join(strings.Fields(text), " ")
@@ -147,7 +167,12 @@ func snippetFromText(text string) string {
 	return text
 }
 
-func threadMessagesFromRows(rows []gen.Message, addresses []gen.MessageAddress, bodies []gen.MessageBody) []domain.ThreadMessage {
+func threadMessagesFromRows(rows []gen.Message, addresses []gen.MessageAddress, bodies []gen.MessageBody, roles []gen.MessageLabelRole) []domain.ThreadMessage {
+	rolesByMessage := map[int64]domain.MessageRoles{}
+	for _, r := range roles {
+		rolesByMessage[r.MessageRowid] = append(rolesByMessage[r.MessageRowid], domain.MailboxRole(r.Role))
+	}
+
 	byMessage := map[int64][]gen.MessageAddressListByMessageRow{}
 	for _, a := range addresses {
 		byMessage[a.MessageRowid] = append(byMessage[a.MessageRowid], gen.MessageAddressListByMessageRow{
@@ -165,7 +190,7 @@ func threadMessagesFromRows(rows []gen.Message, addresses []gen.MessageAddress, 
 
 	messages := make([]domain.ThreadMessage, 0, len(rows))
 	for _, row := range rows {
-		m := domain.ThreadMessage{Message: messageFromRows(row, byMessage[row.Rowid], nil)}
+		m := domain.ThreadMessage{Message: messageFromRows(row, byMessage[row.Rowid], nil), Roles: rolesByMessage[row.Rowid]}
 		if b, ok := bodyByMessage[row.Rowid]; ok {
 			body := messageBodyFromRow(b)
 			m.Body = &body

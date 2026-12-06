@@ -23,6 +23,18 @@ import (
 // ErrConnect is returned when the server cannot be reached or its TLS handshake fails.
 var ErrConnect = errors.New("connect to the IMAP server")
 
+// ErrServerClosed is returned when the server closed the connection while the client
+// waited, as servers do to IDLE connections after a while.
+var ErrServerClosed = errors.New("the IMAP server closed the connection")
+
+// IsRefused reports whether err is the server's refusal of a command, a NO or BAD
+// answer, rather than a lost connection.
+func IsRefused(err error) bool {
+	var imapErr *goimap.Error
+
+	return errors.As(err, &imapErr)
+}
+
 // LoginError is the server's refusal of a username and password.
 type LoginError struct {
 	// Text is what the server said, such as a hint to use an app password.
@@ -223,6 +235,10 @@ type Client struct {
 	// changed holds a value when the server reported new, removed or changed mail
 	// outside a command's own answer.
 	changed chan struct{}
+	// selected is the path of the open mailbox, and writable is set when SelectMailbox
+	// opened it.
+	selected string
+	writable bool
 }
 
 func (c *Client) clientOptions(tlsConfig *tls.Config) *imapclient.Options {
@@ -242,6 +258,12 @@ func (c *Client) clientOptions(tlsConfig *tls.Config) *imapclient.Options {
 			},
 		},
 	}
+}
+
+// Wake ends a running Idle, or the next one, as if the server reported a change. It is
+// safe to call from any goroutine.
+func (c *Client) Wake() {
+	c.markChanged()
 }
 
 func (c *Client) markChanged() {
@@ -393,8 +415,12 @@ func (c *Client) ExamineMailbox(ctx context.Context, path string) (MailboxState,
 		return err
 	})
 	if err != nil {
+		c.selected = ""
+
 		return MailboxState{}, fmt.Errorf("examine mailbox %q: %w", path, err)
 	}
+
+	c.selected, c.writable = path, false
 
 	return MailboxState{
 		UIDValidity:   data.UIDValidity,
@@ -798,8 +824,9 @@ func (c *Client) fetch(ctx context.Context, uids goimap.UIDSet, options *goimap.
 const idleDoneTimeout = 30 * time.Second
 
 // Idle waits in the open mailbox until the server reports new, removed or changed mail,
-// or timeout passes, and returns nil. It returns at once when the server reported a
-// change since the last Idle. When ctx ends, the connection is closed.
+// Wake is called, or timeout passes, and returns nil. It returns at once when either
+// happened since the last Idle. When ctx ends, the connection is closed; when the server
+// closes it, Idle returns ErrServerClosed.
 func (c *Client) Idle(ctx context.Context, timeout time.Duration) error {
 	select {
 	case <-c.changed:
@@ -826,6 +853,9 @@ func (c *Client) Idle(ctx context.Context, timeout time.Duration) error {
 	case <-c.changed:
 	case <-timer.C:
 	case <-c.client.Closed():
+		if ctx.Err() == nil {
+			return ErrServerClosed
+		}
 	}
 
 	if err := idle.Close(); err != nil {
@@ -859,6 +889,8 @@ func flagsFromIMAP(flags []goimap.Flag) domain.MessageFlags {
 			f.Seen = true
 		case strings.EqualFold(string(flag), string(goimap.FlagFlagged)):
 			f.Flagged = true
+		case strings.EqualFold(string(flag), string(goimap.FlagAnswered)):
+			f.Answered = true
 		}
 	}
 
@@ -947,4 +979,175 @@ func lowerKeys(m map[string]string) map[string]string {
 	}
 
 	return out
+}
+
+// SelectMailbox opens the mailbox at path for writing, unless it is open for writing
+// already. Later stores and moves change this mailbox.
+func (c *Client) SelectMailbox(ctx context.Context, path string) error {
+	if c.selected == path && c.writable {
+		return nil
+	}
+
+	err := c.run(ctx, func() error {
+		_, err := c.client.Select(path, nil).Wait()
+
+		return err
+	})
+	if err != nil {
+		c.selected = ""
+
+		return fmt.Errorf("select mailbox %q: %w", path, err)
+	}
+
+	c.selected, c.writable = path, true
+
+	return nil
+}
+
+// StoreFlagParams sets or clears one flag of messages in the selected mailbox.
+type StoreFlagParams struct {
+	UIDs  []uint32
+	Flag  goimap.Flag
+	Value bool
+}
+
+// StoreFlag sets or clears a flag of messages in the mailbox SelectMailbox opened.
+func (c *Client) StoreFlag(ctx context.Context, params StoreFlagParams) error {
+	op := goimap.StoreFlagsDel
+	if params.Value {
+		op = goimap.StoreFlagsAdd
+	}
+
+	err := c.run(ctx, func() error {
+		return c.client.Store(uidSet(params.UIDs), &goimap.StoreFlags{
+			Op:     op,
+			Silent: true,
+			Flags:  []goimap.Flag{params.Flag},
+		}, nil).Close()
+	})
+	if err != nil {
+		return fmt.Errorf("store flag %s: %w", params.Flag, err)
+	}
+
+	return nil
+}
+
+// StoreGmailLabelParams adds or removes one Gmail label of messages in the selected
+// mailbox. A system label keeps its backslash, such as \Inbox.
+type StoreGmailLabelParams struct {
+	UIDs  []uint32
+	Label string
+	Value bool
+}
+
+// StoreGmailLabel adds or removes a Gmail label of messages in the mailbox
+// SelectMailbox opened.
+func (c *Client) StoreGmailLabel(ctx context.Context, params StoreGmailLabelParams) error {
+	op := goimap.StoreFlagsDel
+	if params.Value {
+		op = goimap.StoreFlagsAdd
+	}
+
+	err := c.run(ctx, func() error {
+		return c.client.StoreGmailLabels(uidSet(params.UIDs), &goimap.StoreGmailLabels{
+			Op:     op,
+			Silent: true,
+			Labels: []string{params.Label},
+		}).Close()
+	})
+	if err != nil {
+		return fmt.Errorf("store gmail label %s: %w", params.Label, err)
+	}
+
+	return nil
+}
+
+// MoveResult is where a move put the messages, when the server says.
+type MoveResult struct {
+	// UIDValidity is the destination's, 0 when the server named no new UIDs.
+	UIDValidity uint32
+	// UIDs maps each moved UID to its UID in the destination.
+	UIDs map[uint32]uint32
+}
+
+// MoveMessages moves messages of the mailbox SelectMailbox opened to the mailbox at
+// dest.
+func (c *Client) MoveMessages(ctx context.Context, uids []uint32, dest string) (MoveResult, error) {
+	var data *imapclient.MoveData
+	err := c.run(ctx, func() error {
+		var err error
+		data, err = c.client.Move(uidSet(uids), dest).Wait()
+
+		return err
+	})
+	if err != nil {
+		return MoveResult{}, fmt.Errorf("move messages to %q: %w", dest, err)
+	}
+
+	result := MoveResult{UIDs: map[uint32]uint32{}}
+	src, srcOK := data.SourceUIDs.(goimap.UIDSet)
+	dst, dstOK := data.DestUIDs.(goimap.UIDSet)
+	if data.UIDValidity == 0 || !srcOK || !dstOK {
+		return result, nil
+	}
+
+	from, fromOK := src.Nums()
+	to, toOK := dst.Nums()
+	if !fromOK || !toOK || len(from) != len(to) {
+		return result, nil
+	}
+
+	result.UIDValidity = data.UIDValidity
+	for i := range from {
+		result.UIDs[uint32(from[i])] = uint32(to[i])
+	}
+
+	return result, nil
+}
+
+// CreateMailbox creates the mailbox at path. A server that has it already refuses,
+// which IsRefused reports.
+func (c *Client) CreateMailbox(ctx context.Context, path string) error {
+	if err := c.run(ctx, c.client.Create(path, nil).Wait); err != nil {
+		return fmt.Errorf("create mailbox %q: %w", path, err)
+	}
+
+	return nil
+}
+
+// AppendParams is a message to add to a mailbox.
+type AppendParams struct {
+	Path  string
+	Raw   []byte
+	Flags []goimap.Flag
+	Date  time.Time
+}
+
+// AppendMessage adds a message to the mailbox at params.Path, as a client files the mail
+// it sent.
+func (c *Client) AppendMessage(ctx context.Context, params AppendParams) error {
+	err := c.run(ctx, func() error {
+		cmd := c.client.Append(params.Path, int64(len(params.Raw)), &goimap.AppendOptions{
+			Flags: params.Flags,
+			Time:  params.Date,
+		})
+		if _, err := cmd.Write(params.Raw); err != nil {
+			_ = cmd.Close()
+
+			return err
+		}
+
+		if err := cmd.Close(); err != nil {
+			return err
+		}
+
+		_, err := cmd.Wait()
+
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("append to %q: %w", params.Path, err)
+	}
+
+	return nil
 }

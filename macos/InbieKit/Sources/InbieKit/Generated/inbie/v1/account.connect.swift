@@ -14,8 +14,9 @@ public protocol Inbie_V1_AccountServiceClientInterface: Sendable {
     @available(iOS 13, *)
     func `listAccounts`(request: Inbie_V1_ListAccountsRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_ListAccountsResponse>
 
-    /// AddAccount logs in before it saves anything, so a wrong password fails with
-    /// INVALID_ARGUMENT. A Gmail address with no IMAP host gets Gmail's server.
+    /// AddAccount logs in to IMAP and SMTP before it saves anything, so a wrong password
+    /// fails with INVALID_ARGUMENT. A Gmail address with no IMAP or SMTP host gets Gmail's
+    /// servers.
     @available(iOS 13, *)
     func `addAccount`(request: Inbie_V1_AddAccountRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_AddAccountResponse>
 

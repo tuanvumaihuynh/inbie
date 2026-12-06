@@ -110,6 +110,7 @@ func (s *MessageStore) createMessage(ctx context.Context, tx *sql.Tx, message do
 		Size:           message.Size,
 		Seen:           message.Flags.Seen,
 		Flagged:        message.Flags.Flagged,
+		Answered:       message.Flags.Answered,
 		HasAttachments: message.HasAttachments,
 	})
 	if err != nil {
@@ -238,9 +239,10 @@ func (s *MessageStore) GetMessageByID(ctx context.Context, id domain.MessageID) 
 // domain.ErrMessageNotFound.
 func (s *MessageStore) UpdateMessageFlags(ctx context.Context, id domain.MessageID, flags domain.MessageFlags) error {
 	n, err := s.queries.MessageUpdateFlags(ctx, s.db.writer, gen.MessageUpdateFlagsParams{
-		Rowid:   int64(id),
-		Seen:    flags.Seen,
-		Flagged: flags.Flagged,
+		Rowid:    int64(id),
+		Seen:     flags.Seen,
+		Flagged:  flags.Flagged,
+		Answered: flags.Answered,
 	})
 	if err != nil {
 		return fmt.Errorf("update message flags: %w", err)
@@ -705,7 +707,9 @@ func (s *MessageStore) UpdateMessageStates(ctx context.Context, mailboxID domain
 }
 
 // applyState writes the flags and label roles of state to the message with id where
-// they differ, and returns the message's thread and whether anything changed.
+// they differ, and returns the message's thread and whether anything changed. A flag or
+// the inbox role with a pending change keeps its local value, so a server that has not
+// taken a click yet does not undo it.
 func (s *MessageStore) applyState(ctx context.Context, tx *sql.Tx, id domain.MessageID, state domain.MessageState) (domain.ThreadID, bool, error) {
 	row, err := s.queries.MessageGetState(ctx, tx, int64(id))
 	if err != nil {
@@ -716,23 +720,45 @@ func (s *MessageStore) applyState(ctx context.Context, tx *sql.Tx, id domain.Mes
 		return 0, false, fmt.Errorf("get message state: %w", err)
 	}
 
+	kinds, err := s.queries.PendingChangeListKindsByMessage(ctx, tx, int64(id))
+	if err != nil {
+		return 0, false, fmt.Errorf("list pending change kinds: %w", err)
+	}
+
+	roles, err := s.queries.MessageLabelRoleListByMessage(ctx, tx, int64(id))
+	if err != nil {
+		return 0, false, fmt.Errorf("list message label roles: %w", err)
+	}
+
+	for _, kind := range kinds {
+		switch domain.ChangeKind(kind) {
+		case domain.ChangeKindSeen:
+			state.Flags.Seen = row.Seen
+		case domain.ChangeKindFlagged:
+			state.Flags.Flagged = row.Flagged
+		case domain.ChangeKindAnswered:
+			state.Flags.Answered = row.Answered
+		case domain.ChangeKindInbox:
+			state.LabelRoles = slices.DeleteFunc(slices.Clone(state.LabelRoles), func(r domain.MailboxRole) bool { return r == domain.MailboxRoleInbox })
+			if slices.Contains(roles, string(domain.MailboxRoleInbox)) {
+				state.LabelRoles = append(state.LabelRoles, domain.MailboxRoleInbox)
+			}
+		}
+	}
+
 	updated := false
-	if row.Seen != state.Flags.Seen || row.Flagged != state.Flags.Flagged {
+	if row.Seen != state.Flags.Seen || row.Flagged != state.Flags.Flagged || row.Answered != state.Flags.Answered {
 		_, err := s.queries.MessageUpdateFlags(ctx, tx, gen.MessageUpdateFlagsParams{
-			Rowid:   int64(id),
-			Seen:    state.Flags.Seen,
-			Flagged: state.Flags.Flagged,
+			Rowid:    int64(id),
+			Seen:     state.Flags.Seen,
+			Flagged:  state.Flags.Flagged,
+			Answered: state.Flags.Answered,
 		})
 		if err != nil {
 			return 0, false, fmt.Errorf("update message flags: %w", err)
 		}
 
 		updated = true
-	}
-
-	roles, err := s.queries.MessageLabelRoleListByMessage(ctx, tx, int64(id))
-	if err != nil {
-		return 0, false, fmt.Errorf("list message label roles: %w", err)
 	}
 
 	if !sameRoles(roles, state.LabelRoles) {
@@ -1047,7 +1073,12 @@ func (s *MessageStore) ListThreadMessages(ctx context.Context, id domain.ThreadI
 			return fmt.Errorf("list message bodies by thread: %w", err)
 		}
 
-		messages = threadMessagesFromRows(rows, addresses, bodies)
+		roles, err := s.queries.MessageRoleListByThread(ctx, tx, int64(id))
+		if err != nil {
+			return fmt.Errorf("list message roles by thread: %w", err)
+		}
+
+		messages = threadMessagesFromRows(rows, addresses, bodies, roles)
 
 		return nil
 	})

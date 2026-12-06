@@ -14,6 +14,7 @@ import (
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/imap"
 	"github.com/tuanvumaihuynh/inbie/internal/mime"
+	"github.com/tuanvumaihuynh/inbie/internal/smtp"
 )
 
 // The defaults of Config.
@@ -92,9 +93,30 @@ type MessageStore interface {
 	ListThreadMessagesWithoutBody(ctx context.Context, threadID domain.ThreadID) ([]domain.Location, error)
 	ListLocationsWithoutBodyByUIDs(ctx context.Context, mailboxID domain.MailboxID, uids []int64) ([]domain.Location, error)
 	ListThreadIDsByMessageIDs(ctx context.Context, ids []domain.MessageID) ([]domain.ThreadID, error)
+	ListPendingChanges(ctx context.Context, accountID domain.AccountID) ([]domain.PendingChange, error)
+	ListMessageLocations(ctx context.Context, id domain.MessageID) ([]domain.Location, error)
+	ListPendingMoveUIDs(ctx context.Context, mailboxID domain.MailboxID) ([]int64, error)
+	CompletePendingChange(ctx context.Context, change domain.PendingChange, result domain.ChangeResult) (domain.CompletedChange, error)
+	RevertPendingChange(ctx context.Context, change domain.PendingChange) ([]domain.ThreadID, error)
+	DropPendingChange(ctx context.Context, change domain.PendingChange) error
+	SetMessageAnswered(ctx context.Context, id domain.MessageID) (domain.LocalChange, error)
 	GetThreadByID(ctx context.Context, id domain.ThreadID) (domain.Thread, error)
 	PutMessageBody(ctx context.Context, body domain.MessageBody) error
 	GetMessageBodiesSize(ctx context.Context) (int64, error)
+}
+
+// OutboxStore keeps the messages waiting to leave.
+type OutboxStore interface {
+	ClaimDueOutboxMessage(ctx context.Context, accountID domain.AccountID, now time.Time) (domain.OutboxMessage, error)
+	GetNextOutboxSendAt(ctx context.Context, accountID domain.AccountID) (time.Time, error)
+	UpdateOutboxAfterError(ctx context.Context, failure domain.OutboxFailure) error
+	DeleteOutboxMessage(ctx context.Context, id domain.OutboxID) error
+	FailInterruptedSends(ctx context.Context) (bool, error)
+}
+
+// SMTPSender sends mail through an SMTP server.
+type SMTPSender interface {
+	Send(ctx context.Context, params smtp.SendParams) error
 }
 
 // Keychain reads the account passwords.
@@ -116,6 +138,13 @@ type IMAPClient interface {
 	FetchStructures(ctx context.Context, uids []uint32) (map[uint32]mime.Part, error)
 	FetchParts(ctx context.Context, params imap.FetchPartsParams) (map[uint32][][]byte, error)
 	Idle(ctx context.Context, timeout time.Duration) error
+	Wake()
+	SelectMailbox(ctx context.Context, path string) error
+	StoreFlag(ctx context.Context, params imap.StoreFlagParams) error
+	StoreGmailLabel(ctx context.Context, params imap.StoreGmailLabelParams) error
+	MoveMessages(ctx context.Context, uids []uint32, dest string) (imap.MoveResult, error)
+	CreateMailbox(ctx context.Context, path string) error
+	AppendMessage(ctx context.Context, params imap.AppendParams) error
 	Logout(ctx context.Context) error
 	Close() error
 }
@@ -141,16 +170,19 @@ func (d IMAPDialer) Dial(ctx context.Context, server imap.Server) (IMAPClient, e
 }
 
 // Service keeps every account's mail in the database: one loop per account syncs the
-// headers and waits in IDLE, and another fetches bodies in the background. It picks up
-// added and removed accounts when AccountsChanged is called.
+// headers, sends local writes, and waits in IDLE; another fetches bodies in the
+// background; a third sends the account's outbox. It picks up added and removed
+// accounts when AccountsChanged is called.
 type Service struct {
 	cfg          Config
 	logger       *slog.Logger
 	accountStore AccountStore
 	mailboxStore MailboxStore
 	messageStore MessageStore
+	outboxStore  OutboxStore
 	keychain     Keychain
 	dialer       Dialer
+	smtpSender   SMTPSender
 
 	changed  chan struct{}
 	stopped  chan struct{}
@@ -179,8 +211,10 @@ func New(
 	accountStore AccountStore,
 	mailboxStore MailboxStore,
 	messageStore MessageStore,
+	outboxStore OutboxStore,
 	keychain Keychain,
 	dialer Dialer,
+	smtpSender SMTPSender,
 ) *Service {
 	searchCtx, stopSearch := context.WithCancel(context.Background())
 
@@ -190,8 +224,10 @@ func New(
 		accountStore:  accountStore,
 		mailboxStore:  mailboxStore,
 		messageStore:  messageStore,
+		outboxStore:   outboxStore,
 		keychain:      keychain,
 		dialer:        dialer,
+		smtpSender:    smtpSender,
 		changed:       make(chan struct{}, 1),
 		stopped:       make(chan struct{}),
 		searchCtx:     searchCtx,
@@ -225,6 +261,17 @@ func (s *Service) Run(ctx context.Context) error {
 	}
 
 	s.bodyBytes.Store(size)
+
+	interrupted, err := s.outboxStore.FailInterruptedSends(ctx)
+	if err != nil {
+		return fmt.Errorf("fail interrupted sends: %w", err)
+	}
+
+	if interrupted {
+		s.logger.WarnContext(ctx, "messages were being sent when the core stopped, so they wait in the outbox as failed")
+		s.publishOutbox()
+	}
+
 	s.AccountsChanged()
 
 	for {
@@ -340,7 +387,7 @@ func (s *Service) startAndStopAccounts(ctx context.Context, wg *sync.WaitGroup) 
 		s.statuses[account.ID] = &accountStatus{}
 		s.publishProgressLocked(account.ID)
 
-		wg.Add(2)
+		wg.Add(3)
 		go func() {
 			defer wg.Done()
 			a.runHeaders(accountCtx)
@@ -348,6 +395,10 @@ func (s *Service) startAndStopAccounts(ctx context.Context, wg *sync.WaitGroup) 
 		go func() {
 			defer wg.Done()
 			a.runBodies(accountCtx)
+		}()
+		go func() {
+			defer wg.Done()
+			a.runOutbox(accountCtx)
 		}()
 
 		s.logger.InfoContext(ctx, "account sync started", slog.Int64("account_id", int64(account.ID)))
@@ -480,6 +531,53 @@ func (s *Service) publishProgressLocked(id domain.AccountID) {
 	}
 }
 
+// ChangesQueued tells the loop of each account that local writes wait for its server,
+// so it sends them now instead of after its IDLE. It never blocks.
+func (s *Service) ChangesQueued(accountIDs []domain.AccountID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for _, id := range accountIDs {
+		if a, ok := s.running[id]; ok {
+			a.wake()
+		}
+	}
+}
+
+// OutboxChanged tells the subscribers that the outbox changed, and the loop of the
+// account with accountID that a message may be due. It never blocks.
+func (s *Service) OutboxChanged(accountID domain.AccountID) {
+	s.mu.Lock()
+	if a, ok := s.running[accountID]; ok {
+		select {
+		case a.outboxWanted <- struct{}{}:
+		default:
+		}
+	}
+	s.mu.Unlock()
+
+	s.publishOutbox()
+}
+
+// PublishOutbox tells the subscribers that the outbox changed.
+func (s *Service) PublishOutbox() {
+	s.publishOutbox()
+}
+
+func (s *Service) publishOutbox() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for sub := range s.subscriptions {
+		sub.addOutbox()
+	}
+}
+
+// PublishThreads tells the subscribers that the threads with ids changed.
+func (s *Service) PublishThreads(ids []domain.ThreadID) {
+	s.publishThreads(ids)
+}
+
 func (s *Service) publishThreads(ids []domain.ThreadID) {
 	if len(ids) == 0 {
 		return
@@ -501,6 +599,7 @@ type Subscription struct {
 	mu       sync.Mutex
 	progress map[domain.AccountID]Progress
 	threads  map[domain.ThreadID]struct{}
+	outbox   bool
 }
 
 // Events are what a Subscription collected since the last Take.
@@ -509,16 +608,20 @@ type Events struct {
 	Progress []Progress
 	// Threads are the IDs of the threads that changed, in order.
 	Threads []domain.ThreadID
+	// Outbox is set when the outbox changed.
+	Outbox bool
 }
 
-// Subscribe starts collecting sync events, beginning with the progress of every account,
-// until ctx ends.
+// Subscribe starts collecting sync events, beginning with the progress of every account
+// and the outbox, until ctx ends.
 func (s *Service) Subscribe(ctx context.Context) *Subscription {
 	sub := &Subscription{
 		ready:    make(chan struct{}, 1),
 		progress: map[domain.AccountID]Progress{},
 		threads:  map[domain.ThreadID]struct{}{},
+		outbox:   true,
 	}
+	sub.notify()
 
 	s.mu.Lock()
 	s.subscriptions[sub] = struct{}{}
@@ -558,8 +661,10 @@ func (sub *Subscription) Take() Events {
 	}
 
 	slices.Sort(events.Threads)
+	events.Outbox = sub.outbox
 	clear(sub.progress)
 	clear(sub.threads)
+	sub.outbox = false
 
 	return events
 }
@@ -576,6 +681,13 @@ func (sub *Subscription) addThreads(ids []domain.ThreadID) {
 	for _, id := range ids {
 		sub.threads[id] = struct{}{}
 	}
+	sub.mu.Unlock()
+	sub.notify()
+}
+
+func (sub *Subscription) addOutbox() {
+	sub.mu.Lock()
+	sub.outbox = true
 	sub.mu.Unlock()
 	sub.notify()
 }

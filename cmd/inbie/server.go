@@ -18,6 +18,7 @@ import (
 	"github.com/tuanvumaihuynh/inbie/internal/log"
 	"github.com/tuanvumaihuynh/inbie/internal/service/account"
 	"github.com/tuanvumaihuynh/inbie/internal/service/mail"
+	"github.com/tuanvumaihuynh/inbie/internal/smtp"
 	"github.com/tuanvumaihuynh/inbie/internal/socket"
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite"
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/gen"
@@ -125,8 +126,14 @@ func runServer(ctx context.Context, root *rootOptions, opts serverRunOptions) (e
 		return fmt.Errorf("create imap dialer: %w", err)
 	}
 
+	smtpDialer, err := smtp.NewDialer()
+	if err != nil {
+		return fmt.Errorf("create smtp dialer: %w", err)
+	}
+
 	accountStore := sqlite.NewAccountStore(db, gen.Queries{})
 	messageStore := sqlite.NewMessageStore(db, gen.Queries{})
+	outboxStore := sqlite.NewOutboxStore(db, gen.Queries{})
 
 	syncService := inbiesync.New(
 		syncCfg,
@@ -134,14 +141,17 @@ func runServer(ctx context.Context, root *rootOptions, opts serverRunOptions) (e
 		accountStore,
 		sqlite.NewMailboxStore(db, gen.Queries{}),
 		messageStore,
+		outboxStore,
 		accountKeychain,
 		inbiesync.IMAPDialer{Dialer: imapDialer},
+		smtpDialer,
 	)
 
 	accountService := account.New(
 		accountStore,
 		accountKeychain,
 		imapDialer,
+		smtpDialer,
 		syncService,
 	)
 
@@ -149,6 +159,9 @@ func runServer(ctx context.Context, root *rootOptions, opts serverRunOptions) (e
 		logger,
 		sqlite.NewSearchStore(db),
 		messageStore,
+		accountStore,
+		outboxStore,
+		configService,
 		syncService,
 	)
 

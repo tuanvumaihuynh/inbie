@@ -58,7 +58,46 @@ public nonisolated enum Inbie_V1_ImapSecurity: SwiftProtobuf.Enum, Swift.CaseIte
 
 }
 
-/// Account is one IMAP login. Its ID is a decimal integer.
+public nonisolated enum Inbie_V1_SmtpSecurity: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unspecified // = 0
+  case tls // = 1
+  case starttls // = 2
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .tls
+    case 2: self = .starttls
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .tls: return 1
+    case .starttls: return 2
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Inbie_V1_SmtpSecurity] = [
+    .unspecified,
+    .tls,
+    .starttls,
+  ]
+
+}
+
+/// Account is one IMAP login, and the SMTP server that sends its mail with the same
+/// username and password. Its ID is a decimal integer.
 public nonisolated struct Inbie_V1_Account: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -84,6 +123,12 @@ public nonisolated struct Inbie_V1_Account: Sendable {
   public var hasCreatedAt: Bool {self._createdAt != nil}
   /// Clears the value of `createdAt`. Subsequent reads from it will return its default value.
   public mutating func clearCreatedAt() {self._createdAt = nil}
+
+  public var smtpHost: String = String()
+
+  public var smtpPort: Int32 = 0
+
+  public var smtpSecurity: Inbie_V1_SmtpSecurity = .unspecified
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -132,6 +177,12 @@ public nonisolated struct Inbie_V1_AddAccountRequest: Sendable {
   public var username: String = String()
 
   public var password: String = String()
+
+  public var smtpHost: String = String()
+
+  public var smtpPort: Int32 = 0
+
+  public var smtpSecurity: Inbie_V1_SmtpSecurity = .unspecified
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -189,9 +240,13 @@ nonisolated extension Inbie_V1_ImapSecurity: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0IMAP_SECURITY_UNSPECIFIED\0\u{1}IMAP_SECURITY_TLS\0\u{1}IMAP_SECURITY_STARTTLS\0")
 }
 
+nonisolated extension Inbie_V1_SmtpSecurity: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0SMTP_SECURITY_UNSPECIFIED\0\u{1}SMTP_SECURITY_TLS\0\u{1}SMTP_SECURITY_STARTTLS\0")
+}
+
 nonisolated extension Inbie_V1_Account: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Account"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}email\0\u{3}imap_host\0\u{3}imap_port\0\u{3}imap_security\0\u{1}username\0\u{3}created_at\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}email\0\u{3}imap_host\0\u{3}imap_port\0\u{3}imap_security\0\u{1}username\0\u{3}created_at\0\u{3}smtp_host\0\u{3}smtp_port\0\u{3}smtp_security\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -206,6 +261,9 @@ nonisolated extension Inbie_V1_Account: SwiftProtobuf.Message, SwiftProtobuf._Me
       case 5: try { try decoder.decodeSingularEnumField(value: &self.imapSecurity) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.username) }()
       case 7: try { try decoder.decodeSingularMessageField(value: &self._createdAt) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.smtpHost) }()
+      case 9: try { try decoder.decodeSingularInt32Field(value: &self.smtpPort) }()
+      case 10: try { try decoder.decodeSingularEnumField(value: &self.smtpSecurity) }()
       default: break
       }
     }
@@ -237,6 +295,15 @@ nonisolated extension Inbie_V1_Account: SwiftProtobuf.Message, SwiftProtobuf._Me
     try { if let v = self._createdAt {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 7)
     } }()
+    if !self.smtpHost.isEmpty {
+      try visitor.visitSingularStringField(value: self.smtpHost, fieldNumber: 8)
+    }
+    if self.smtpPort != 0 {
+      try visitor.visitSingularInt32Field(value: self.smtpPort, fieldNumber: 9)
+    }
+    if self.smtpSecurity != .unspecified {
+      try visitor.visitSingularEnumField(value: self.smtpSecurity, fieldNumber: 10)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -248,6 +315,9 @@ nonisolated extension Inbie_V1_Account: SwiftProtobuf.Message, SwiftProtobuf._Me
     if lhs.imapSecurity != rhs.imapSecurity {return false}
     if lhs.username != rhs.username {return false}
     if lhs._createdAt != rhs._createdAt {return false}
+    if lhs.smtpHost != rhs.smtpHost {return false}
+    if lhs.smtpPort != rhs.smtpPort {return false}
+    if lhs.smtpSecurity != rhs.smtpSecurity {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -304,7 +374,7 @@ nonisolated extension Inbie_V1_ListAccountsResponse: SwiftProtobuf.Message, Swif
 
 nonisolated extension Inbie_V1_AddAccountRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AddAccountRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}email\0\u{3}imap_host\0\u{3}imap_port\0\u{3}imap_security\0\u{1}username\0\u{1}password\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}email\0\u{3}imap_host\0\u{3}imap_port\0\u{3}imap_security\0\u{1}username\0\u{1}password\0\u{3}smtp_host\0\u{3}smtp_port\0\u{3}smtp_security\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -318,6 +388,9 @@ nonisolated extension Inbie_V1_AddAccountRequest: SwiftProtobuf.Message, SwiftPr
       case 4: try { try decoder.decodeSingularEnumField(value: &self.imapSecurity) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self.username) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.password) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.smtpHost) }()
+      case 8: try { try decoder.decodeSingularInt32Field(value: &self.smtpPort) }()
+      case 9: try { try decoder.decodeSingularEnumField(value: &self.smtpSecurity) }()
       default: break
       }
     }
@@ -342,6 +415,15 @@ nonisolated extension Inbie_V1_AddAccountRequest: SwiftProtobuf.Message, SwiftPr
     if !self.password.isEmpty {
       try visitor.visitSingularStringField(value: self.password, fieldNumber: 6)
     }
+    if !self.smtpHost.isEmpty {
+      try visitor.visitSingularStringField(value: self.smtpHost, fieldNumber: 7)
+    }
+    if self.smtpPort != 0 {
+      try visitor.visitSingularInt32Field(value: self.smtpPort, fieldNumber: 8)
+    }
+    if self.smtpSecurity != .unspecified {
+      try visitor.visitSingularEnumField(value: self.smtpSecurity, fieldNumber: 9)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -352,6 +434,9 @@ nonisolated extension Inbie_V1_AddAccountRequest: SwiftProtobuf.Message, SwiftPr
     if lhs.imapSecurity != rhs.imapSecurity {return false}
     if lhs.username != rhs.username {return false}
     if lhs.password != rhs.password {return false}
+    if lhs.smtpHost != rhs.smtpHost {return false}
+    if lhs.smtpPort != rhs.smtpPort {return false}
+    if lhs.smtpSecurity != rhs.smtpSecurity {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -18,15 +18,15 @@ LIMIT 1;
 -- name: MessageCreate :exec
 INSERT INTO messages (
     rowid, account_id, thread_id, gmail_message_id, message_id, in_reply_to, reference_ids,
-    subject, from_text, to_text, sent_at, received_at, size, seen, flagged, has_attachments
+    subject, from_text, to_text, sent_at, received_at, size, seen, flagged, answered, has_attachments
 ) VALUES (
     @rowid, @account_id, @thread_id, @gmail_message_id, @message_id, @in_reply_to, @reference_ids,
-    @subject, @from_text, @to_text, @sent_at, @received_at, @size, @seen, @flagged, @has_attachments
+    @subject, @from_text, @to_text, @sent_at, @received_at, @size, @seen, @flagged, @answered, @has_attachments
 );
 
 -- name: MessageGetByID :one
 SELECT rowid, account_id, thread_id, gmail_message_id, message_id, in_reply_to, reference_ids,
-       subject, from_text, to_text, sent_at, received_at, size, seen, flagged, has_attachments
+       subject, from_text, to_text, sent_at, received_at, size, seen, flagged, has_attachments, answered
 FROM messages
 WHERE rowid = @rowid;
 
@@ -36,7 +36,8 @@ SELECT EXISTS (SELECT 1 FROM messages WHERE rowid = @rowid) AS found;
 -- name: MessageUpdateFlags :execrows
 UPDATE messages
 SET seen = @seen,
-    flagged = @flagged
+    flagged = @flagged,
+    answered = @answered
 WHERE rowid = @rowid;
 
 -- name: MessageDelete :execrows
@@ -126,7 +127,7 @@ SET thread_id = @to_thread_id
 WHERE thread_id = @from_thread_id;
 
 -- name: MessageGetState :one
-SELECT thread_id, seen, flagged
+SELECT thread_id, seen, flagged, answered
 FROM messages
 WHERE rowid = @rowid;
 
@@ -142,6 +143,7 @@ FROM messages m
 JOIN locations l ON l.message_rowid = m.rowid
 WHERE m.account_id = @account_id
   AND m.rowid < @before_id
+  AND l.uid > 0
   AND NOT EXISTS (SELECT 1 FROM message_bodies b WHERE b.message_rowid = m.rowid)
 ORDER BY m.rowid DESC
 LIMIT @limit;
@@ -151,6 +153,7 @@ SELECT m.rowid, l.mailbox_id, l.uid
 FROM messages m
 JOIN locations l ON l.message_rowid = m.rowid
 WHERE m.thread_id = @thread_id
+  AND l.uid > 0
   AND NOT EXISTS (SELECT 1 FROM message_bodies b WHERE b.message_rowid = m.rowid)
 ORDER BY m.rowid DESC;
 
@@ -158,12 +161,14 @@ ORDER BY m.rowid DESC;
 SELECT uid
 FROM locations
 WHERE mailbox_id = @mailbox_id
+  AND uid > 0
 ORDER BY uid;
 
 -- name: LocationCountByMailbox :one
 SELECT count(*)
 FROM locations
-WHERE mailbox_id = @mailbox_id;
+WHERE mailbox_id = @mailbox_id
+  AND uid > 0;
 
 -- name: LocationDeleteByMailbox :exec
 DELETE FROM locations
@@ -183,20 +188,25 @@ LEFT JOIN message_bodies b ON b.message_rowid = m.rowid
 WHERE m.rowid IN (sqlc.slice('ids'));
 
 -- name: MessageListStatesByThreads :many
-SELECT m.thread_id, m.rowid, m.seen, m.flagged, m.has_attachments,
+SELECT m.thread_id, m.rowid, m.seen, m.flagged, m.answered, m.has_attachments,
        CAST(EXISTS (SELECT 1 FROM message_label_roles r WHERE r.message_rowid = m.rowid AND r.role = 'trash')
             OR EXISTS (SELECT 1 FROM locations l JOIN mailboxes mb ON mb.id = l.mailbox_id
                        WHERE l.message_rowid = m.rowid AND mb.role = 'trash') AS INTEGER) AS trashed,
+       CAST(EXISTS (SELECT 1 FROM message_label_roles r WHERE r.message_rowid = m.rowid AND r.role IN ('sent', 'drafts'))
+            OR EXISTS (SELECT 1 FROM locations l JOIN mailboxes mb ON mb.id = l.mailbox_id
+                       WHERE l.message_rowid = m.rowid AND mb.role IN ('sent', 'drafts')) AS INTEGER) AS sent,
        CAST(coalesce(a.email, '') AS TEXT) AS from_email,
-       CAST(coalesce(a.name, '') AS TEXT) AS from_name
+       CAST(coalesce(a.name, '') AS TEXT) AS from_name,
+       CAST(coalesce(d.email, '') AS TEXT) AS delivered_to
 FROM messages m
 LEFT JOIN message_addresses a ON a.message_rowid = m.rowid AND a.kind = 'from' AND a.position = 0
+LEFT JOIN message_addresses d ON d.message_rowid = m.rowid AND d.kind = 'delivered_to' AND d.position = 0
 WHERE m.thread_id IN (sqlc.slice('thread_ids'))
 ORDER BY m.thread_id, m.rowid;
 
 -- name: MessageListByThread :many
 SELECT rowid, account_id, thread_id, gmail_message_id, message_id, in_reply_to, reference_ids,
-       subject, from_text, to_text, sent_at, received_at, size, seen, flagged, has_attachments
+       subject, from_text, to_text, sent_at, received_at, size, seen, flagged, has_attachments, answered
 FROM messages
 WHERE thread_id = @thread_id
 ORDER BY rowid;
@@ -249,3 +259,54 @@ SELECT DISTINCT thread_id
 FROM messages
 WHERE rowid IN (sqlc.slice('ids'))
 ORDER BY thread_id;
+
+-- name: MessageRoleListByThread :many
+SELECT r.message_rowid, r.role
+FROM message_label_roles r
+JOIN messages m ON m.rowid = r.message_rowid
+WHERE m.thread_id = @thread_id
+UNION
+SELECT l.message_rowid, CAST(mb.role AS TEXT) AS role
+FROM locations l
+JOIN mailboxes mb ON mb.id = l.mailbox_id
+JOIN messages m ON m.rowid = l.message_rowid
+WHERE m.thread_id = @thread_id
+  AND mb.role IS NOT NULL
+ORDER BY 1, 2;
+
+-- name: LocationListByThread :many
+SELECT l.message_rowid, l.mailbox_id, l.uid
+FROM locations l
+JOIN messages m ON m.rowid = l.message_rowid
+WHERE m.thread_id = @thread_id
+ORDER BY l.message_rowid, l.mailbox_id;
+
+-- name: LocationListByMessage :many
+SELECT mailbox_id, uid
+FROM locations
+WHERE message_rowid = @message_rowid
+ORDER BY mailbox_id;
+
+-- name: LocationMove :execrows
+UPDATE locations
+SET mailbox_id = @to_mailbox_id,
+    uid = @to_uid
+WHERE mailbox_id = @mailbox_id
+  AND uid = @uid;
+
+-- name: MessageGetAccountAndThread :one
+SELECT account_id, thread_id
+FROM messages
+WHERE rowid = @rowid;
+
+-- name: MessageLabelRoleListByThread :many
+SELECT r.message_rowid, r.role
+FROM message_label_roles r
+JOIN messages m ON m.rowid = r.message_rowid
+WHERE m.thread_id = @thread_id
+ORDER BY r.message_rowid, r.role;
+
+-- name: MessageLabelRoleDelete :exec
+DELETE FROM message_label_roles
+WHERE message_rowid = @message_rowid
+  AND role = @role;

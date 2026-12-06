@@ -13,6 +13,7 @@ import (
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/imap"
 	"github.com/tuanvumaihuynh/inbie/internal/keychain"
+	"github.com/tuanvumaihuynh/inbie/internal/smtp"
 )
 
 // KeychainService is the keychain service that holds the account passwords, each under
@@ -49,6 +50,11 @@ type IMAPDialer interface {
 	LoginAndListMailboxes(ctx context.Context, params imap.LoginAndListMailboxesParams) ([]imap.Mailbox, error)
 }
 
+// SMTPDialer checks a login on an SMTP server.
+type SMTPDialer interface {
+	CheckLogin(ctx context.Context, params smtp.LoginParams) error
+}
+
 // SyncService syncs the accounts' mail.
 type SyncService interface {
 	// AccountsChanged starts the sync of added accounts and stops that of removed ones.
@@ -60,23 +66,26 @@ type Service struct {
 	accountStore AccountStore
 	keychain     Keychain
 	imapDialer   IMAPDialer
+	smtpDialer   SMTPDialer
 	syncService  SyncService
 	now          func() time.Time
 }
 
 // New creates the account service.
-func New(accountStore AccountStore, keychain Keychain, imapDialer IMAPDialer, syncService SyncService) *Service {
+func New(accountStore AccountStore, keychain Keychain, imapDialer IMAPDialer, smtpDialer SMTPDialer, syncService SyncService) *Service {
 	return &Service{
 		accountStore: accountStore,
 		keychain:     keychain,
 		imapDialer:   imapDialer,
+		smtpDialer:   smtpDialer,
 		syncService:  syncService,
 		now:          time.Now,
 	}
 }
 
 // AddAccountParams is an account to add. A Gmail address with no IMAPHost gets Gmail's
-// server, and an empty Username is the email.
+// IMAP server, a Gmail account with no SMTPHost Gmail's SMTP server, and an empty
+// Username is the email.
 type AddAccountParams struct {
 	Email        string
 	IMAPHost     string
@@ -84,10 +93,13 @@ type AddAccountParams struct {
 	IMAPSecurity domain.IMAPSecurity
 	Username     string
 	Password     string
+	SMTPHost     string
+	SMTPPort     int
+	SMTPSecurity domain.SMTPSecurity
 }
 
-// AddAccount logs in to the account's server, then saves the account and its password.
-// Nothing is saved when the login fails.
+// AddAccount logs in to the account's IMAP and SMTP servers, then saves the account and
+// its password. Nothing is saved when a login fails.
 func (s *Service) AddAccount(ctx context.Context, params AddAccountParams) (domain.Account, error) {
 	account, err := accountFromParams(params)
 	if err != nil {
@@ -192,10 +204,45 @@ func (s *Service) checkLogin(ctx context.Context, account domain.Account, passwo
 	}
 
 	if account.IsGmail() {
-		return checkGmailMailboxes(mailboxes)
+		if err := checkGmailMailboxes(mailboxes); err != nil {
+			return err
+		}
 	}
 
-	return nil
+	return s.checkSMTPLogin(checkCtx, ctx, account, password)
+}
+
+func (s *Service) checkSMTPLogin(checkCtx, ctx context.Context, account domain.Account, password string) error {
+	err := s.smtpDialer.CheckLogin(checkCtx, smtp.LoginParams{
+		Server: smtp.Server{
+			Host:     account.SMTPHost,
+			Port:     account.SMTPPort,
+			Security: account.SMTPSecurity,
+		},
+		Username: account.Username,
+		Password: password,
+	})
+	if err == nil {
+		return nil
+	}
+
+	if loginErr, ok := errors.AsType[*smtp.LoginError](err); ok {
+		return apperr.Invalid("the SMTP server refused the username or password: " + loginErr.Text)
+	}
+
+	if ctx.Err() != nil {
+		return fmt.Errorf("check smtp login: %w", err)
+	}
+
+	if errors.Is(err, smtp.ErrConnect) {
+		return apperr.Unavailable(err.Error())
+	}
+
+	if checkCtx.Err() != nil {
+		return apperr.Unavailable(fmt.Sprintf("the SMTP server %s did not answer within %s", account.SMTPHost, loginCheckTimeout))
+	}
+
+	return fmt.Errorf("check smtp login: %w", err)
 }
 
 // checkGmailMailboxes checks that Gmail shows All Mail and Trash over IMAP, since sync
@@ -296,6 +343,27 @@ func accountFromParams(params AddAccountParams) (domain.Account, error) {
 
 	if account.IMAPSecurity != domain.IMAPSecurityTLS && account.IMAPSecurity != domain.IMAPSecuritySTARTTLS {
 		return domain.Account{}, apperr.Invalid("imap security must be tls or starttls")
+	}
+
+	account.SMTPHost = strings.TrimSpace(params.SMTPHost)
+	account.SMTPPort = params.SMTPPort
+	account.SMTPSecurity = params.SMTPSecurity
+	if account.SMTPHost == "" {
+		if !account.IsGmail() {
+			return domain.Account{}, apperr.Invalid("smtp host is required")
+		}
+
+		account.SMTPHost = domain.GmailSMTPHost
+		account.SMTPPort = 465
+		account.SMTPSecurity = domain.SMTPSecurityTLS
+	}
+
+	if account.SMTPPort < 1 || account.SMTPPort > 65535 {
+		return domain.Account{}, apperr.Invalid("smtp port must be between 1 and 65535")
+	}
+
+	if account.SMTPSecurity != domain.SMTPSecurityTLS && account.SMTPSecurity != domain.SMTPSecuritySTARTTLS {
+		return domain.Account{}, apperr.Invalid("smtp security must be tls or starttls")
 	}
 
 	return account, nil

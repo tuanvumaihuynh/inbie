@@ -43,11 +43,16 @@ type ThreadSummary struct {
 	Unread         bool
 	Flagged        bool
 	HasAttachments bool
+	// Answered and DeliveredTo are of the newest received message: whether it was
+	// answered, and the address it came to, empty when unknown.
+	Answered    bool
+	DeliveredTo string
 }
 
 // ThreadMessage is a message of an open thread, with its body when it is stored.
 type ThreadMessage struct {
 	Message Message
+	Roles   MessageRoles
 	// Body is nil until the body is fetched.
 	Body *MessageBody
 }

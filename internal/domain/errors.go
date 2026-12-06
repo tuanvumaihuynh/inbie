@@ -25,4 +25,11 @@ var (
 	ErrMessageBodyNotFound   = errors.New("message body not found")
 	ErrLocationNotFound      = errors.New("no message at this mailbox and uid")
 	ErrLocationExists        = errors.New("mailbox and uid already hold a message")
+	ErrNoTrashMailbox        = errors.New("the account has no trash mailbox")
+)
+
+// The outcomes the outbox store reports.
+var (
+	ErrOutboxMessageNotFound = errors.New("outbox message not found")
+	ErrOutboxMessageSending  = errors.New("outbox message is being sent")
 )

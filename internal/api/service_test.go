@@ -91,7 +91,9 @@ func (s *memoryAccountService) RemoveAccount(_ context.Context, id domain.Accoun
 }
 
 // memoryMailService holds one thread, with ID 7, and suggests nothing.
-type memoryMailService struct{}
+type memoryMailService struct {
+	api.MailService
+}
 
 func (memoryMailService) ListThreads(_ context.Context, params mail.ListThreadsParams) (mail.ListThreadsResult, error) {
 	return mail.ListThreadsResult{
@@ -111,6 +113,10 @@ func (memoryMailService) SuggestSearch(context.Context, string) ([]mail.Suggesti
 	return []mail.Suggestion{}, nil
 }
 
+func (memoryMailService) ListOutbox(context.Context) ([]domain.OutboxMessage, error) {
+	return nil, nil
+}
+
 // startCore serves the API on a socket, with a config service for a file holding data
 // and a sync service that syncs nothing. The core stops when the test ends, and the test
 // fails if it does not stop cleanly.
@@ -119,7 +125,7 @@ func startCore(t *testing.T, data string) testCore {
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	return startCoreWithSync(t, data, inbiesync.New(syncConfig, logger, nil, nil, nil, nil, nil))
+	return startCoreWithSync(t, data, inbiesync.New(syncConfig, logger, nil, nil, nil, nil, nil, nil, nil))
 }
 
 var syncConfig = inbiesync.Config{
@@ -299,6 +305,22 @@ func TestDeleteSpaceNotFound(t *testing.T) {
 	require.ErrorContains(t, err, `space "home" not found`)
 }
 
+// receiveStart reads the events a stream starts with, the config and then the outbox, and
+// returns the config.
+func receiveStart(t *testing.T, stream inbiev1connect.EventServiceStreamEventsClientStream) *inbiev1.StreamEventsResponse {
+	t.Helper()
+
+	config, err := stream.Receive()
+	require.NoError(t, err)
+	require.NotNil(t, config.GetConfigLoaded(), "the config comes first")
+
+	outbox, err := stream.Receive()
+	require.NoError(t, err)
+	require.NotNil(t, outbox.GetOutboxChanged(), "the outbox comes next")
+
+	return config
+}
+
 func TestStreamEventsSendsTheConfigThenEachLoad(t *testing.T) {
 	core := startCore(t, configFile)
 	events := inbiev1connect.NewEventServiceClient(core.client)
@@ -308,8 +330,7 @@ func TestStreamEventsSendsTheConfigThenEachLoad(t *testing.T) {
 	require.NoError(t, err)
 	defer stream.Close()
 
-	res, err := stream.Receive()
-	require.NoError(t, err)
+	res := receiveStart(t, stream)
 	require.Equal(t, core.configPath, res.GetConfigLoaded().GetPath())
 	require.Len(t, res.GetConfigLoaded().GetConfig().GetSpaces(), 1)
 
@@ -351,6 +372,23 @@ func (syncMessages) ListMessagesWithoutBody(context.Context, domain.MissingBodyF
 	return nil, nil
 }
 
+// syncOutbox holds no messages.
+type syncOutbox struct {
+	inbiesync.OutboxStore
+}
+
+func (syncOutbox) FailInterruptedSends(context.Context) (bool, error) {
+	return false, nil
+}
+
+func (syncOutbox) ClaimDueOutboxMessage(context.Context, domain.AccountID, time.Time) (domain.OutboxMessage, error) {
+	return domain.OutboxMessage{}, domain.ErrOutboxMessageNotFound
+}
+
+func (syncOutbox) GetNextOutboxSendAt(context.Context, domain.AccountID) (time.Time, error) {
+	return time.Time{}, domain.ErrOutboxMessageNotFound
+}
+
 type noPasswords struct{}
 
 func (noPasswords) ReadPassword(string) (string, error) {
@@ -359,7 +397,7 @@ func (noPasswords) ReadPassword(string) (string, error) {
 
 func TestStreamEventsSendsSyncProgress(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	syncService := inbiesync.New(syncConfig, logger, syncAccounts{}, nil, syncMessages{}, noPasswords{}, nil)
+	syncService := inbiesync.New(syncConfig, logger, syncAccounts{}, nil, syncMessages{}, syncOutbox{}, noPasswords{}, nil, nil)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -403,8 +441,7 @@ func TestStopEndsOpenStreams(t *testing.T) {
 	require.NoError(t, err)
 	defer stream.Close()
 
-	_, err = stream.Receive()
-	require.NoError(t, err)
+	receiveStart(t, stream)
 
 	start := time.Now()
 	require.NoError(t, core.stop())
@@ -422,8 +459,7 @@ func TestCancelEndsOpenStreams(t *testing.T) {
 	require.NoError(t, err)
 	defer stream.Close()
 
-	_, err = stream.Receive()
-	require.NoError(t, err)
+	receiveStart(t, stream)
 
 	core.cancel()
 

@@ -2,9 +2,13 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"maps"
 	"math"
+	"slices"
 	"strconv"
+	"strings"
 
 	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -83,6 +87,238 @@ func (h mailHandler) SuggestSearch(ctx context.Context, req *inbiev1.SuggestSear
 	return &inbiev1.SuggestSearchResponse{Suggestions: suggestions}, nil
 }
 
+func (h mailHandler) GetUnreadCounts(ctx context.Context, _ *inbiev1.GetUnreadCountsRequest) (*inbiev1.GetUnreadCountsResponse, error) {
+	res, err := h.mailService.GetUnreadCounts(ctx)
+	if err != nil {
+		return nil, serviceError(ctx, h.logger, "get unread counts", err)
+	}
+
+	counts := &inbiev1.GetUnreadCountsResponse{
+		AllInboxes: countToProto(res.AllInboxes),
+		Flagged:    countToProto(res.Flagged),
+	}
+	for _, role := range slices.Sorted(maps.Keys(res.Mailboxes)) {
+		counts.Mailboxes = append(counts.Mailboxes, &inbiev1.MailboxCount{
+			Role:   mailboxRoleToProto(&role),
+			Unread: countToProto(res.Mailboxes[role]),
+		})
+	}
+
+	return counts, nil
+}
+
+func (h mailHandler) SetSeen(ctx context.Context, req *inbiev1.SetSeenRequest) (*inbiev1.SetSeenResponse, error) {
+	ids, err := threadIDsFromProto(req.GetThreadIds())
+	if err != nil {
+		return nil, err
+	}
+
+	if err := h.mailService.SetSeen(ctx, mail.SetSeenParams{ThreadIDs: ids, Seen: req.GetSeen()}); err != nil {
+		return nil, serviceError(ctx, h.logger, "set seen", err)
+	}
+
+	return &inbiev1.SetSeenResponse{}, nil
+}
+
+func (h mailHandler) SetFlagged(ctx context.Context, req *inbiev1.SetFlaggedRequest) (*inbiev1.SetFlaggedResponse, error) {
+	ids, err := threadIDsFromProto(req.GetThreadIds())
+	if err != nil {
+		return nil, err
+	}
+
+	if err := h.mailService.SetFlagged(ctx, mail.SetFlaggedParams{ThreadIDs: ids, Flagged: req.GetFlagged()}); err != nil {
+		return nil, serviceError(ctx, h.logger, "set flagged", err)
+	}
+
+	return &inbiev1.SetFlaggedResponse{}, nil
+}
+
+func (h mailHandler) Archive(ctx context.Context, req *inbiev1.ArchiveRequest) (*inbiev1.ArchiveResponse, error) {
+	ids, err := threadIDsFromProto(req.GetThreadIds())
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := h.mailService.Archive(ctx, ids)
+	if err != nil {
+		return nil, serviceError(ctx, h.logger, "archive", err)
+	}
+
+	return &inbiev1.ArchiveResponse{Move: moveToProto(res)}, nil
+}
+
+func (h mailHandler) Delete(ctx context.Context, req *inbiev1.DeleteRequest) (*inbiev1.DeleteResponse, error) {
+	ids, err := threadIDsFromProto(req.GetThreadIds())
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := h.mailService.Delete(ctx, ids)
+	if err != nil {
+		return nil, serviceError(ctx, h.logger, "delete", err)
+	}
+
+	return &inbiev1.DeleteResponse{Move: moveToProto(res)}, nil
+}
+
+func (h mailHandler) Undo(ctx context.Context, req *inbiev1.UndoRequest) (*inbiev1.UndoResponse, error) {
+	move, err := moveFromProto(req.GetMove())
+	if err != nil {
+		return nil, err
+	}
+
+	if err := h.mailService.Undo(ctx, move); err != nil {
+		return nil, serviceError(ctx, h.logger, "undo", err)
+	}
+
+	return &inbiev1.UndoResponse{}, nil
+}
+
+var sendKinds = map[inbiev1.SendRequest_Kind]mail.SendKind{
+	inbiev1.SendRequest_KIND_NEW:     mail.SendKindNew,
+	inbiev1.SendRequest_KIND_REPLY:   mail.SendKindReply,
+	inbiev1.SendRequest_KIND_FORWARD: mail.SendKindForward,
+}
+
+func (h mailHandler) Send(ctx context.Context, req *inbiev1.SendRequest) (*inbiev1.SendResponse, error) {
+	params := mail.SendParams{
+		Kind:    sendKinds[req.GetKind()],
+		From:    req.GetFrom(),
+		To:      addressesFromProto(req.GetTo()),
+		Cc:      addressesFromProto(req.GetCc()),
+		Bcc:     addressesFromProto(req.GetBcc()),
+		Subject: req.GetSubject(),
+		Body:    req.GetBody(),
+	}
+	if req.GetMessageId() != "" {
+		id, err := messageIDFromProto(req.GetMessageId())
+		if err != nil {
+			return nil, err
+		}
+
+		params.MessageID = &id
+	}
+
+	res, err := h.mailService.Send(ctx, params)
+	if err != nil {
+		return nil, serviceError(ctx, h.logger, "send", err)
+	}
+
+	return &inbiev1.SendResponse{Message: outboxMessageToProto(res)}, nil
+}
+
+func (h mailHandler) CancelSend(ctx context.Context, req *inbiev1.CancelSendRequest) (*inbiev1.CancelSendResponse, error) {
+	id, err := idFromProto("outbox message", req.GetId())
+	if err != nil {
+		return nil, err
+	}
+
+	if err := h.mailService.CancelSend(ctx, domain.OutboxID(id)); err != nil {
+		return nil, serviceError(ctx, h.logger, "cancel send", err)
+	}
+
+	return &inbiev1.CancelSendResponse{}, nil
+}
+
+func addressesFromProto(addresses []*inbiev1.Address) []domain.Address {
+	out := make([]domain.Address, len(addresses))
+	for i, a := range addresses {
+		out[i] = domain.Address{Email: strings.TrimSpace(a.GetEmail()), Name: strings.TrimSpace(a.GetName())}
+	}
+
+	return out
+}
+
+func outboxMessageToProto(m domain.OutboxMessage) *inbiev1.OutboxMessage {
+	to := make([]*inbiev1.Address, len(m.To))
+	for i, a := range m.To {
+		to[i] = addressToProto(a)
+	}
+
+	return &inbiev1.OutboxMessage{
+		Id:        strconv.FormatInt(int64(m.ID), 10),
+		AccountId: strconv.FormatInt(int64(m.AccountID), 10),
+		To:        to,
+		Subject:   m.Subject,
+		SendAt:    timestamppb.New(m.SendAt),
+		Error:     m.Error,
+		Failed:    m.Failed,
+	}
+}
+
+// messageIDFromProto reads a message ID; mail received before 1970 has a negative one.
+func messageIDFromProto(id string) (domain.MessageID, error) {
+	n, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		return 0, connect.NewError(connect.CodeInvalidArgument, fmt.Sprintf("message id %q is not a decimal integer", id))
+	}
+
+	return domain.MessageID(n), nil
+}
+
+func threadIDsFromProto(ids []string) ([]domain.ThreadID, error) {
+	if len(ids) == 0 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "thread ids are required")
+	}
+
+	out := make([]domain.ThreadID, len(ids))
+	for i, raw := range ids {
+		id, err := idFromProto("thread", raw)
+		if err != nil {
+			return nil, err
+		}
+
+		out[i] = domain.ThreadID(id)
+	}
+
+	return out, nil
+}
+
+func moveToProto(move domain.Move) *inbiev1.Move {
+	res := &inbiev1.Move{Messages: make([]*inbiev1.MovedMessage, len(move))}
+	for i, m := range move {
+		moved := &inbiev1.MovedMessage{
+			MessageId: strconv.FormatInt(int64(m.MessageID), 10),
+			Role:      mailboxRoleToProto(m.Role),
+		}
+		if m.MailboxID != nil {
+			moved.MailboxId = strconv.FormatInt(int64(*m.MailboxID), 10)
+		}
+
+		res.Messages[i] = moved
+	}
+
+	return res
+}
+
+func moveFromProto(move *inbiev1.Move) (domain.Move, error) {
+	out := make(domain.Move, 0, len(move.GetMessages()))
+	for _, m := range move.GetMessages() {
+		id, err := messageIDFromProto(m.GetMessageId())
+		if err != nil {
+			return nil, err
+		}
+
+		moved := domain.MovedMessage{MessageID: id}
+		if role, ok := mailboxRoleFromProto(m.GetRole()); ok {
+			moved.Role = &role
+		}
+
+		if m.GetMailboxId() != "" {
+			mailboxID, err := idFromProto("mailbox", m.GetMailboxId())
+			if err != nil {
+				return nil, err
+			}
+
+			moved.MailboxID = new(domain.MailboxID(mailboxID))
+		}
+
+		out = append(out, moved)
+	}
+
+	return out, nil
+}
+
 func viewFromProto(view *inbiev1.View) (mail.View, error) {
 	switch kind := view.GetKind().(type) {
 	case *inbiev1.View_AllInboxes_:
@@ -120,6 +356,23 @@ func mailboxRoleFromProto(role inbiev1.MailboxRole) (domain.MailboxRole, bool) {
 	}
 }
 
+var mailboxRolesToProto = map[domain.MailboxRole]inbiev1.MailboxRole{
+	domain.MailboxRoleInbox:   inbiev1.MailboxRole_MAILBOX_ROLE_INBOX,
+	domain.MailboxRoleSent:    inbiev1.MailboxRole_MAILBOX_ROLE_SENT,
+	domain.MailboxRoleDrafts:  inbiev1.MailboxRole_MAILBOX_ROLE_DRAFTS,
+	domain.MailboxRoleArchive: inbiev1.MailboxRole_MAILBOX_ROLE_ARCHIVE,
+	domain.MailboxRoleTrash:   inbiev1.MailboxRole_MAILBOX_ROLE_TRASH,
+	domain.MailboxRoleAll:     inbiev1.MailboxRole_MAILBOX_ROLE_ALL,
+}
+
+func mailboxRoleToProto(role *domain.MailboxRole) inbiev1.MailboxRole {
+	if role == nil {
+		return inbiev1.MailboxRole_MAILBOX_ROLE_UNSPECIFIED
+	}
+
+	return mailboxRolesToProto[*role]
+}
+
 func threadSummaryToProto(t domain.ThreadSummary) *inbiev1.ThreadSummary {
 	participants := make([]*inbiev1.Address, len(t.Participants))
 	for i, a := range t.Participants {
@@ -138,6 +391,8 @@ func threadSummaryToProto(t domain.ThreadSummary) *inbiev1.ThreadSummary {
 		Unread:         t.Unread,
 		Flagged:        t.Flagged,
 		HasAttachments: t.HasAttachments,
+		Answered:       t.Answered,
+		DeliveredTo:    t.DeliveredTo,
 	}
 }
 
@@ -152,6 +407,9 @@ func messageToProto(m domain.ThreadMessage) *inbiev1.Message {
 		Unread:         !msg.Flags.Seen,
 		Flagged:        msg.Flags.Flagged,
 		HasAttachments: msg.HasAttachments,
+		Answered:       msg.Flags.Answered,
+		MailboxRole:    mailboxRoleToProto(m.Roles.Shown()),
+		Trashed:        m.Roles.Trashed(),
 	}
 
 	if msg.SentAt != nil {

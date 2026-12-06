@@ -467,3 +467,34 @@ func (s *SearchStore) ListRecentSubjects(ctx context.Context, word string, limit
 
 	return subjects, nil
 }
+
+// CountUnreadThreads returns how many threads have an unread message that filter
+// selects. Only its role, flagged and anywhere parts count. Unread mail is little, so the
+// partial index of unread messages drives the count.
+func (s *SearchStore) CountUnreadThreads(ctx context.Context, filter domain.SearchFilter) (int, error) {
+	var (
+		b    strings.Builder
+		args []any
+	)
+	b.WriteString("SELECT count(DISTINCT m.thread_id) FROM messages m WHERE m.seen = 0")
+	if filter.Flagged {
+		b.WriteString(" AND m.flagged")
+	}
+
+	if filter.Role != nil {
+		b.WriteString(" AND " + hasRole)
+		args = append(args, roleArgs(*filter.Role)...)
+	}
+
+	if filter.TrashScope() == domain.TrashScopeOutside {
+		b.WriteString(" AND NOT " + hasRole)
+		args = append(args, roleArgs(domain.MailboxRoleTrash)...)
+	}
+
+	var n int
+	if err := s.db.reader.QueryRowContext(ctx, b.String(), args...).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count unread threads: %w", err)
+	}
+
+	return n, nil
+}

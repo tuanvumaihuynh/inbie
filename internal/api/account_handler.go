@@ -42,6 +42,9 @@ func (h accountHandler) AddAccount(ctx context.Context, req *inbiev1.AddAccountR
 		IMAPSecurity: imapSecurityFromProto(req.GetImapSecurity()),
 		Username:     req.GetUsername(),
 		Password:     req.GetPassword(),
+		SMTPHost:     req.GetSmtpHost(),
+		SMTPPort:     int(req.GetSmtpPort()),
+		SMTPSecurity: smtpSecurityFromProto(req.GetSmtpSecurity()),
 	})
 	if err != nil {
 		return nil, serviceError(ctx, h.logger, "add account", err)
@@ -88,6 +91,9 @@ func accountToProto(a domain.Account) *inbiev1.Account {
 		ImapSecurity: imapSecurityToProto(a.IMAPSecurity),
 		Username:     a.Username,
 		CreatedAt:    timestamppb.New(a.CreatedAt),
+		SmtpHost:     a.SMTPHost,
+		SmtpPort:     portToProto(a.SMTPPort),
+		SmtpSecurity: smtpSecurityToProto(a.SMTPSecurity),
 	}
 }
 
@@ -116,6 +122,28 @@ func imapSecurityFromProto(security inbiev1.ImapSecurity) domain.IMAPSecurity {
 		return domain.IMAPSecurityTLS
 	case inbiev1.ImapSecurity_IMAP_SECURITY_STARTTLS:
 		return domain.IMAPSecuritySTARTTLS
+	default:
+		return ""
+	}
+}
+
+func smtpSecurityToProto(security domain.SMTPSecurity) inbiev1.SmtpSecurity {
+	switch security {
+	case domain.SMTPSecurityTLS:
+		return inbiev1.SmtpSecurity_SMTP_SECURITY_TLS
+	case domain.SMTPSecuritySTARTTLS:
+		return inbiev1.SmtpSecurity_SMTP_SECURITY_STARTTLS
+	default:
+		return inbiev1.SmtpSecurity_SMTP_SECURITY_UNSPECIFIED
+	}
+}
+
+func smtpSecurityFromProto(security inbiev1.SmtpSecurity) domain.SMTPSecurity {
+	switch security {
+	case inbiev1.SmtpSecurity_SMTP_SECURITY_TLS:
+		return domain.SMTPSecurityTLS
+	case inbiev1.SmtpSecurity_SMTP_SECURITY_STARTTLS:
+		return domain.SMTPSecuritySTARTTLS
 	default:
 		return ""
 	}

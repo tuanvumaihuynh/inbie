@@ -9,6 +9,8 @@ require (
 	github.com/ebitengine/purego v0.11.3
 	github.com/emersion/go-imap/v2 v2.0.0-beta.9
 	github.com/emersion/go-message v0.18.2
+	github.com/emersion/go-sasl v0.0.0-20241020182733-b788ff22d5a6
+	github.com/emersion/go-smtp v0.26.0
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/lmittmann/tint v1.2.1
 	github.com/pelletier/go-toml/v2 v2.4.3
@@ -23,7 +25,6 @@ require (
 
 require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
-	github.com/emersion/go-sasl v0.0.0-20241020182733-b788ff22d5a6 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
@@ -43,4 +44,4 @@ require (
 
 replace modernc.org/libc => modernc.org/libc v1.80.1
 
-replace github.com/emersion/go-imap/v2 => github.com/tuanvumaihuynh/go-imap/v2 v2.0.0-beta.9.0.20261205032109-d814c24a2712
+replace github.com/emersion/go-imap/v2 => github.com/tuanvumaihuynh/go-imap/v2 v2.0.0-beta.9.0.20261205035304-0b157dee94b9

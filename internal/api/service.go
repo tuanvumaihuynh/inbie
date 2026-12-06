@@ -44,11 +44,20 @@ type AccountService interface {
 	RemoveAccount(ctx context.Context, id domain.AccountID) error
 }
 
-// MailService lists, opens and searches the mail.
+// MailService lists, opens, searches and changes the mail.
 type MailService interface {
 	ListThreads(ctx context.Context, params mail.ListThreadsParams) (mail.ListThreadsResult, error)
 	GetThread(ctx context.Context, id domain.ThreadID) ([]domain.ThreadMessage, error)
 	SuggestSearch(ctx context.Context, text string) ([]mail.Suggestion, error)
+	GetUnreadCounts(ctx context.Context) (mail.UnreadCounts, error)
+	SetSeen(ctx context.Context, params mail.SetSeenParams) error
+	SetFlagged(ctx context.Context, params mail.SetFlaggedParams) error
+	Archive(ctx context.Context, threadIDs []domain.ThreadID) (domain.Move, error)
+	Delete(ctx context.Context, threadIDs []domain.ThreadID) (domain.Move, error)
+	Undo(ctx context.Context, move domain.Move) error
+	Send(ctx context.Context, params mail.SendParams) (domain.OutboxMessage, error)
+	CancelSend(ctx context.Context, id domain.OutboxID) error
+	ListOutbox(ctx context.Context) ([]domain.OutboxMessage, error)
 }
 
 // SyncService reports how the sync of the accounts goes.
@@ -130,7 +139,9 @@ func (s *Service) newHandler() http.Handler {
 		mailService: s.mailService,
 	})
 	inbiev1connect.RegisterEventServiceHandler(server, eventHandler{
+		logger:        s.logger,
 		configService: s.configService,
+		mailService:   s.mailService,
 		syncService:   s.syncService,
 		stopped:       s.stopped,
 	})

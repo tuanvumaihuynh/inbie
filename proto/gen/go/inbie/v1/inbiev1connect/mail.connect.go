@@ -30,6 +30,23 @@ const (
 	MailServiceGetThreadProcedure = "/inbie.v1.MailService/GetThread"
 	// MailServiceSuggestSearchProcedure is the procedure name of the MailService's SuggestSearch RPC.
 	MailServiceSuggestSearchProcedure = "/inbie.v1.MailService/SuggestSearch"
+	// MailServiceGetUnreadCountsProcedure is the procedure name of the MailService's GetUnreadCounts
+	// RPC.
+	MailServiceGetUnreadCountsProcedure = "/inbie.v1.MailService/GetUnreadCounts"
+	// MailServiceSetSeenProcedure is the procedure name of the MailService's SetSeen RPC.
+	MailServiceSetSeenProcedure = "/inbie.v1.MailService/SetSeen"
+	// MailServiceSetFlaggedProcedure is the procedure name of the MailService's SetFlagged RPC.
+	MailServiceSetFlaggedProcedure = "/inbie.v1.MailService/SetFlagged"
+	// MailServiceArchiveProcedure is the procedure name of the MailService's Archive RPC.
+	MailServiceArchiveProcedure = "/inbie.v1.MailService/Archive"
+	// MailServiceDeleteProcedure is the procedure name of the MailService's Delete RPC.
+	MailServiceDeleteProcedure = "/inbie.v1.MailService/Delete"
+	// MailServiceUndoProcedure is the procedure name of the MailService's Undo RPC.
+	MailServiceUndoProcedure = "/inbie.v1.MailService/Undo"
+	// MailServiceSendProcedure is the procedure name of the MailService's Send RPC.
+	MailServiceSendProcedure = "/inbie.v1.MailService/Send"
+	// MailServiceCancelSendProcedure is the procedure name of the MailService's CancelSend RPC.
+	MailServiceCancelSendProcedure = "/inbie.v1.MailService/CancelSend"
 )
 
 var (
@@ -54,6 +71,62 @@ var (
 			Procedure:  MailServiceSuggestSearchProcedure,
 		}
 	})
+	mailServiceGetUnreadCountsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_inbie_v1_mail_proto.Services().ByName("MailService").Methods().ByName("GetUnreadCounts"),
+			Procedure:  MailServiceGetUnreadCountsProcedure,
+		}
+	})
+	mailServiceSetSeenSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_inbie_v1_mail_proto.Services().ByName("MailService").Methods().ByName("SetSeen"),
+			Procedure:  MailServiceSetSeenProcedure,
+		}
+	})
+	mailServiceSetFlaggedSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_inbie_v1_mail_proto.Services().ByName("MailService").Methods().ByName("SetFlagged"),
+			Procedure:  MailServiceSetFlaggedProcedure,
+		}
+	})
+	mailServiceArchiveSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_inbie_v1_mail_proto.Services().ByName("MailService").Methods().ByName("Archive"),
+			Procedure:  MailServiceArchiveProcedure,
+		}
+	})
+	mailServiceDeleteSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_inbie_v1_mail_proto.Services().ByName("MailService").Methods().ByName("Delete"),
+			Procedure:  MailServiceDeleteProcedure,
+		}
+	})
+	mailServiceUndoSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_inbie_v1_mail_proto.Services().ByName("MailService").Methods().ByName("Undo"),
+			Procedure:  MailServiceUndoProcedure,
+		}
+	})
+	mailServiceSendSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_inbie_v1_mail_proto.Services().ByName("MailService").Methods().ByName("Send"),
+			Procedure:  MailServiceSendProcedure,
+		}
+	})
+	mailServiceCancelSendSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_inbie_v1_mail_proto.Services().ByName("MailService").Methods().ByName("CancelSend"),
+			Procedure:  MailServiceCancelSendProcedure,
+		}
+	})
 )
 
 // MailServiceClient is a client for the inbie.v1.MailService service.
@@ -66,6 +139,28 @@ type MailServiceClient interface {
 	GetThread(context.Context, *v1.GetThreadRequest) (*v1.GetThreadResponse, error)
 	// SuggestSearch suggests ways to complete the last term of the search bar.
 	SuggestSearch(context.Context, *v1.SuggestSearchRequest) (*v1.SuggestSearchResponse, error)
+	// GetUnreadCounts returns how many threads with unread mail each view of the sidebar
+	// holds.
+	GetUnreadCounts(context.Context, *v1.GetUnreadCountsRequest) (*v1.GetUnreadCountsResponse, error)
+	// SetSeen marks threads read or unread. Read covers every message of a thread; unread
+	// marks its newest received message.
+	SetSeen(context.Context, *v1.SetSeenRequest) (*v1.SetSeenResponse, error)
+	// SetFlagged flags the newest received message of each thread, or unflags every
+	// message of the threads.
+	SetFlagged(context.Context, *v1.SetFlaggedRequest) (*v1.SetFlaggedResponse, error)
+	// Archive takes the threads' messages out of the inbox.
+	Archive(context.Context, *v1.ArchiveRequest) (*v1.ArchiveResponse, error)
+	// Delete moves the threads' messages outside the trash to the trash.
+	Delete(context.Context, *v1.DeleteRequest) (*v1.DeleteResponse, error)
+	// Undo puts the messages of an Archive or a Delete back where they were.
+	Undo(context.Context, *v1.UndoRequest) (*v1.UndoResponse, error)
+	// Send puts a message in the outbox, where it waits for the send delay before it
+	// leaves. It fails with FAILED_PRECONDITION when From is not an account's own address,
+	// or when a reply answers mail that came to another address.
+	Send(context.Context, *v1.SendRequest) (*v1.SendResponse, error)
+	// CancelSend takes a message out of the outbox before it leaves. It fails with
+	// FAILED_PRECONDITION once the message is being sent, and with NOT_FOUND after.
+	CancelSend(context.Context, *v1.CancelSendRequest) (*v1.CancelSendResponse, error)
 }
 
 // NewMailServiceClient constructs a client for the inbie.v1.MailService service. Multiple service
@@ -84,6 +179,28 @@ type MailServiceHandler interface {
 	GetThread(context.Context, *v1.GetThreadRequest) (*v1.GetThreadResponse, error)
 	// SuggestSearch suggests ways to complete the last term of the search bar.
 	SuggestSearch(context.Context, *v1.SuggestSearchRequest) (*v1.SuggestSearchResponse, error)
+	// GetUnreadCounts returns how many threads with unread mail each view of the sidebar
+	// holds.
+	GetUnreadCounts(context.Context, *v1.GetUnreadCountsRequest) (*v1.GetUnreadCountsResponse, error)
+	// SetSeen marks threads read or unread. Read covers every message of a thread; unread
+	// marks its newest received message.
+	SetSeen(context.Context, *v1.SetSeenRequest) (*v1.SetSeenResponse, error)
+	// SetFlagged flags the newest received message of each thread, or unflags every
+	// message of the threads.
+	SetFlagged(context.Context, *v1.SetFlaggedRequest) (*v1.SetFlaggedResponse, error)
+	// Archive takes the threads' messages out of the inbox.
+	Archive(context.Context, *v1.ArchiveRequest) (*v1.ArchiveResponse, error)
+	// Delete moves the threads' messages outside the trash to the trash.
+	Delete(context.Context, *v1.DeleteRequest) (*v1.DeleteResponse, error)
+	// Undo puts the messages of an Archive or a Delete back where they were.
+	Undo(context.Context, *v1.UndoRequest) (*v1.UndoResponse, error)
+	// Send puts a message in the outbox, where it waits for the send delay before it
+	// leaves. It fails with FAILED_PRECONDITION when From is not an account's own address,
+	// or when a reply answers mail that came to another address.
+	Send(context.Context, *v1.SendRequest) (*v1.SendResponse, error)
+	// CancelSend takes a message out of the outbox before it leaves. It fails with
+	// FAILED_PRECONDITION once the message is being sent, and with NOT_FOUND after.
+	CancelSend(context.Context, *v1.CancelSendRequest) (*v1.CancelSendResponse, error)
 }
 
 // RegisterMailServiceHandler registers svc as the inbie.v1.MailService implementation on server.
@@ -93,6 +210,14 @@ func RegisterMailServiceHandler(server *connect.Server, svc MailServiceHandler) 
 		connect.Method{Spec: mailServiceListThreadsSpec(), Handler: adapter.listThreads},
 		connect.Method{Spec: mailServiceGetThreadSpec(), Handler: adapter.getThread},
 		connect.Method{Spec: mailServiceSuggestSearchSpec(), Handler: adapter.suggestSearch},
+		connect.Method{Spec: mailServiceGetUnreadCountsSpec(), Handler: adapter.getUnreadCounts},
+		connect.Method{Spec: mailServiceSetSeenSpec(), Handler: adapter.setSeen},
+		connect.Method{Spec: mailServiceSetFlaggedSpec(), Handler: adapter.setFlagged},
+		connect.Method{Spec: mailServiceArchiveSpec(), Handler: adapter.archive},
+		connect.Method{Spec: mailServiceDeleteSpec(), Handler: adapter.delete},
+		connect.Method{Spec: mailServiceUndoSpec(), Handler: adapter.undo},
+		connect.Method{Spec: mailServiceSendSpec(), Handler: adapter.send},
+		connect.Method{Spec: mailServiceCancelSendSpec(), Handler: adapter.cancelSend},
 	)
 }
 
@@ -109,6 +234,38 @@ func (UnimplementedMailServiceHandler) GetThread(context.Context, *v1.GetThreadR
 
 func (UnimplementedMailServiceHandler) SuggestSearch(context.Context, *v1.SuggestSearchRequest) (*v1.SuggestSearchResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.SuggestSearch is not implemented")
+}
+
+func (UnimplementedMailServiceHandler) GetUnreadCounts(context.Context, *v1.GetUnreadCountsRequest) (*v1.GetUnreadCountsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.GetUnreadCounts is not implemented")
+}
+
+func (UnimplementedMailServiceHandler) SetSeen(context.Context, *v1.SetSeenRequest) (*v1.SetSeenResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.SetSeen is not implemented")
+}
+
+func (UnimplementedMailServiceHandler) SetFlagged(context.Context, *v1.SetFlaggedRequest) (*v1.SetFlaggedResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.SetFlagged is not implemented")
+}
+
+func (UnimplementedMailServiceHandler) Archive(context.Context, *v1.ArchiveRequest) (*v1.ArchiveResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.Archive is not implemented")
+}
+
+func (UnimplementedMailServiceHandler) Delete(context.Context, *v1.DeleteRequest) (*v1.DeleteResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.Delete is not implemented")
+}
+
+func (UnimplementedMailServiceHandler) Undo(context.Context, *v1.UndoRequest) (*v1.UndoResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.Undo is not implemented")
+}
+
+func (UnimplementedMailServiceHandler) Send(context.Context, *v1.SendRequest) (*v1.SendResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.Send is not implemented")
+}
+
+func (UnimplementedMailServiceHandler) CancelSend(context.Context, *v1.CancelSendRequest) (*v1.CancelSendResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.CancelSend is not implemented")
 }
 
 type mailServiceClient struct {
@@ -134,6 +291,70 @@ func (c *mailServiceClient) GetThread(ctx context.Context, req *v1.GetThreadRequ
 func (c *mailServiceClient) SuggestSearch(ctx context.Context, req *v1.SuggestSearchRequest) (*v1.SuggestSearchResponse, error) {
 	var res v1.SuggestSearchResponse
 	if err := c.client.CallUnary(ctx, mailServiceSuggestSearchSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *mailServiceClient) GetUnreadCounts(ctx context.Context, req *v1.GetUnreadCountsRequest) (*v1.GetUnreadCountsResponse, error) {
+	var res v1.GetUnreadCountsResponse
+	if err := c.client.CallUnary(ctx, mailServiceGetUnreadCountsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *mailServiceClient) SetSeen(ctx context.Context, req *v1.SetSeenRequest) (*v1.SetSeenResponse, error) {
+	var res v1.SetSeenResponse
+	if err := c.client.CallUnary(ctx, mailServiceSetSeenSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *mailServiceClient) SetFlagged(ctx context.Context, req *v1.SetFlaggedRequest) (*v1.SetFlaggedResponse, error) {
+	var res v1.SetFlaggedResponse
+	if err := c.client.CallUnary(ctx, mailServiceSetFlaggedSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *mailServiceClient) Archive(ctx context.Context, req *v1.ArchiveRequest) (*v1.ArchiveResponse, error) {
+	var res v1.ArchiveResponse
+	if err := c.client.CallUnary(ctx, mailServiceArchiveSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *mailServiceClient) Delete(ctx context.Context, req *v1.DeleteRequest) (*v1.DeleteResponse, error) {
+	var res v1.DeleteResponse
+	if err := c.client.CallUnary(ctx, mailServiceDeleteSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *mailServiceClient) Undo(ctx context.Context, req *v1.UndoRequest) (*v1.UndoResponse, error) {
+	var res v1.UndoResponse
+	if err := c.client.CallUnary(ctx, mailServiceUndoSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *mailServiceClient) Send(ctx context.Context, req *v1.SendRequest) (*v1.SendResponse, error) {
+	var res v1.SendResponse
+	if err := c.client.CallUnary(ctx, mailServiceSendSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *mailServiceClient) CancelSend(ctx context.Context, req *v1.CancelSendRequest) (*v1.CancelSendResponse, error) {
+	var res v1.CancelSendResponse
+	if err := c.client.CallUnary(ctx, mailServiceCancelSendSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -171,6 +392,102 @@ func (h mailServiceHandler) suggestSearch(ctx context.Context, _ connect.Spec, s
 		return err
 	}
 	res, err := h.svc.SuggestSearch(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h mailServiceHandler) getUnreadCounts(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetUnreadCountsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetUnreadCounts(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h mailServiceHandler) setSeen(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SetSeenRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SetSeen(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h mailServiceHandler) setFlagged(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SetFlaggedRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SetFlagged(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h mailServiceHandler) archive(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ArchiveRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Archive(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h mailServiceHandler) delete(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeleteRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Delete(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h mailServiceHandler) undo(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UndoRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Undo(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h mailServiceHandler) send(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SendRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Send(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h mailServiceHandler) cancelSend(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CancelSendRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CancelSend(ctx, &req)
 	if err != nil {
 		return err
 	}

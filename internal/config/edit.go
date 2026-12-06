@@ -579,6 +579,17 @@ func (d *document) position(section, id, key string) (int, int) {
 	return d.start(t.idRange)
 }
 
+// keyPosition returns where the top-level key starts, or 0, 0 when the file has none.
+func (d *document) keyPosition(key string) (int, int) {
+	for _, k := range d.keys {
+		if !k.header && slices.Equal(k.path, []string{key}) {
+			return d.start(k.ranges[0])
+		}
+	}
+
+	return 0, 0
+}
+
 // start returns the 1-based line and column where r begins.
 func (d *document) start(r unstable.Range) (int, int) {
 	start := d.parser.Shape(r).Start

@@ -96,6 +96,8 @@ type harness struct {
 	mailboxes *sqlite.MailboxStore
 	messages  *sqlite.MessageStore
 	search    *sqlite.SearchStore
+	outbox    *sqlite.OutboxStore
+	smtp      *fakeSMTP
 	account   domain.Account
 	keychain  *passwords
 	dialer    sync.Dialer
@@ -129,6 +131,8 @@ func newHarness(t *testing.T, mailboxes []goimap.ListData) *harness {
 		mailboxes: sqlite.NewMailboxStore(db, gen.Queries{}),
 		messages:  sqlite.NewMessageStore(db, gen.Queries{}),
 		search:    sqlite.NewSearchStore(db),
+		outbox:    sqlite.NewOutboxStore(db, gen.Queries{}),
+		smtp:      &fakeSMTP{},
 	}
 
 	h.account = domain.Account{
@@ -136,6 +140,9 @@ func newHarness(t *testing.T, mailboxes []goimap.ListData) *harness {
 		IMAPHost:     server.Server.Host,
 		IMAPPort:     server.Server.Port,
 		IMAPSecurity: server.Server.Security,
+		SMTPHost:     "smtp.stint.dev",
+		SMTPPort:     465,
+		SMTPSecurity: domain.SMTPSecurityTLS,
 		Username:     imaptest.User,
 		CreatedAt:    time.Now().UTC().Truncate(time.Millisecond),
 	}
@@ -169,7 +176,7 @@ func (h *harness) start(t *testing.T, ctx context.Context, cfg sync.Config, mess
 	require.NoError(t, cfg.Validate())
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	service := sync.New(cfg, logger, h.accounts, h.mailboxes, messages, h.keychain, h.dialer)
+	service := sync.New(cfg, logger, h.accounts, h.mailboxes, messages, h.outbox, h.keychain, h.dialer, h.smtp)
 
 	done := make(chan error, 1)
 	go func() {
@@ -440,6 +447,29 @@ func TestSyncFollowsServerChanges(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return h.count(t, `SELECT count(*) FROM mailboxes`) == 1 && h.count(t, `SELECT count(*) FROM messages`) == 5
 	}, waitFor, 20*time.Millisecond)
+}
+
+func TestBodiesDecodeEachMessageOnItsOwn(t *testing.T) {
+	h := newHarness(t, []goimap.ListData{{Mailbox: "INBOX", Delim: '/'}})
+
+	// Both messages keep their text in part 1, so they are fetched together, the newer
+	// first.
+	plain := "From: bo@stint.dev\r\nSubject: Plain\r\nContent-Type: text/plain; charset=us-ascii\r\n\r\nplainword here\r\n"
+	encoded := "From: cy@stint.dev\r\nSubject: Encoded\r\nContent-Type: text/plain; charset=utf-8\r\n" +
+		"Content-Transfer-Encoding: quoted-printable\r\n\r\nPeace, joy=C2=A0and a ve=\r\nry long line=0A\r\n"
+	h.server.Append(t, "INBOX", []byte(encoded), receivedBase)
+	h.server.Append(t, "INBOX", []byte(plain), receivedBase.Add(time.Minute))
+
+	service, _ := h.start(t, t.Context(), testConfig(), h.messages)
+	sub := service.Subscribe(t.Context())
+	waitForPhase(t, sub, sync.PhaseIdle)
+
+	m, ok := h.messageAt(t, "INBOX", 1)
+	require.True(t, ok)
+
+	var text string
+	require.NoError(t, h.reader.QueryRowContext(t.Context(), `SELECT text FROM message_bodies WHERE message_rowid = ?`, m.ID).Scan(&text))
+	assert.Equal(t, "Peace, joy\u00a0and a very long line", text)
 }
 
 func TestIdlePicksUpNewMail(t *testing.T) {

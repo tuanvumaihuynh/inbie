@@ -91,8 +91,9 @@ type Message struct {
 
 // MessageFlags are the IMAP flags Inbie keeps.
 type MessageFlags struct {
-	Seen    bool
-	Flagged bool
+	Seen     bool
+	Flagged  bool
+	Answered bool
 }
 
 // FromText returns the senders' names and addresses, as search indexes them.

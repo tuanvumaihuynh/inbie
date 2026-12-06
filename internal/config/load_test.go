@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -247,4 +248,21 @@ func TestLoadReportsWrongTypesInTheFilesTerms(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLoadSendDelay(t *testing.T) {
+	cfg, problems := config.Load([]byte("send_delay = 5\n\n[spaces.work]\ncolor = \"blue\"\naliases = [\"a@b.co\"]\n"))
+	require.Empty(t, problems)
+	require.Equal(t, 5*time.Second, cfg.SendDelayOrDefault())
+
+	cfg, problems = config.Load(nil)
+	require.Empty(t, problems)
+	require.Equal(t, 10*time.Second, cfg.SendDelayOrDefault())
+
+	_, problems = config.Load([]byte("send_delay = 90\n"))
+	require.Equal(t, []config.Problem{{Severity: config.SeverityError, Line: 1, Column: 1, Message: "send_delay must be between 0 and 60 seconds"}}, problems)
+
+	_, problems = config.Load([]byte("send_delay = \"10s\"\n"))
+	require.Len(t, problems, 1)
+	require.Equal(t, "send_delay must be a whole number of seconds", problems[0].Message)
 }

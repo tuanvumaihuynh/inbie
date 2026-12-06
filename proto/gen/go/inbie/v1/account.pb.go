@@ -71,7 +71,57 @@ func (ImapSecurity) EnumDescriptor() ([]byte, []int) {
 	return file_inbie_v1_account_proto_rawDescGZIP(), []int{0}
 }
 
-// Account is one IMAP login. Its ID is a decimal integer.
+type SmtpSecurity int32
+
+const (
+	SmtpSecurity_SMTP_SECURITY_UNSPECIFIED SmtpSecurity = 0
+	SmtpSecurity_SMTP_SECURITY_TLS         SmtpSecurity = 1
+	SmtpSecurity_SMTP_SECURITY_STARTTLS    SmtpSecurity = 2
+)
+
+// Enum value maps for SmtpSecurity.
+var (
+	SmtpSecurity_name = map[int32]string{
+		0: "SMTP_SECURITY_UNSPECIFIED",
+		1: "SMTP_SECURITY_TLS",
+		2: "SMTP_SECURITY_STARTTLS",
+	}
+	SmtpSecurity_value = map[string]int32{
+		"SMTP_SECURITY_UNSPECIFIED": 0,
+		"SMTP_SECURITY_TLS":         1,
+		"SMTP_SECURITY_STARTTLS":    2,
+	}
+)
+
+func (x SmtpSecurity) Enum() *SmtpSecurity {
+	p := new(SmtpSecurity)
+	*p = x
+	return p
+}
+
+func (x SmtpSecurity) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SmtpSecurity) Descriptor() protoreflect.EnumDescriptor {
+	return file_inbie_v1_account_proto_enumTypes[1].Descriptor()
+}
+
+func (SmtpSecurity) Type() protoreflect.EnumType {
+	return &file_inbie_v1_account_proto_enumTypes[1]
+}
+
+func (x SmtpSecurity) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SmtpSecurity.Descriptor instead.
+func (SmtpSecurity) EnumDescriptor() ([]byte, []int) {
+	return file_inbie_v1_account_proto_rawDescGZIP(), []int{1}
+}
+
+// Account is one IMAP login, and the SMTP server that sends its mail with the same
+// username and password. Its ID is a decimal integer.
 type Account struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -81,6 +131,9 @@ type Account struct {
 	ImapSecurity  ImapSecurity           `protobuf:"varint,5,opt,name=imap_security,json=imapSecurity,proto3,enum=inbie.v1.ImapSecurity" json:"imap_security,omitempty"`
 	Username      string                 `protobuf:"bytes,6,opt,name=username,proto3" json:"username,omitempty"`
 	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	SmtpHost      string                 `protobuf:"bytes,8,opt,name=smtp_host,json=smtpHost,proto3" json:"smtp_host,omitempty"`
+	SmtpPort      int32                  `protobuf:"varint,9,opt,name=smtp_port,json=smtpPort,proto3" json:"smtp_port,omitempty"`
+	SmtpSecurity  SmtpSecurity           `protobuf:"varint,10,opt,name=smtp_security,json=smtpSecurity,proto3,enum=inbie.v1.SmtpSecurity" json:"smtp_security,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -162,6 +215,27 @@ func (x *Account) GetCreatedAt() *timestamppb.Timestamp {
 		return x.CreatedAt
 	}
 	return nil
+}
+
+func (x *Account) GetSmtpHost() string {
+	if x != nil {
+		return x.SmtpHost
+	}
+	return ""
+}
+
+func (x *Account) GetSmtpPort() int32 {
+	if x != nil {
+		return x.SmtpPort
+	}
+	return 0
+}
+
+func (x *Account) GetSmtpSecurity() SmtpSecurity {
+	if x != nil {
+		return x.SmtpSecurity
+	}
+	return SmtpSecurity_SMTP_SECURITY_UNSPECIFIED
 }
 
 type ListAccountsRequest struct {
@@ -254,6 +328,9 @@ type AddAccountRequest struct {
 	ImapSecurity  ImapSecurity           `protobuf:"varint,4,opt,name=imap_security,json=imapSecurity,proto3,enum=inbie.v1.ImapSecurity" json:"imap_security,omitempty"`
 	Username      string                 `protobuf:"bytes,5,opt,name=username,proto3" json:"username,omitempty"`
 	Password      string                 `protobuf:"bytes,6,opt,name=password,proto3" json:"password,omitempty"`
+	SmtpHost      string                 `protobuf:"bytes,7,opt,name=smtp_host,json=smtpHost,proto3" json:"smtp_host,omitempty"`
+	SmtpPort      int32                  `protobuf:"varint,8,opt,name=smtp_port,json=smtpPort,proto3" json:"smtp_port,omitempty"`
+	SmtpSecurity  SmtpSecurity           `protobuf:"varint,9,opt,name=smtp_security,json=smtpSecurity,proto3,enum=inbie.v1.SmtpSecurity" json:"smtp_security,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -328,6 +405,27 @@ func (x *AddAccountRequest) GetPassword() string {
 		return x.Password
 	}
 	return ""
+}
+
+func (x *AddAccountRequest) GetSmtpHost() string {
+	if x != nil {
+		return x.SmtpHost
+	}
+	return ""
+}
+
+func (x *AddAccountRequest) GetSmtpPort() int32 {
+	if x != nil {
+		return x.SmtpPort
+	}
+	return 0
+}
+
+func (x *AddAccountRequest) GetSmtpSecurity() SmtpSecurity {
+	if x != nil {
+		return x.SmtpSecurity
+	}
+	return SmtpSecurity_SMTP_SECURITY_UNSPECIFIED
 }
 
 type AddAccountResponse struct {
@@ -458,7 +556,7 @@ var File_inbie_v1_account_proto protoreflect.FileDescriptor
 
 const file_inbie_v1_account_proto_rawDesc = "" +
 	"\n" +
-	"\x16inbie/v1/account.proto\x12\binbie.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xfd\x01\n" +
+	"\x16inbie/v1/account.proto\x12\binbie.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf4\x02\n" +
 	"\aAccount\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05email\x18\x02 \x01(\tR\x05email\x12\x1b\n" +
@@ -467,17 +565,24 @@ const file_inbie_v1_account_proto_rawDesc = "" +
 	"\rimap_security\x18\x05 \x01(\x0e2\x16.inbie.v1.ImapSecurityR\fimapSecurity\x12\x1a\n" +
 	"\busername\x18\x06 \x01(\tR\busername\x129\n" +
 	"\n" +
-	"created_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\x15\n" +
+	"created_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x1b\n" +
+	"\tsmtp_host\x18\b \x01(\tR\bsmtpHost\x12\x1b\n" +
+	"\tsmtp_port\x18\t \x01(\x05R\bsmtpPort\x12;\n" +
+	"\rsmtp_security\x18\n" +
+	" \x01(\x0e2\x16.inbie.v1.SmtpSecurityR\fsmtpSecurity\"\x15\n" +
 	"\x13ListAccountsRequest\"E\n" +
 	"\x14ListAccountsResponse\x12-\n" +
-	"\baccounts\x18\x01 \x03(\v2\x11.inbie.v1.AccountR\baccounts\"\xd8\x01\n" +
+	"\baccounts\x18\x01 \x03(\v2\x11.inbie.v1.AccountR\baccounts\"\xcf\x02\n" +
 	"\x11AddAccountRequest\x12\x14\n" +
 	"\x05email\x18\x01 \x01(\tR\x05email\x12\x1b\n" +
 	"\timap_host\x18\x02 \x01(\tR\bimapHost\x12\x1b\n" +
 	"\timap_port\x18\x03 \x01(\x05R\bimapPort\x12;\n" +
 	"\rimap_security\x18\x04 \x01(\x0e2\x16.inbie.v1.ImapSecurityR\fimapSecurity\x12\x1a\n" +
 	"\busername\x18\x05 \x01(\tR\busername\x12\x1a\n" +
-	"\bpassword\x18\x06 \x01(\tR\bpassword\"A\n" +
+	"\bpassword\x18\x06 \x01(\tR\bpassword\x12\x1b\n" +
+	"\tsmtp_host\x18\a \x01(\tR\bsmtpHost\x12\x1b\n" +
+	"\tsmtp_port\x18\b \x01(\x05R\bsmtpPort\x12;\n" +
+	"\rsmtp_security\x18\t \x01(\x0e2\x16.inbie.v1.SmtpSecurityR\fsmtpSecurity\"A\n" +
 	"\x12AddAccountResponse\x12+\n" +
 	"\aaccount\x18\x01 \x01(\v2\x11.inbie.v1.AccountR\aaccount\"&\n" +
 	"\x14RemoveAccountRequest\x12\x0e\n" +
@@ -486,7 +591,11 @@ const file_inbie_v1_account_proto_rawDesc = "" +
 	"\fImapSecurity\x12\x1d\n" +
 	"\x19IMAP_SECURITY_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11IMAP_SECURITY_TLS\x10\x01\x12\x1a\n" +
-	"\x16IMAP_SECURITY_STARTTLS\x10\x022\xfa\x01\n" +
+	"\x16IMAP_SECURITY_STARTTLS\x10\x02*`\n" +
+	"\fSmtpSecurity\x12\x1d\n" +
+	"\x19SMTP_SECURITY_UNSPECIFIED\x10\x00\x12\x15\n" +
+	"\x11SMTP_SECURITY_TLS\x10\x01\x12\x1a\n" +
+	"\x16SMTP_SECURITY_STARTTLS\x10\x022\xfa\x01\n" +
 	"\x0eAccountService\x12M\n" +
 	"\fListAccounts\x12\x1d.inbie.v1.ListAccountsRequest\x1a\x1e.inbie.v1.ListAccountsResponse\x12G\n" +
 	"\n" +
@@ -506,36 +615,39 @@ func file_inbie_v1_account_proto_rawDescGZIP() []byte {
 	return file_inbie_v1_account_proto_rawDescData
 }
 
-var file_inbie_v1_account_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_inbie_v1_account_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
 var file_inbie_v1_account_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_inbie_v1_account_proto_goTypes = []any{
 	(ImapSecurity)(0),             // 0: inbie.v1.ImapSecurity
-	(*Account)(nil),               // 1: inbie.v1.Account
-	(*ListAccountsRequest)(nil),   // 2: inbie.v1.ListAccountsRequest
-	(*ListAccountsResponse)(nil),  // 3: inbie.v1.ListAccountsResponse
-	(*AddAccountRequest)(nil),     // 4: inbie.v1.AddAccountRequest
-	(*AddAccountResponse)(nil),    // 5: inbie.v1.AddAccountResponse
-	(*RemoveAccountRequest)(nil),  // 6: inbie.v1.RemoveAccountRequest
-	(*RemoveAccountResponse)(nil), // 7: inbie.v1.RemoveAccountResponse
-	(*timestamppb.Timestamp)(nil), // 8: google.protobuf.Timestamp
+	(SmtpSecurity)(0),             // 1: inbie.v1.SmtpSecurity
+	(*Account)(nil),               // 2: inbie.v1.Account
+	(*ListAccountsRequest)(nil),   // 3: inbie.v1.ListAccountsRequest
+	(*ListAccountsResponse)(nil),  // 4: inbie.v1.ListAccountsResponse
+	(*AddAccountRequest)(nil),     // 5: inbie.v1.AddAccountRequest
+	(*AddAccountResponse)(nil),    // 6: inbie.v1.AddAccountResponse
+	(*RemoveAccountRequest)(nil),  // 7: inbie.v1.RemoveAccountRequest
+	(*RemoveAccountResponse)(nil), // 8: inbie.v1.RemoveAccountResponse
+	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
 }
 var file_inbie_v1_account_proto_depIdxs = []int32{
-	0, // 0: inbie.v1.Account.imap_security:type_name -> inbie.v1.ImapSecurity
-	8, // 1: inbie.v1.Account.created_at:type_name -> google.protobuf.Timestamp
-	1, // 2: inbie.v1.ListAccountsResponse.accounts:type_name -> inbie.v1.Account
-	0, // 3: inbie.v1.AddAccountRequest.imap_security:type_name -> inbie.v1.ImapSecurity
-	1, // 4: inbie.v1.AddAccountResponse.account:type_name -> inbie.v1.Account
-	2, // 5: inbie.v1.AccountService.ListAccounts:input_type -> inbie.v1.ListAccountsRequest
-	4, // 6: inbie.v1.AccountService.AddAccount:input_type -> inbie.v1.AddAccountRequest
-	6, // 7: inbie.v1.AccountService.RemoveAccount:input_type -> inbie.v1.RemoveAccountRequest
-	3, // 8: inbie.v1.AccountService.ListAccounts:output_type -> inbie.v1.ListAccountsResponse
-	5, // 9: inbie.v1.AccountService.AddAccount:output_type -> inbie.v1.AddAccountResponse
-	7, // 10: inbie.v1.AccountService.RemoveAccount:output_type -> inbie.v1.RemoveAccountResponse
-	8, // [8:11] is the sub-list for method output_type
-	5, // [5:8] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	0,  // 0: inbie.v1.Account.imap_security:type_name -> inbie.v1.ImapSecurity
+	9,  // 1: inbie.v1.Account.created_at:type_name -> google.protobuf.Timestamp
+	1,  // 2: inbie.v1.Account.smtp_security:type_name -> inbie.v1.SmtpSecurity
+	2,  // 3: inbie.v1.ListAccountsResponse.accounts:type_name -> inbie.v1.Account
+	0,  // 4: inbie.v1.AddAccountRequest.imap_security:type_name -> inbie.v1.ImapSecurity
+	1,  // 5: inbie.v1.AddAccountRequest.smtp_security:type_name -> inbie.v1.SmtpSecurity
+	2,  // 6: inbie.v1.AddAccountResponse.account:type_name -> inbie.v1.Account
+	3,  // 7: inbie.v1.AccountService.ListAccounts:input_type -> inbie.v1.ListAccountsRequest
+	5,  // 8: inbie.v1.AccountService.AddAccount:input_type -> inbie.v1.AddAccountRequest
+	7,  // 9: inbie.v1.AccountService.RemoveAccount:input_type -> inbie.v1.RemoveAccountRequest
+	4,  // 10: inbie.v1.AccountService.ListAccounts:output_type -> inbie.v1.ListAccountsResponse
+	6,  // 11: inbie.v1.AccountService.AddAccount:output_type -> inbie.v1.AddAccountResponse
+	8,  // 12: inbie.v1.AccountService.RemoveAccount:output_type -> inbie.v1.RemoveAccountResponse
+	10, // [10:13] is the sub-list for method output_type
+	7,  // [7:10] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_inbie_v1_account_proto_init() }
@@ -548,7 +660,7 @@ func file_inbie_v1_account_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_inbie_v1_account_proto_rawDesc), len(file_inbie_v1_account_proto_rawDesc)),
-			NumEnums:      1,
+			NumEnums:      2,
 			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   1,

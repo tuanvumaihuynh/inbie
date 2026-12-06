@@ -57,6 +57,29 @@ func (q *Queries) MailboxDelete(ctx context.Context, db DBTX, id int64) (int64, 
 	return result.RowsAffected()
 }
 
+const mailboxGetByID = `-- name: MailboxGetByID :one
+SELECT id, account_id, path, role, uid_validity, uid_next, highest_modseq, oldest_synced_uid, synced_at
+FROM mailboxes
+WHERE id = ?1
+`
+
+func (q *Queries) MailboxGetByID(ctx context.Context, db DBTX, id int64) (Mailbox, error) {
+	row := db.QueryRowContext(ctx, mailboxGetByID, id)
+	var i Mailbox
+	err := row.Scan(
+		&i.ID,
+		&i.AccountID,
+		&i.Path,
+		&i.Role,
+		&i.UidValidity,
+		&i.UidNext,
+		&i.HighestModseq,
+		&i.OldestSyncedUid,
+		&i.SyncedAt,
+	)
+	return i, err
+}
+
 const mailboxListByAccount = `-- name: MailboxListByAccount :many
 SELECT id, account_id, path, role, uid_validity, uid_next, highest_modseq, oldest_synced_uid, synced_at
 FROM mailboxes
