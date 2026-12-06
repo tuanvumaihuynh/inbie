@@ -11,6 +11,17 @@ extension Address {
         return !addresses.isEmpty && addresses.count == entries.count ? addresses : nil
     }
 
+    /// The recipients as `list(typed:)` reads them back.
+    static func typedList(_ addresses: [Address]) -> String {
+        addresses.map { address in
+            guard let name = address.name, !name.contains(where: { ",<>".contains($0) }) else {
+                return address.email
+            }
+            return "\(name) <\(address.email)>"
+        }
+        .joined(separator: ", ")
+    }
+
     /// One recipient, as `a@b.test` or `Name <a@b.test>`.
     private init?(typed entry: String) {
         var name: String?

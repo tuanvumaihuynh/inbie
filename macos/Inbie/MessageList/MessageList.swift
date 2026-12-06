@@ -13,10 +13,17 @@ struct MessageList: View {
                 }
             }
             .safeAreaBar(edge: .top) {
-                LabelTabs(model: model)
+                if model.capabilities.contains(.labels) {
+                    LabelTabs(model: model)
+                }
+            }
+            .safeAreaBar(edge: .bottom) {
+                if !model.outboxProblems.isEmpty {
+                    OutboxBar(model: model, messages: model.outboxProblems)
+                }
             }
             .navigationTitle(model.scope.title(among: model.spaces))
-            .navigationSubtitle(ListSubtitle.text(for: model.rows))
+            .navigationSubtitle(ListSubtitle.text(for: model.rows, hasMore: model.hasMoreRows))
             .toolbar {
                 if let space = model.spaces.first(where: { model.scope == .space($0.id) }) {
                     ToolbarItem(placement: .navigation) {

@@ -4,6 +4,10 @@ import SwiftUI
 struct CollapsedMessage: View {
     let message: Message
     let date: String
+    /// Whether you wrote the message, which gets a rule in this color.
+    let isSent: Bool
+    /// The color of the rule beside a message you sent.
+    let ruleColor: Color
     let expand: () -> Void
 
     var body: some View {
@@ -19,11 +23,17 @@ struct CollapsedMessage: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text(date)
-                    .font(.callout)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if isSent {
+                        SentCaption()
+                    }
+                    Text(date)
+                        .font(.callout)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
             }
+            .modifier(SentRule(isShown: isSent, color: ruleColor))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

@@ -18,6 +18,7 @@ struct MainView: View {
                 .navigationSplitViewColumnWidth(min: 400, ideal: 696)
         }
         .searchable(text: $model.searchText, placement: .toolbar, prompt: "Search")
+        .onSubmit(of: .search, model.searchServers)
         .defaultFocus($isSidebarFocused, true)
         .frame(minWidth: 900, minHeight: 520)
         .overlay(alignment: .bottom) {
@@ -37,6 +38,9 @@ struct MainView: View {
         }
         .task {
             await model.followChanges()
+        }
+        .task {
+            await model.followOutbox()
         }
         .task(id: model.query) {
             await model.reload()

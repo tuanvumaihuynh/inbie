@@ -7,11 +7,10 @@ struct Reader: View {
         // The toolbar hangs on a view that stays while the content changes.
         ZStack {
             if let thread = model.thread {
-                let spaceID = thread.spaceID(among: model.spaces)
                 ThreadReader(
                     model: model,
                     thread: thread,
-                    space: model.spaces.first { $0.id == spaceID },
+                    space: model.space(of: thread),
                     identities: model.identities
                 )
                 .id(thread.id)

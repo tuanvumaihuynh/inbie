@@ -85,19 +85,25 @@ struct MailCommands: Commands {
             }
             .keyboardShortcut("l", modifiers: [.shift, .command])
             .disabled(target == nil)
-            Divider()
-            Menu("Move to Space") {
-                if let target {
-                    SpaceMenuItems(model: model, spaces: content.spaces, target: target)
-                }
+            if !content.capabilities.isDisjoint(with: [.spaceMoves, .labels]) {
+                Divider()
             }
-            .disabled(target == nil)
-            Menu("Labels") {
-                if let target {
-                    LabelMenuItems(model: model, labels: content.labels, target: target)
+            if content.capabilities.contains(.spaceMoves) {
+                Menu("Move to Space") {
+                    if let target {
+                        SpaceMenuItems(model: model, spaces: content.spaces, target: target)
+                    }
                 }
+                .disabled(target == nil)
             }
-            .disabled(target == nil)
+            if content.capabilities.contains(.labels) {
+                Menu("Labels") {
+                    if let target {
+                        LabelMenuItems(model: model, labels: content.labels, target: target)
+                    }
+                }
+                .disabled(target == nil)
+            }
             Divider()
             Button("Copy for Agent", action: model.copyForAgent)
                 .keyboardShortcut("c", modifiers: [.shift, .command])

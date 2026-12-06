@@ -22,6 +22,7 @@ let package = Package(
         .target(
             name: "InbieKit",
             dependencies: [
+                "InbieMail",
                 .product(name: "Connect", package: "connect-swift"),
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "NIOHTTP1", package: "swift-nio"),
@@ -33,6 +34,7 @@ let package = Package(
             name: "InbieKitTests",
             dependencies: [
                 "InbieKit",
+                "InbieMail",
                 .product(name: "Connect", package: "connect-swift"),
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "NIOHTTP1", package: "swift-nio"),

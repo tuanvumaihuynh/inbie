@@ -12,6 +12,7 @@ struct ThreadReader: View {
 
     var body: some View {
         let dates = MailDateText()
+        let ruleColor = space?.color.tint ?? .accentColor
         let replyDraft = model.replyDraft.flatMap { $0.threadID == thread.id ? $0 : nil }
         ScrollViewReader { scroll in
             ScrollView {
@@ -30,10 +31,17 @@ struct ThreadReader: View {
                             MessageBlock(
                                 message: message,
                                 date: dates.long(message.date),
-                                recipients: RecipientLine(message, identities: identities, space: space)
+                                recipients: RecipientLine(message, identities: identities, space: space),
+                                isSent: message.isWritten(byOneOf: identities),
+                                ruleColor: ruleColor
                             )
                         } else {
-                            CollapsedMessage(message: message, date: dates.short(message.date)) {
+                            CollapsedMessage(
+                                message: message,
+                                date: dates.short(message.date),
+                                isSent: message.isWritten(byOneOf: identities),
+                                ruleColor: ruleColor
+                            ) {
                                 expandedIDs.insert(message.id)
                             }
                         }

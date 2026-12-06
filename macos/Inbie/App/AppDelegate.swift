@@ -1,8 +1,19 @@
 import AppKit
+import InbieKit
+import InbieMail
+import InbieMailMock
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = CoreModel()
+    let settings = SettingsNavigation()
+    private(set) lazy var mail = MailModel(store: makeMailStore())
+    // The mail window lists the accounts' addresses and mail, so it reads them again.
+    private(set) lazy var accounts = AccountsModel(client: model.client) { [weak self] in
+        Task {
+            await self?.mail.reload()
+        }
+    }
     private var isQuitting = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -23,5 +34,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         return .terminateLater
+    }
+
+    private func makeMailStore() -> any MailStore {
+        #if DEBUG
+            // `-InbieMockStore YES` shows made-up mail, to try the app without real mail.
+            if UserDefaults.standard.bool(forKey: "InbieMockStore") {
+                return MockMailStore(sendDelay: .seconds(10))
+            }
+        #endif
+        return ConnectMailStore(client: model.client)
     }
 }

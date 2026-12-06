@@ -19,6 +19,7 @@ extension MailFixtures {
                         subject: "Planning notes for next sprint",
                         date: ago(1440),
                         isSeen: true,
+                        isAnswered: true,
                         mailbox: .inbox,
                         labelIDs: ["people", "sprint"],
                         body: .plain("Here are the notes from planning. We agreed to take the export work first.")
@@ -73,12 +74,25 @@ extension MailFixtures {
                         subject: "Photos from the lake weekend",
                         date: ago(1800),
                         isSeen: true,
+                        isAnswered: true,
                         mailbox: .inbox,
                         labelIDs: ["people"],
                         body: .plain(
                             "I put the photos from the lake in the shared folder. The one with the canoe is my favorite."
                         )
-                    )
+                    ),
+                    Message(
+                        id: "personal-trip-2",
+                        threadID: "personal-trip",
+                        from: Address(name: "John Doe", email: "john@example.com"),
+                        to: [Address(name: "Jane Smith", email: "jane.smith@example.org")],
+                        deliveredTo: "john@example.com",
+                        subject: "Re: Photos from the lake weekend",
+                        date: ago(1770),
+                        isSeen: true,
+                        mailbox: .sent,
+                        body: .plain("These are lovely. I am printing the canoe one.")
+                    ),
                 ]
             ),
             thread(
@@ -167,6 +181,7 @@ extension MailFixtures {
                         subject: "Feature idea: focus presets",
                         date: ago(5760),
                         isSeen: true,
+                        isAnswered: true,
                         mailbox: .inbox,
                         labelIDs: ["people", "support"],
                         body: .plain(

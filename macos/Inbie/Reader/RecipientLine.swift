@@ -7,7 +7,8 @@ struct RecipientLine {
     init(_ message: Message, identities: [Identity], space: Space?) {
         let parts: [String?]
         // A sent message or a draft carries its own From as `deliveredTo`, so show who it goes to.
-        if message.mailbox == .sent || message.mailbox == .drafts {
+        // Mail whose receiving address is unknown shows its To as well.
+        if message.mailbox == .sent || message.mailbox == .drafts || message.deliveredTo.isEmpty {
             addresses = message.to.map(\.email).joined(separator: ", ")
             parts = [space?.name]
         } else {

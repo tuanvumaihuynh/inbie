@@ -2,20 +2,28 @@ import Foundation
 import InbieMail
 
 public actor MockMailStore: MailStore {
+    public nonisolated let capabilities: MailStoreCapabilities = [.labels, .spaceMoves]
+
     private var storedSpaces: [Space]
     private let storedLabels: [MailLabel]
     private let storedIdentities: [Identity]
     private var storedThreads: [MailThread.ID: MailThread]
     private let now: Date
     private let createdAt = Date.now
-    private let broadcaster = ChangeBroadcaster()
+    private let sendDelay: Duration
+    private var pendingSends: [PendingSend] = []
+    private let changeBroadcaster = Broadcaster<Void>()
+    private let outboxBroadcaster = Broadcaster<[OutboxMessage]>(replaying: [])
 
     private var matcher: ThreadMatcher {
         ThreadMatcher(spaces: storedSpaces, labels: storedLabels)
     }
 
-    public init(now: Date = .now) {
+    /// A sent message waits `sendDelay` in the outbox. One to an address at a `.invalid` domain is
+    /// then refused and stays there.
+    public init(now: Date = .now, sendDelay: Duration = .zero) {
         self.now = now
+        self.sendDelay = sendDelay
         storedSpaces = MailFixtures.spaces
         storedLabels = MailFixtures.labels
         storedIdentities = MailFixtures.identities
@@ -70,11 +78,13 @@ public actor MockMailStore: MailStore {
         return counts
     }
 
-    public func threads(matching query: ThreadQuery) -> [ThreadSummary] {
+    /// Everything comes in one page.
+    public func threads(matching query: ThreadQuery, page: ThreadPage.Token?) -> ThreadPage {
         let matcher = matcher
-        return storedThreads.values
+        let threads = storedThreads.values
             .compactMap { matcher.summary(of: $0, matching: query) }
             .sorted { ($0.date, $0.id) > ($1.date, $1.id) }
+        return ThreadPage(threads: threads)
     }
 
     public func thread(id: MailThread.ID) throws -> MailThread {
@@ -133,7 +143,7 @@ public actor MockMailStore: MailStore {
         for thread in restored {
             storedThreads[thread.id] = thread
         }
-        broadcaster.send()
+        changeBroadcaster.send(())
     }
 
     public func move(_ ids: [MailThread.ID], toSpace spaceID: Space.ID?) throws {
@@ -166,7 +176,7 @@ public actor MockMailStore: MailStore {
             }
             storedThreads[thread.id] = thread
         }
-        broadcaster.send()
+        changeBroadcaster.send(())
     }
 
     public func createSpace(_ space: NewSpace) throws -> Space {
@@ -188,11 +198,11 @@ public actor MockMailStore: MailStore {
             routes: space.routes
         )
         storedSpaces.append(created)
-        broadcaster.send()
+        changeBroadcaster.send(())
         return created
     }
 
-    public func send(_ message: OutgoingMessage) throws -> Message {
+    public func send(_ message: OutgoingMessage) throws -> OutboxMessage {
         let sent = try sentMessage(
             threadID: UUID().uuidString,
             from: message.from,
@@ -200,13 +210,11 @@ public actor MockMailStore: MailStore {
             subject: message.subject,
             body: message.body
         )
-        storedThreads[sent.threadID] = MailThread(id: sent.threadID, messages: [sent])
-        broadcaster.send()
-        return sent
+        return hold(sent, answering: nil)
     }
 
-    public func reply(_ reply: Reply) throws -> Message {
-        var thread = try thread(id: reply.threadID)
+    public func reply(_ reply: Reply) throws -> OutboxMessage {
+        let thread = try thread(id: reply.threadID)
         guard let original = thread.messages.first(where: { $0.id == reply.messageID }) else {
             throw MailStoreError.messageNotFound(reply.messageID)
         }
@@ -218,14 +226,79 @@ public actor MockMailStore: MailStore {
             subject: original.subject.hasPrefix(prefix) ? original.subject : prefix + original.subject,
             body: reply.body
         )
-        thread.messages.append(sent)
-        storedThreads[thread.id] = thread
-        broadcaster.send()
-        return sent
+        return hold(sent, answering: reply.mode == .forward ? nil : original.id)
+    }
+
+    public func cancelSend(_ id: OutboxMessage.ID) throws {
+        guard let index = pendingSends.firstIndex(where: { $0.queued.id == id }) else {
+            throw MailStoreError.alreadySent
+        }
+        pendingSends.remove(at: index).task?.cancel()
+        publishOutbox()
+    }
+
+    public nonisolated func outbox() -> AsyncStream<[OutboxMessage]> {
+        outboxBroadcaster.stream()
     }
 
     public nonisolated func changes() -> AsyncStream<Void> {
-        broadcaster.stream()
+        changeBroadcaster.stream()
+    }
+
+    private func hold(_ message: Message, answering answeredID: Message.ID?) -> OutboxMessage {
+        let queued = OutboxMessage(
+            id: message.id,
+            from: message.from.email,
+            subject: message.subject,
+            sendsAt: Date.now.addingTimeInterval(sendDelay / .seconds(1))
+        )
+        pendingSends.append(PendingSend(queued: queued, message: message, answeredID: answeredID))
+        guard sendDelay > .zero else {
+            deliver(queued.id)
+            return queued
+        }
+        publishOutbox()
+        pendingSends[pendingSends.count - 1].task = Task { [weak self, sendDelay] in
+            do {
+                try await Task.sleep(for: sendDelay)
+            } catch {
+                return
+            }
+            await self?.deliver(queued.id)
+        }
+        return queued
+    }
+
+    private func deliver(_ id: OutboxMessage.ID) {
+        guard let index = pendingSends.firstIndex(where: { $0.queued.id == id }) else {
+            return
+        }
+        if let refused = pendingSends[index].message.to.first(where: { $0.email.lowercased().hasSuffix(".invalid") }) {
+            pendingSends[index].queued.problem = "The server refused \(refused.email)."
+            pendingSends[index].queued.isFailed = true
+            publishOutbox()
+            return
+        }
+        let pending = pendingSends.remove(at: index)
+        var message = pending.message
+        message.date = currentDate
+        var thread = storedThreads[message.threadID] ?? MailThread(id: message.threadID, messages: [])
+        if let answered = thread.messages.firstIndex(where: { $0.id == pending.answeredID }) {
+            thread.messages[answered].isAnswered = true
+        }
+        thread.messages.append(message)
+        storedThreads[thread.id] = thread
+        publishOutbox()
+        changeBroadcaster.send(())
+    }
+
+    private func publishOutbox() {
+        outboxBroadcaster.send(pendingSends.map(\.queued))
+    }
+
+    // Counting from `now` keeps new mail newer than the fixtures when a test pins the date.
+    private var currentDate: Date {
+        now.addingTimeInterval(Date.now.timeIntervalSince(createdAt))
     }
 
     private func sentMessage(
@@ -243,8 +316,7 @@ public actor MockMailStore: MailStore {
             to: to,
             deliveredTo: address,
             subject: subject,
-            // Counting from `now` keeps new mail newer than the fixtures when a test pins the date.
-            date: now.addingTimeInterval(Date.now.timeIntervalSince(createdAt)),
+            date: currentDate,
             isSeen: true,
             mailbox: .sent,
             body: .plain(body)
@@ -268,7 +340,7 @@ public actor MockMailStore: MailStore {
             change(&thread)
             storedThreads[thread.id] = thread
         }
-        broadcaster.send()
+        changeBroadcaster.send(())
     }
 
     private func moveMessages(

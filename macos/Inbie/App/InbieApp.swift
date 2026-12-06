@@ -1,25 +1,25 @@
-import InbieMailMock
 import SwiftUI
 
 @main
 struct InbieApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @State private var mail = MailModel(store: MockMailStore())
     @ObservedObject private var menu = MenuState.shared
 
     var body: some Scene {
         Window("Inbie", id: "main") {
-            MainView(model: mail)
+            MainView(model: delegate.mail)
         }
         .defaultSize(width: 1280, height: 800)
         .commands {
             SidebarCommands()
             ToolbarCommands()
-            MailCommands(model: mail, content: menu.content)
+            MailCommands(model: delegate.mail, content: menu.content)
         }
 
         Settings {
-            SettingsView(core: delegate.model)
+            SettingsView(core: delegate.model, accounts: delegate.accounts, navigation: delegate.settings)
         }
+        .defaultSize(width: 715, height: 560)
+        .windowResizability(.contentMinSize)
     }
 }

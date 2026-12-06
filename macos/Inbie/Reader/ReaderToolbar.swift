@@ -30,13 +30,15 @@ struct ReaderToolbar: ToolbarContent {
         }
         ToolbarSpacer(.fixed)
         ToolbarItemGroup {
-            Menu("Move to Space", systemImage: "folder") {
-                if let target {
-                    SpaceMenuItems(model: model, spaces: spaces, target: target)
+            if model.capabilities.contains(.spaceMoves) {
+                Menu("Move to Space", systemImage: "folder") {
+                    if let target {
+                        SpaceMenuItems(model: model, spaces: spaces, target: target)
+                    }
                 }
+                .help("Move to Space")
+                .disabled(target == nil)
             }
-            .help("Move to Space")
-            .disabled(target == nil)
             Button(action: toggleFlag) {
                 Label {
                     Text(target?.flagTitle ?? "Flag")

@@ -8,25 +8,30 @@ struct ThreadList: View {
     var body: some View {
         let dates = MailDateText()
         ScrollViewReader { scroll in
-            List(model.rows, selection: $model.selectedThreadID) { summary in
-                ThreadRow(
-                    model: model,
-                    threadID: summary.id,
-                    content: ThreadRowContent(
-                        summary,
-                        in: model.scope,
-                        spaces: model.spaces,
-                        labels: model.labels,
-                        dates: dates
+            List(selection: $model.selectedThreadID) {
+                ForEach(model.rows) { summary in
+                    ThreadRow(
+                        model: model,
+                        threadID: summary.id,
+                        content: ThreadRowContent(
+                            summary,
+                            in: model.scope,
+                            spaces: model.spaces,
+                            labels: model.labels,
+                            dates: dates
+                        )
                     )
-                )
-                .contentShape(.rect)
-                // The selection does not change on a click on the selected row, which still opens it.
-                .simultaneousGesture(
-                    TapGesture().onEnded {
-                        reopen(summary.id)
-                    }
-                )
+                    .contentShape(.rect)
+                    // The selection does not change on a click on the selected row, which still opens it.
+                    .simultaneousGesture(
+                        TapGesture().onEnded {
+                            reopen(summary.id)
+                        }
+                    )
+                }
+                if model.hasMoreRows {
+                    LoadingRow(model: model)
+                }
             }
             .listStyle(.inset)
             .contextMenu(forSelectionType: MailThread.ID.self) { ids in

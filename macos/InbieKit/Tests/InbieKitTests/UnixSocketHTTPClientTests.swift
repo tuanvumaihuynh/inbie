@@ -154,11 +154,4 @@ struct UnixSocketHTTPClientTests {
     private func response(path: String) -> Inbie_V1_StreamEventsResponse {
         .with { $0.configLoaded = .with { $0.path = path } }
     }
-
-    private func envelope(_ message: Data, flags: UInt8 = 0) -> Data {
-        var data = Data([flags])
-        withUnsafeBytes(of: UInt32(message.count).bigEndian) { data.append(contentsOf: $0) }
-        data.append(message)
-        return data
-    }
 }

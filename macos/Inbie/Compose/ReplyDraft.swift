@@ -73,6 +73,11 @@ final class ReplyDraft: Identifiable {
         )
     }
 
+    /// Nothing has been typed into it.
+    var isUntouched: Bool {
+        body.isEmpty && forwardText.isEmpty
+    }
+
     func resume(as mode: Reply.Mode) {
         self.mode = mode
         focusRequest = UUID()

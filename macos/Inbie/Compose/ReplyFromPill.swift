@@ -14,7 +14,7 @@ struct ReplyFromPill: View {
                 Button("Lock From", systemImage: "lock.open", action: draft.lockFrom)
                     .labelStyle(.iconOnly)
                     .buttonStyle(.plain)
-                Menu(draft.fromAddress) {
+                Menu(draft.fromAddress.isEmpty ? "Choose Address" : draft.fromAddress) {
                     IdentityMenuItems(identities: identities, spaces: spaces, address: $draft.fromAddress)
                 }
                 .menuStyle(.button)
@@ -27,14 +27,17 @@ struct ReplyFromPill: View {
             .background(.fill.tertiary, in: .capsule)
         } else {
             Button(action: draft.unlockFrom) {
-                Label(draft.receivingAddress, systemImage: "lock.fill")
-                    .labelStyle(.titleAndIcon)
-                    .fontWeight(.medium)
-                    .lineLimit(1)
-                    .padding(.horizontal, 10)
-                    .frame(height: Self.height)
-                    .background(.tint.quaternary, in: .capsule)
-                    .contentShape(.capsule)
+                Label(
+                    draft.receivingAddress.isEmpty ? "Unknown address" : draft.receivingAddress,
+                    systemImage: "lock.fill"
+                )
+                .labelStyle(.titleAndIcon)
+                .fontWeight(.medium)
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .frame(height: Self.height)
+                .background(.tint.quaternary, in: .capsule)
+                .contentShape(.capsule)
             }
             .buttonStyle(.plain)
             .foregroundStyle(.tint)

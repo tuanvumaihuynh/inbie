@@ -24,12 +24,18 @@ struct ThreadContextMenu: View {
                 model.moveToTrash(target)
             }
         }
-        Divider()
-        Menu("Move to Space", systemImage: "folder") {
-            SpaceMenuItems(model: model, spaces: model.spaces, target: target)
+        if !model.capabilities.isDisjoint(with: [.spaceMoves, .labels]) {
+            Divider()
         }
-        Menu("Labels", systemImage: "tag") {
-            LabelMenuItems(model: model, labels: model.labels, target: target)
+        if model.capabilities.contains(.spaceMoves) {
+            Menu("Move to Space", systemImage: "folder") {
+                SpaceMenuItems(model: model, spaces: model.spaces, target: target)
+            }
+        }
+        if model.capabilities.contains(.labels) {
+            Menu("Labels", systemImage: "tag") {
+                LabelMenuItems(model: model, labels: model.labels, target: target)
+            }
         }
     }
 }

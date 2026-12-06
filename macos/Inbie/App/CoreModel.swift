@@ -56,6 +56,8 @@ final class CoreModel {
                 connection = .notRunning
                 version = nil
                 failure = failure ?? reason
+            case .syncProgress, .threadsChanged, .outboxChanged:
+                break
             }
         }
     }

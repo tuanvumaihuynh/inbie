@@ -25,11 +25,21 @@ final class MailModel {
         didSet {
             if searchText != oldValue {
                 keepsOpenedThread = false
+                searchesServer = false
+                owesServerSearch = false
             }
         }
     }
+    /// Return was pressed in the search field, and its text has not changed since.
+    private var searchesServer = false
+    // The servers are asked once for each Return: what they find comes as a change, and the reload
+    // for it must not ask them again.
+    @ObservationIgnored private var owesServerSearch = false
 
     private(set) var rows: [ThreadSummary] = []
+    private var nextPage: ThreadPage.Token?
+    /// Grows each time the rows are replaced or extended.
+    private(set) var rowsRevision = 0
     private(set) var listedView = ThreadQuery(scope: .allInboxes)
     private(set) var hasLoaded = false
     private(set) var thread: MailThread?
@@ -38,8 +48,11 @@ final class MailModel {
     private(set) var identities: [Identity] = []
     private(set) var routeCandidates: [RouteCandidate] = []
     private(set) var unreadCounts = UnreadCounts()
-    private(set) var inboxThreadIDs: Set<MailThread.ID> = []
     private(set) var toast: Toast?
+    var undoableSends: [UndoableSend] = []
+    private(set) var outbox: [OutboxMessage] = []
+    /// True while a send is taken back, so no sheet opens where its message has to come back.
+    var isTakingBackSend = false
     var replyDraft: ReplyDraft?
     var composeDraft: ComposeDraft?
     var newSpaceDraft: NewSpaceDraft?
@@ -61,9 +74,11 @@ final class MailModel {
     private var keepsOpenedThread = false
     @ObservationIgnored private var latestReload = 0
     @ObservationIgnored private var loadedQuery: ThreadQuery?
+    @ObservationIgnored private var loadingMoreRevision: Int?
     @ObservationIgnored private var lastWrite: Task<Void, Never>?
     @ObservationIgnored let store: any MailStore
 
+    private static let retryDelay = Duration.seconds(5)
     static let logger = Logger(subsystem: "dev.vumht.inbie", category: "mail")
 
     init(store: any MailStore) {
@@ -122,13 +137,22 @@ final class MailModel {
             scope: scope,
             labelID: labelID,
             unreadOnly: unreadOnly,
-            searchText: searchText.isEmpty ? nil : searchText
+            searchText: searchText.isEmpty ? nil : searchText,
+            searchesServer: searchesServer
         )
+    }
+
+    var capabilities: MailStoreCapabilities {
+        store.capabilities
+    }
+
+    var hasMoreRows: Bool {
+        nextPage != nil
     }
 
     /// The main window takes one sheet at a time.
     var isShowingSheet: Bool {
-        composeDraft != nil || newSpaceDraft != nil
+        composeDraft != nil || newSpaceDraft != nil || isTakingBackSend
     }
 
     var tabLabels: [MailLabel] {
@@ -138,6 +162,37 @@ final class MailModel {
     func followChanges() async {
         for await _ in store.changes() {
             await reload()
+        }
+    }
+
+    func followOutbox() async {
+        for await messages in store.outbox() {
+            outbox = messages
+        }
+    }
+
+    /// The Space a thread is in. A store that routes no mail puts none in a Space.
+    func space(of thread: MailThread) -> Space? {
+        guard capabilities.contains(.spaceMoves) else {
+            return nil
+        }
+        let id = thread.spaceID(among: spaces)
+        return spaces.first { $0.id == id }
+    }
+
+    /// Return in the search field also asks every account's server.
+    func searchServers() {
+        guard !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return
+        }
+        let isRepeated = searchesServer
+        owesServerSearch = true
+        searchesServer = true
+        // The first Return changes the query, which reloads on its own.
+        if isRepeated {
+            Task {
+                await reload()
+            }
         }
     }
 
@@ -151,8 +206,7 @@ final class MailModel {
             let identities = try await store.identities()
             let routeCandidates = try await store.routeCandidates()
             let unreadCounts = try await store.unreadCounts()
-            let inbox = try await store.threads(matching: ThreadQuery(scope: .allInboxes))
-            let rows = try await listedThreads(matching: query)
+            let page = try await listedPage(matching: query)
             guard current == latestReload else {
                 return
             }
@@ -161,11 +215,15 @@ final class MailModel {
             self.identities = identities
             self.routeCandidates = routeCandidates
             self.unreadCounts = unreadCounts
-            inboxThreadIDs = Set(inbox.map(\.id))
-            let previousRows = loadedQuery == query ? self.rows : []
-            self.rows = rows
+            let previousRows = isListing(query) ? rows : []
+            rows = page.threads
+            nextPage = page.next
+            rowsRevision += 1
             listedView = ThreadQuery(scope: query.scope, labelID: query.labelID)
             loadedQuery = query
+            if query.searchesServer {
+                owesServerSearch = false
+            }
             hasLoaded = true
             selectRowIfNeeded(replacing: previousRows)
         } catch {
@@ -174,16 +232,95 @@ final class MailModel {
         await loadThread()
     }
 
-    private func listedThreads(matching query: ThreadQuery) async throws -> [ThreadSummary] {
-        let matching = try await store.threads(matching: query)
+    /// Adds the page after the listed rows.
+    func loadMoreRows() {
+        let revision = rowsRevision
+        guard let token = nextPage, var query = loadedQuery, loadingMoreRevision != revision else {
+            return
+        }
+        loadingMoreRevision = revision
+        query.searchesServer = false
+        Task {
+            do {
+                let page = try await pages(of: query, from: token) { !$0.isEmpty }
+                // Rows that were replaced meanwhile ask for their own next page.
+                guard revision == rowsRevision else {
+                    return
+                }
+                let listed = Set(rows.map(\.id))
+                rows += page.threads.filter { !listed.contains($0.id) }
+                nextPage = page.next
+                rowsRevision += 1
+            } catch {
+                Self.logger.error("load more mail: \(error.localizedDescription, privacy: .public)")
+                try? await Task.sleep(for: Self.retryDelay)
+                if revision == rowsRevision {
+                    rowsRevision += 1
+                }
+            }
+        }
+    }
+
+    private func isListing(_ query: ThreadQuery) -> Bool {
+        var other = query
+        other.searchesServer = loadedQuery?.searchesServer ?? false
+        return loadedQuery == other
+    }
+
+    /// As many rows as are shown, so a reload does not cut the list back to its first page.
+    private func listedPage(matching query: ThreadQuery) async throws -> ThreadPage {
+        var request = query
+        request.searchesServer = query.searchesServer && owesServerSearch
+        var page: ThreadPage
+        var wanted: Int
+        repeat {
+            wanted = isListing(query) ? rows.count : 0
+            page = try await filteredPage(matching: request, atLeast: max(wanted, 1))
+            request.searchesServer = false
+            // More rows may have been added while these were read.
+        } while page.next != nil && isListing(query) && rows.count > wanted
+        return page
+    }
+
+    private func filteredPage(matching query: ThreadQuery, atLeast count: Int) async throws -> ThreadPage {
+        var page = try await pages(of: query) { $0.count >= count }
         guard query.unreadOnly, keepsOpenedThread, let openedThreadID,
-            !matching.contains(where: { $0.id == openedThreadID })
+            !page.threads.contains(where: { $0.id == openedThreadID })
         else {
-            return matching
+            return page
         }
         var seenToo = query
         seenToo.unreadOnly = false
-        return try await store.threads(matching: seenToo).filter { $0.hasUnread || $0.id == openedThreadID }
+        seenToo.searchesServer = false
+        let previousDate = rows.first { $0.id == openedThreadID }?.date
+        // The opened thread is looked for no further than where it was.
+        let all = try await pages(of: seenToo) { threads in
+            if threads.contains(where: { $0.id == openedThreadID }) {
+                return true
+            }
+            guard let previousDate, let oldest = threads.last else {
+                return threads.count > count
+            }
+            return oldest.date < previousDate
+        }
+        if let kept = all.threads.first(where: { $0.id == openedThreadID }) {
+            let index = page.threads.firstIndex { ($0.date, $0.id) < (kept.date, kept.id) }
+            page.threads.insert(kept, at: index ?? page.threads.endIndex)
+        }
+        return page
+    }
+
+    private func pages(
+        of query: ThreadQuery,
+        from start: ThreadPage.Token? = nil,
+        until isEnough: @Sendable ([ThreadSummary]) -> Bool
+    ) async throws -> ThreadPage {
+        try await ThreadPage.joining(from: start, until: isEnough) { [store] token in
+            var query = query
+            // Only a first page asks the servers.
+            query.searchesServer = query.searchesServer && token == nil
+            return try await store.threads(matching: query, page: token)
+        }
     }
 
     // Writes the storage directly: a thread the app picks is not marked seen, or the Unread filter
@@ -226,6 +363,7 @@ final class MailModel {
                 try await store.addSenderRule(labelID: labelID, sender: sender)
             } catch {
                 Self.logger.error("add a sender rule: \(error.localizedDescription, privacy: .public)")
+                showToast(error.localizedDescription)
             }
         }
     }
@@ -275,6 +413,7 @@ final class MailModel {
             } catch {
                 undoManager?.removeAllActions(withTarget: record)
                 Self.logger.error("change a thread: \(error.localizedDescription, privacy: .public)")
+                showToast(error.localizedDescription)
             }
             await reload()
         }
@@ -292,6 +431,7 @@ final class MailModel {
                 }
             } catch {
                 Self.logger.error("undo a change: \(error.localizedDescription, privacy: .public)")
+                showToast(error.localizedDescription)
             }
             await reload()
         }
@@ -313,7 +453,12 @@ final class MailModel {
     private func isListed(_ id: MailThread.ID) async throws -> Bool {
         var query = query
         query.unreadOnly = false
-        return try await store.threads(matching: query).contains { $0.id == id }
+        query.searchesServer = false
+        let reach = rows.count
+        let page = try await pages(of: query) { threads in
+            threads.count > reach || threads.contains { $0.id == id }
+        }
+        return page.threads.contains { $0.id == id }
     }
 
     /// Writes run one at a time, in the order the person asked for them.
@@ -330,6 +475,7 @@ final class MailModel {
             try await store.setSeen(true, for: [id])
         } catch {
             Self.logger.error("mark a thread seen: \(error.localizedDescription, privacy: .public)")
+            showToast(error.localizedDescription)
         }
     }
 }

@@ -46,10 +46,10 @@ struct CoreClientTests {
             await first.stop()
             #expect(!first.isRunning)
             var event = await events.next(isolation: #isolation)
-            while case .configLoaded = event {
+            while let current = event, !isDisconnection(current) {
                 event = await events.next(isolation: #isolation)
             }
-            guard case .disconnected = event else {
+            guard event != nil else {
                 Issue.record("expected a disconnected event")
                 return
             }
@@ -108,6 +108,13 @@ struct CoreClientTests {
             ],
             output: .nullDevice
         )
+    }
+
+    private func isDisconnection(_ event: CoreEvent) -> Bool {
+        if case .disconnected = event {
+            return true
+        }
+        return false
     }
 
     private func nextConfig(_ events: inout AsyncStream<CoreEvent>.Iterator) async -> Inbie_V1_ConfigLoaded? {
