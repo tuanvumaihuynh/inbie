@@ -3,6 +3,8 @@ import SwiftUI
 struct HTMLBody: View {
     let markup: String
     let fallbackText: String
+    var opensLinks = true
+    var inlinePart: InlinePartLoader?
     private let reading = ReadingPreferences()
     @State private var height: CGFloat = 1
     @State private var isUnavailable = false
@@ -18,6 +20,8 @@ struct HTMLBody: View {
                     fixedWidthFont: reading.fixedWidthFont,
                     pointSize: reading.pointSize
                 ),
+                opensLinks: opensLinks,
+                inlinePart: inlinePart,
                 height: $height,
                 isUnavailable: $isUnavailable
             )
