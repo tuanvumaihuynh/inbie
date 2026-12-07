@@ -200,7 +200,7 @@ func (f *fakeSyncService) PublishOutbox() {
 }
 
 func newService(search *fakeSearchStore, messages *fakeMessageStore, syncService *fakeSyncService) *mail.Service {
-	return mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), search, messages, &fakeMailboxStore{}, nil, nil, nil, syncService)
+	return mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), search, messages, &fakeMailboxStore{}, nil, nil, &fakeConfig{}, syncService)
 }
 
 func role(r domain.MailboxRole) *domain.MailboxRole {
