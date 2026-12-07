@@ -43,8 +43,8 @@ type EventServiceClient interface {
 	// StreamEvents sends the current state first, then the latest state after the config
 	// loads. A client that reads slower than the loads come skips to the newest state, so it
 	// may miss a load, such as a broken file fixed before it reads. It also sends each
-	// account's sync progress, and the threads sync changed. A slow client gets the latest
-	// progress of each account and every changed thread once.
+	// account's sync progress and status, and the threads sync changed. A slow client gets
+	// the latest progress and status of each account and every changed thread once.
 	StreamEvents(context.Context, *v1.StreamEventsRequest) (EventServiceStreamEventsClientStream, error)
 }
 
@@ -80,8 +80,8 @@ type EventServiceHandler interface {
 	// StreamEvents sends the current state first, then the latest state after the config
 	// loads. A client that reads slower than the loads come skips to the newest state, so it
 	// may miss a load, such as a broken file fixed before it reads. It also sends each
-	// account's sync progress, and the threads sync changed. A slow client gets the latest
-	// progress of each account and every changed thread once.
+	// account's sync progress and status, and the threads sync changed. A slow client gets
+	// the latest progress and status of each account and every changed thread once.
 	StreamEvents(context.Context, *v1.StreamEventsRequest, EventServiceStreamEventsServerStream) error
 }
 

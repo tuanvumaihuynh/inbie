@@ -120,20 +120,204 @@ func (SmtpSecurity) EnumDescriptor() ([]byte, []int) {
 	return file_inbie_v1_account_proto_rawDescGZIP(), []int{1}
 }
 
+// AccountStatus is how an account's sync goes.
+type AccountStatus int32
+
+const (
+	AccountStatus_ACCOUNT_STATUS_UNSPECIFIED AccountStatus = 0
+	// The sync connects or catches up with the server.
+	AccountStatus_ACCOUNT_STATUS_SYNCING AccountStatus = 1
+	// The sync is up to date and waits for new mail.
+	AccountStatus_ACCOUNT_STATUS_OK AccountStatus = 2
+	// The server refused the password. The sync waits for UpdateAccountPassword.
+	AccountStatus_ACCOUNT_STATUS_AUTH_FAILED AccountStatus = 3
+	// The sync cannot reach or talk to the server, and tries again.
+	AccountStatus_ACCOUNT_STATUS_CONNECTION_ERROR AccountStatus = 4
+	// The sync stopped until the person changes a setting on the server.
+	AccountStatus_ACCOUNT_STATUS_PAUSED AccountStatus = 5
+)
+
+// Enum value maps for AccountStatus.
+var (
+	AccountStatus_name = map[int32]string{
+		0: "ACCOUNT_STATUS_UNSPECIFIED",
+		1: "ACCOUNT_STATUS_SYNCING",
+		2: "ACCOUNT_STATUS_OK",
+		3: "ACCOUNT_STATUS_AUTH_FAILED",
+		4: "ACCOUNT_STATUS_CONNECTION_ERROR",
+		5: "ACCOUNT_STATUS_PAUSED",
+	}
+	AccountStatus_value = map[string]int32{
+		"ACCOUNT_STATUS_UNSPECIFIED":      0,
+		"ACCOUNT_STATUS_SYNCING":          1,
+		"ACCOUNT_STATUS_OK":               2,
+		"ACCOUNT_STATUS_AUTH_FAILED":      3,
+		"ACCOUNT_STATUS_CONNECTION_ERROR": 4,
+		"ACCOUNT_STATUS_PAUSED":           5,
+	}
+)
+
+func (x AccountStatus) Enum() *AccountStatus {
+	p := new(AccountStatus)
+	*p = x
+	return p
+}
+
+func (x AccountStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (AccountStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_inbie_v1_account_proto_enumTypes[2].Descriptor()
+}
+
+func (AccountStatus) Type() protoreflect.EnumType {
+	return &file_inbie_v1_account_proto_enumTypes[2]
+}
+
+func (x AccountStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use AccountStatus.Descriptor instead.
+func (AccountStatus) EnumDescriptor() ([]byte, []int) {
+	return file_inbie_v1_account_proto_rawDescGZIP(), []int{2}
+}
+
+// Provider is who runs the servers, so the app can say how to make an app password.
+type DiscoverServersResponse_Provider int32
+
+const (
+	DiscoverServersResponse_PROVIDER_UNSPECIFIED DiscoverServersResponse_Provider = 0
+	DiscoverServersResponse_PROVIDER_GMAIL       DiscoverServersResponse_Provider = 1
+	DiscoverServersResponse_PROVIDER_ICLOUD      DiscoverServersResponse_Provider = 2
+	DiscoverServersResponse_PROVIDER_OTHER       DiscoverServersResponse_Provider = 3
+)
+
+// Enum value maps for DiscoverServersResponse_Provider.
+var (
+	DiscoverServersResponse_Provider_name = map[int32]string{
+		0: "PROVIDER_UNSPECIFIED",
+		1: "PROVIDER_GMAIL",
+		2: "PROVIDER_ICLOUD",
+		3: "PROVIDER_OTHER",
+	}
+	DiscoverServersResponse_Provider_value = map[string]int32{
+		"PROVIDER_UNSPECIFIED": 0,
+		"PROVIDER_GMAIL":       1,
+		"PROVIDER_ICLOUD":      2,
+		"PROVIDER_OTHER":       3,
+	}
+)
+
+func (x DiscoverServersResponse_Provider) Enum() *DiscoverServersResponse_Provider {
+	p := new(DiscoverServersResponse_Provider)
+	*p = x
+	return p
+}
+
+func (x DiscoverServersResponse_Provider) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (DiscoverServersResponse_Provider) Descriptor() protoreflect.EnumDescriptor {
+	return file_inbie_v1_account_proto_enumTypes[3].Descriptor()
+}
+
+func (DiscoverServersResponse_Provider) Type() protoreflect.EnumType {
+	return &file_inbie_v1_account_proto_enumTypes[3]
+}
+
+func (x DiscoverServersResponse_Provider) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use DiscoverServersResponse_Provider.Descriptor instead.
+func (DiscoverServersResponse_Provider) EnumDescriptor() ([]byte, []int) {
+	return file_inbie_v1_account_proto_rawDescGZIP(), []int{8, 0}
+}
+
+// Source is where the servers were found.
+type DiscoverServersResponse_Source int32
+
+const (
+	DiscoverServersResponse_SOURCE_UNSPECIFIED DiscoverServersResponse_Source = 0
+	// The core's own table of providers.
+	DiscoverServersResponse_SOURCE_PRESET DiscoverServersResponse_Source = 1
+	// The config file the domain serves.
+	DiscoverServersResponse_SOURCE_AUTOCONFIG DiscoverServersResponse_Source = 2
+	// The shared database of providers.
+	DiscoverServersResponse_SOURCE_ISPDB DiscoverServersResponse_Source = 3
+	// The domain's SRV records.
+	DiscoverServersResponse_SOURCE_SRV DiscoverServersResponse_Source = 4
+	// The provider the domain's MX record names.
+	DiscoverServersResponse_SOURCE_MX DiscoverServersResponse_Source = 5
+)
+
+// Enum value maps for DiscoverServersResponse_Source.
+var (
+	DiscoverServersResponse_Source_name = map[int32]string{
+		0: "SOURCE_UNSPECIFIED",
+		1: "SOURCE_PRESET",
+		2: "SOURCE_AUTOCONFIG",
+		3: "SOURCE_ISPDB",
+		4: "SOURCE_SRV",
+		5: "SOURCE_MX",
+	}
+	DiscoverServersResponse_Source_value = map[string]int32{
+		"SOURCE_UNSPECIFIED": 0,
+		"SOURCE_PRESET":      1,
+		"SOURCE_AUTOCONFIG":  2,
+		"SOURCE_ISPDB":       3,
+		"SOURCE_SRV":         4,
+		"SOURCE_MX":          5,
+	}
+)
+
+func (x DiscoverServersResponse_Source) Enum() *DiscoverServersResponse_Source {
+	p := new(DiscoverServersResponse_Source)
+	*p = x
+	return p
+}
+
+func (x DiscoverServersResponse_Source) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (DiscoverServersResponse_Source) Descriptor() protoreflect.EnumDescriptor {
+	return file_inbie_v1_account_proto_enumTypes[4].Descriptor()
+}
+
+func (DiscoverServersResponse_Source) Type() protoreflect.EnumType {
+	return &file_inbie_v1_account_proto_enumTypes[4]
+}
+
+func (x DiscoverServersResponse_Source) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use DiscoverServersResponse_Source.Descriptor instead.
+func (DiscoverServersResponse_Source) EnumDescriptor() ([]byte, []int) {
+	return file_inbie_v1_account_proto_rawDescGZIP(), []int{8, 1}
+}
+
 // Account is one IMAP login, and the SMTP server that sends its mail with the same
 // username and password. Its ID is a decimal integer.
 type Account struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Email         string                 `protobuf:"bytes,2,opt,name=email,proto3" json:"email,omitempty"`
-	ImapHost      string                 `protobuf:"bytes,3,opt,name=imap_host,json=imapHost,proto3" json:"imap_host,omitempty"`
-	ImapPort      int32                  `protobuf:"varint,4,opt,name=imap_port,json=imapPort,proto3" json:"imap_port,omitempty"`
-	ImapSecurity  ImapSecurity           `protobuf:"varint,5,opt,name=imap_security,json=imapSecurity,proto3,enum=inbie.v1.ImapSecurity" json:"imap_security,omitempty"`
-	Username      string                 `protobuf:"bytes,6,opt,name=username,proto3" json:"username,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	SmtpHost      string                 `protobuf:"bytes,8,opt,name=smtp_host,json=smtpHost,proto3" json:"smtp_host,omitempty"`
-	SmtpPort      int32                  `protobuf:"varint,9,opt,name=smtp_port,json=smtpPort,proto3" json:"smtp_port,omitempty"`
-	SmtpSecurity  SmtpSecurity           `protobuf:"varint,10,opt,name=smtp_security,json=smtpSecurity,proto3,enum=inbie.v1.SmtpSecurity" json:"smtp_security,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Id           string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Email        string                 `protobuf:"bytes,2,opt,name=email,proto3" json:"email,omitempty"`
+	ImapHost     string                 `protobuf:"bytes,3,opt,name=imap_host,json=imapHost,proto3" json:"imap_host,omitempty"`
+	ImapPort     int32                  `protobuf:"varint,4,opt,name=imap_port,json=imapPort,proto3" json:"imap_port,omitempty"`
+	ImapSecurity ImapSecurity           `protobuf:"varint,5,opt,name=imap_security,json=imapSecurity,proto3,enum=inbie.v1.ImapSecurity" json:"imap_security,omitempty"`
+	Username     string                 `protobuf:"bytes,6,opt,name=username,proto3" json:"username,omitempty"`
+	CreatedAt    *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	SmtpHost     string                 `protobuf:"bytes,8,opt,name=smtp_host,json=smtpHost,proto3" json:"smtp_host,omitempty"`
+	SmtpPort     int32                  `protobuf:"varint,9,opt,name=smtp_port,json=smtpPort,proto3" json:"smtp_port,omitempty"`
+	SmtpSecurity SmtpSecurity           `protobuf:"varint,10,opt,name=smtp_security,json=smtpSecurity,proto3,enum=inbie.v1.SmtpSecurity" json:"smtp_security,omitempty"`
+	Status       AccountStatus          `protobuf:"varint,11,opt,name=status,proto3,enum=inbie.v1.AccountStatus" json:"status,omitempty"`
+	// What went wrong, in words for people; empty while the sync goes well.
+	StatusMessage string `protobuf:"bytes,12,opt,name=status_message,json=statusMessage,proto3" json:"status_message,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -236,6 +420,20 @@ func (x *Account) GetSmtpSecurity() SmtpSecurity {
 		return x.SmtpSecurity
 	}
 	return SmtpSecurity_SMTP_SECURITY_UNSPECIFIED
+}
+
+func (x *Account) GetStatus() AccountStatus {
+	if x != nil {
+		return x.Status
+	}
+	return AccountStatus_ACCOUNT_STATUS_UNSPECIFIED
+}
+
+func (x *Account) GetStatusMessage() string {
+	if x != nil {
+		return x.StatusMessage
+	}
+	return ""
 }
 
 type ListAccountsRequest struct {
@@ -552,11 +750,261 @@ func (*RemoveAccountResponse) Descriptor() ([]byte, []int) {
 	return file_inbie_v1_account_proto_rawDescGZIP(), []int{6}
 }
 
+type DiscoverServersRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Email         string                 `protobuf:"bytes,1,opt,name=email,proto3" json:"email,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscoverServersRequest) Reset() {
+	*x = DiscoverServersRequest{}
+	mi := &file_inbie_v1_account_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscoverServersRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscoverServersRequest) ProtoMessage() {}
+
+func (x *DiscoverServersRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_account_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscoverServersRequest.ProtoReflect.Descriptor instead.
+func (*DiscoverServersRequest) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_account_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *DiscoverServersRequest) GetEmail() string {
+	if x != nil {
+		return x.Email
+	}
+	return ""
+}
+
+// DiscoverServersResponse is the servers of an address, and the username that signs in
+// to both.
+type DiscoverServersResponse struct {
+	state         protoimpl.MessageState           `protogen:"open.v1"`
+	ImapHost      string                           `protobuf:"bytes,1,opt,name=imap_host,json=imapHost,proto3" json:"imap_host,omitempty"`
+	ImapPort      int32                            `protobuf:"varint,2,opt,name=imap_port,json=imapPort,proto3" json:"imap_port,omitempty"`
+	ImapSecurity  ImapSecurity                     `protobuf:"varint,3,opt,name=imap_security,json=imapSecurity,proto3,enum=inbie.v1.ImapSecurity" json:"imap_security,omitempty"`
+	SmtpHost      string                           `protobuf:"bytes,4,opt,name=smtp_host,json=smtpHost,proto3" json:"smtp_host,omitempty"`
+	SmtpPort      int32                            `protobuf:"varint,5,opt,name=smtp_port,json=smtpPort,proto3" json:"smtp_port,omitempty"`
+	SmtpSecurity  SmtpSecurity                     `protobuf:"varint,6,opt,name=smtp_security,json=smtpSecurity,proto3,enum=inbie.v1.SmtpSecurity" json:"smtp_security,omitempty"`
+	Username      string                           `protobuf:"bytes,7,opt,name=username,proto3" json:"username,omitempty"`
+	Provider      DiscoverServersResponse_Provider `protobuf:"varint,8,opt,name=provider,proto3,enum=inbie.v1.DiscoverServersResponse_Provider" json:"provider,omitempty"`
+	Source        DiscoverServersResponse_Source   `protobuf:"varint,9,opt,name=source,proto3,enum=inbie.v1.DiscoverServersResponse_Source" json:"source,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscoverServersResponse) Reset() {
+	*x = DiscoverServersResponse{}
+	mi := &file_inbie_v1_account_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscoverServersResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscoverServersResponse) ProtoMessage() {}
+
+func (x *DiscoverServersResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_account_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscoverServersResponse.ProtoReflect.Descriptor instead.
+func (*DiscoverServersResponse) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_account_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *DiscoverServersResponse) GetImapHost() string {
+	if x != nil {
+		return x.ImapHost
+	}
+	return ""
+}
+
+func (x *DiscoverServersResponse) GetImapPort() int32 {
+	if x != nil {
+		return x.ImapPort
+	}
+	return 0
+}
+
+func (x *DiscoverServersResponse) GetImapSecurity() ImapSecurity {
+	if x != nil {
+		return x.ImapSecurity
+	}
+	return ImapSecurity_IMAP_SECURITY_UNSPECIFIED
+}
+
+func (x *DiscoverServersResponse) GetSmtpHost() string {
+	if x != nil {
+		return x.SmtpHost
+	}
+	return ""
+}
+
+func (x *DiscoverServersResponse) GetSmtpPort() int32 {
+	if x != nil {
+		return x.SmtpPort
+	}
+	return 0
+}
+
+func (x *DiscoverServersResponse) GetSmtpSecurity() SmtpSecurity {
+	if x != nil {
+		return x.SmtpSecurity
+	}
+	return SmtpSecurity_SMTP_SECURITY_UNSPECIFIED
+}
+
+func (x *DiscoverServersResponse) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *DiscoverServersResponse) GetProvider() DiscoverServersResponse_Provider {
+	if x != nil {
+		return x.Provider
+	}
+	return DiscoverServersResponse_PROVIDER_UNSPECIFIED
+}
+
+func (x *DiscoverServersResponse) GetSource() DiscoverServersResponse_Source {
+	if x != nil {
+		return x.Source
+	}
+	return DiscoverServersResponse_SOURCE_UNSPECIFIED
+}
+
+type UpdateAccountPasswordRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Password      string                 `protobuf:"bytes,2,opt,name=password,proto3" json:"password,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateAccountPasswordRequest) Reset() {
+	*x = UpdateAccountPasswordRequest{}
+	mi := &file_inbie_v1_account_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateAccountPasswordRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateAccountPasswordRequest) ProtoMessage() {}
+
+func (x *UpdateAccountPasswordRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_account_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateAccountPasswordRequest.ProtoReflect.Descriptor instead.
+func (*UpdateAccountPasswordRequest) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_account_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *UpdateAccountPasswordRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *UpdateAccountPasswordRequest) GetPassword() string {
+	if x != nil {
+		return x.Password
+	}
+	return ""
+}
+
+type UpdateAccountPasswordResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Account       *Account               `protobuf:"bytes,1,opt,name=account,proto3" json:"account,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateAccountPasswordResponse) Reset() {
+	*x = UpdateAccountPasswordResponse{}
+	mi := &file_inbie_v1_account_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateAccountPasswordResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateAccountPasswordResponse) ProtoMessage() {}
+
+func (x *UpdateAccountPasswordResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_account_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateAccountPasswordResponse.ProtoReflect.Descriptor instead.
+func (*UpdateAccountPasswordResponse) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_account_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *UpdateAccountPasswordResponse) GetAccount() *Account {
+	if x != nil {
+		return x.Account
+	}
+	return nil
+}
+
 var File_inbie_v1_account_proto protoreflect.FileDescriptor
 
 const file_inbie_v1_account_proto_rawDesc = "" +
 	"\n" +
-	"\x16inbie/v1/account.proto\x12\binbie.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf4\x02\n" +
+	"\x16inbie/v1/account.proto\x12\binbie.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xcc\x03\n" +
 	"\aAccount\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05email\x18\x02 \x01(\tR\x05email\x12\x1b\n" +
@@ -569,7 +1017,9 @@ const file_inbie_v1_account_proto_rawDesc = "" +
 	"\tsmtp_host\x18\b \x01(\tR\bsmtpHost\x12\x1b\n" +
 	"\tsmtp_port\x18\t \x01(\x05R\bsmtpPort\x12;\n" +
 	"\rsmtp_security\x18\n" +
-	" \x01(\x0e2\x16.inbie.v1.SmtpSecurityR\fsmtpSecurity\"\x15\n" +
+	" \x01(\x0e2\x16.inbie.v1.SmtpSecurityR\fsmtpSecurity\x12/\n" +
+	"\x06status\x18\v \x01(\x0e2\x17.inbie.v1.AccountStatusR\x06status\x12%\n" +
+	"\x0estatus_message\x18\f \x01(\tR\rstatusMessage\"\x15\n" +
 	"\x13ListAccountsRequest\"E\n" +
 	"\x14ListAccountsResponse\x12-\n" +
 	"\baccounts\x18\x01 \x03(\v2\x11.inbie.v1.AccountR\baccounts\"\xcf\x02\n" +
@@ -587,7 +1037,37 @@ const file_inbie_v1_account_proto_rawDesc = "" +
 	"\aaccount\x18\x01 \x01(\v2\x11.inbie.v1.AccountR\aaccount\"&\n" +
 	"\x14RemoveAccountRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x17\n" +
-	"\x15RemoveAccountResponse*`\n" +
+	"\x15RemoveAccountResponse\".\n" +
+	"\x16DiscoverServersRequest\x12\x14\n" +
+	"\x05email\x18\x01 \x01(\tR\x05email\"\x8d\x05\n" +
+	"\x17DiscoverServersResponse\x12\x1b\n" +
+	"\timap_host\x18\x01 \x01(\tR\bimapHost\x12\x1b\n" +
+	"\timap_port\x18\x02 \x01(\x05R\bimapPort\x12;\n" +
+	"\rimap_security\x18\x03 \x01(\x0e2\x16.inbie.v1.ImapSecurityR\fimapSecurity\x12\x1b\n" +
+	"\tsmtp_host\x18\x04 \x01(\tR\bsmtpHost\x12\x1b\n" +
+	"\tsmtp_port\x18\x05 \x01(\x05R\bsmtpPort\x12;\n" +
+	"\rsmtp_security\x18\x06 \x01(\x0e2\x16.inbie.v1.SmtpSecurityR\fsmtpSecurity\x12\x1a\n" +
+	"\busername\x18\a \x01(\tR\busername\x12F\n" +
+	"\bprovider\x18\b \x01(\x0e2*.inbie.v1.DiscoverServersResponse.ProviderR\bprovider\x12@\n" +
+	"\x06source\x18\t \x01(\x0e2(.inbie.v1.DiscoverServersResponse.SourceR\x06source\"a\n" +
+	"\bProvider\x12\x18\n" +
+	"\x14PROVIDER_UNSPECIFIED\x10\x00\x12\x12\n" +
+	"\x0ePROVIDER_GMAIL\x10\x01\x12\x13\n" +
+	"\x0fPROVIDER_ICLOUD\x10\x02\x12\x12\n" +
+	"\x0ePROVIDER_OTHER\x10\x03\"{\n" +
+	"\x06Source\x12\x16\n" +
+	"\x12SOURCE_UNSPECIFIED\x10\x00\x12\x11\n" +
+	"\rSOURCE_PRESET\x10\x01\x12\x15\n" +
+	"\x11SOURCE_AUTOCONFIG\x10\x02\x12\x10\n" +
+	"\fSOURCE_ISPDB\x10\x03\x12\x0e\n" +
+	"\n" +
+	"SOURCE_SRV\x10\x04\x12\r\n" +
+	"\tSOURCE_MX\x10\x05\"J\n" +
+	"\x1cUpdateAccountPasswordRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
+	"\bpassword\x18\x02 \x01(\tR\bpassword\"L\n" +
+	"\x1dUpdateAccountPasswordResponse\x12+\n" +
+	"\aaccount\x18\x01 \x01(\v2\x11.inbie.v1.AccountR\aaccount*`\n" +
 	"\fImapSecurity\x12\x1d\n" +
 	"\x19IMAP_SECURITY_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11IMAP_SECURITY_TLS\x10\x01\x12\x1a\n" +
@@ -595,12 +1075,21 @@ const file_inbie_v1_account_proto_rawDesc = "" +
 	"\fSmtpSecurity\x12\x1d\n" +
 	"\x19SMTP_SECURITY_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11SMTP_SECURITY_TLS\x10\x01\x12\x1a\n" +
-	"\x16SMTP_SECURITY_STARTTLS\x10\x022\xfa\x01\n" +
+	"\x16SMTP_SECURITY_STARTTLS\x10\x02*\xc2\x01\n" +
+	"\rAccountStatus\x12\x1e\n" +
+	"\x1aACCOUNT_STATUS_UNSPECIFIED\x10\x00\x12\x1a\n" +
+	"\x16ACCOUNT_STATUS_SYNCING\x10\x01\x12\x15\n" +
+	"\x11ACCOUNT_STATUS_OK\x10\x02\x12\x1e\n" +
+	"\x1aACCOUNT_STATUS_AUTH_FAILED\x10\x03\x12#\n" +
+	"\x1fACCOUNT_STATUS_CONNECTION_ERROR\x10\x04\x12\x19\n" +
+	"\x15ACCOUNT_STATUS_PAUSED\x10\x052\xbc\x03\n" +
 	"\x0eAccountService\x12M\n" +
 	"\fListAccounts\x12\x1d.inbie.v1.ListAccountsRequest\x1a\x1e.inbie.v1.ListAccountsResponse\x12G\n" +
 	"\n" +
 	"AddAccount\x12\x1b.inbie.v1.AddAccountRequest\x1a\x1c.inbie.v1.AddAccountResponse\x12P\n" +
-	"\rRemoveAccount\x12\x1e.inbie.v1.RemoveAccountRequest\x1a\x1f.inbie.v1.RemoveAccountResponseB\x9c\x01\n" +
+	"\rRemoveAccount\x12\x1e.inbie.v1.RemoveAccountRequest\x1a\x1f.inbie.v1.RemoveAccountResponse\x12V\n" +
+	"\x0fDiscoverServers\x12 .inbie.v1.DiscoverServersRequest\x1a!.inbie.v1.DiscoverServersResponse\x12h\n" +
+	"\x15UpdateAccountPassword\x12&.inbie.v1.UpdateAccountPasswordRequest\x1a'.inbie.v1.UpdateAccountPasswordResponseB\x9c\x01\n" +
 	"\fcom.inbie.v1B\fAccountProtoP\x01Z=github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1;inbiev1\xa2\x02\x03IXX\xaa\x02\bInbie.V1\xca\x02\bInbie\\V1\xe2\x02\x14Inbie\\V1\\GPBMetadata\xea\x02\tInbie::V1b\x06proto3"
 
 var (
@@ -615,39 +1104,56 @@ func file_inbie_v1_account_proto_rawDescGZIP() []byte {
 	return file_inbie_v1_account_proto_rawDescData
 }
 
-var file_inbie_v1_account_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_inbie_v1_account_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_inbie_v1_account_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
+var file_inbie_v1_account_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_inbie_v1_account_proto_goTypes = []any{
-	(ImapSecurity)(0),             // 0: inbie.v1.ImapSecurity
-	(SmtpSecurity)(0),             // 1: inbie.v1.SmtpSecurity
-	(*Account)(nil),               // 2: inbie.v1.Account
-	(*ListAccountsRequest)(nil),   // 3: inbie.v1.ListAccountsRequest
-	(*ListAccountsResponse)(nil),  // 4: inbie.v1.ListAccountsResponse
-	(*AddAccountRequest)(nil),     // 5: inbie.v1.AddAccountRequest
-	(*AddAccountResponse)(nil),    // 6: inbie.v1.AddAccountResponse
-	(*RemoveAccountRequest)(nil),  // 7: inbie.v1.RemoveAccountRequest
-	(*RemoveAccountResponse)(nil), // 8: inbie.v1.RemoveAccountResponse
-	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
+	(ImapSecurity)(0),                     // 0: inbie.v1.ImapSecurity
+	(SmtpSecurity)(0),                     // 1: inbie.v1.SmtpSecurity
+	(AccountStatus)(0),                    // 2: inbie.v1.AccountStatus
+	(DiscoverServersResponse_Provider)(0), // 3: inbie.v1.DiscoverServersResponse.Provider
+	(DiscoverServersResponse_Source)(0),   // 4: inbie.v1.DiscoverServersResponse.Source
+	(*Account)(nil),                       // 5: inbie.v1.Account
+	(*ListAccountsRequest)(nil),           // 6: inbie.v1.ListAccountsRequest
+	(*ListAccountsResponse)(nil),          // 7: inbie.v1.ListAccountsResponse
+	(*AddAccountRequest)(nil),             // 8: inbie.v1.AddAccountRequest
+	(*AddAccountResponse)(nil),            // 9: inbie.v1.AddAccountResponse
+	(*RemoveAccountRequest)(nil),          // 10: inbie.v1.RemoveAccountRequest
+	(*RemoveAccountResponse)(nil),         // 11: inbie.v1.RemoveAccountResponse
+	(*DiscoverServersRequest)(nil),        // 12: inbie.v1.DiscoverServersRequest
+	(*DiscoverServersResponse)(nil),       // 13: inbie.v1.DiscoverServersResponse
+	(*UpdateAccountPasswordRequest)(nil),  // 14: inbie.v1.UpdateAccountPasswordRequest
+	(*UpdateAccountPasswordResponse)(nil), // 15: inbie.v1.UpdateAccountPasswordResponse
+	(*timestamppb.Timestamp)(nil),         // 16: google.protobuf.Timestamp
 }
 var file_inbie_v1_account_proto_depIdxs = []int32{
 	0,  // 0: inbie.v1.Account.imap_security:type_name -> inbie.v1.ImapSecurity
-	9,  // 1: inbie.v1.Account.created_at:type_name -> google.protobuf.Timestamp
+	16, // 1: inbie.v1.Account.created_at:type_name -> google.protobuf.Timestamp
 	1,  // 2: inbie.v1.Account.smtp_security:type_name -> inbie.v1.SmtpSecurity
-	2,  // 3: inbie.v1.ListAccountsResponse.accounts:type_name -> inbie.v1.Account
-	0,  // 4: inbie.v1.AddAccountRequest.imap_security:type_name -> inbie.v1.ImapSecurity
-	1,  // 5: inbie.v1.AddAccountRequest.smtp_security:type_name -> inbie.v1.SmtpSecurity
-	2,  // 6: inbie.v1.AddAccountResponse.account:type_name -> inbie.v1.Account
-	3,  // 7: inbie.v1.AccountService.ListAccounts:input_type -> inbie.v1.ListAccountsRequest
-	5,  // 8: inbie.v1.AccountService.AddAccount:input_type -> inbie.v1.AddAccountRequest
-	7,  // 9: inbie.v1.AccountService.RemoveAccount:input_type -> inbie.v1.RemoveAccountRequest
-	4,  // 10: inbie.v1.AccountService.ListAccounts:output_type -> inbie.v1.ListAccountsResponse
-	6,  // 11: inbie.v1.AccountService.AddAccount:output_type -> inbie.v1.AddAccountResponse
-	8,  // 12: inbie.v1.AccountService.RemoveAccount:output_type -> inbie.v1.RemoveAccountResponse
-	10, // [10:13] is the sub-list for method output_type
-	7,  // [7:10] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	2,  // 3: inbie.v1.Account.status:type_name -> inbie.v1.AccountStatus
+	5,  // 4: inbie.v1.ListAccountsResponse.accounts:type_name -> inbie.v1.Account
+	0,  // 5: inbie.v1.AddAccountRequest.imap_security:type_name -> inbie.v1.ImapSecurity
+	1,  // 6: inbie.v1.AddAccountRequest.smtp_security:type_name -> inbie.v1.SmtpSecurity
+	5,  // 7: inbie.v1.AddAccountResponse.account:type_name -> inbie.v1.Account
+	0,  // 8: inbie.v1.DiscoverServersResponse.imap_security:type_name -> inbie.v1.ImapSecurity
+	1,  // 9: inbie.v1.DiscoverServersResponse.smtp_security:type_name -> inbie.v1.SmtpSecurity
+	3,  // 10: inbie.v1.DiscoverServersResponse.provider:type_name -> inbie.v1.DiscoverServersResponse.Provider
+	4,  // 11: inbie.v1.DiscoverServersResponse.source:type_name -> inbie.v1.DiscoverServersResponse.Source
+	5,  // 12: inbie.v1.UpdateAccountPasswordResponse.account:type_name -> inbie.v1.Account
+	6,  // 13: inbie.v1.AccountService.ListAccounts:input_type -> inbie.v1.ListAccountsRequest
+	8,  // 14: inbie.v1.AccountService.AddAccount:input_type -> inbie.v1.AddAccountRequest
+	10, // 15: inbie.v1.AccountService.RemoveAccount:input_type -> inbie.v1.RemoveAccountRequest
+	12, // 16: inbie.v1.AccountService.DiscoverServers:input_type -> inbie.v1.DiscoverServersRequest
+	14, // 17: inbie.v1.AccountService.UpdateAccountPassword:input_type -> inbie.v1.UpdateAccountPasswordRequest
+	7,  // 18: inbie.v1.AccountService.ListAccounts:output_type -> inbie.v1.ListAccountsResponse
+	9,  // 19: inbie.v1.AccountService.AddAccount:output_type -> inbie.v1.AddAccountResponse
+	11, // 20: inbie.v1.AccountService.RemoveAccount:output_type -> inbie.v1.RemoveAccountResponse
+	13, // 21: inbie.v1.AccountService.DiscoverServers:output_type -> inbie.v1.DiscoverServersResponse
+	15, // 22: inbie.v1.AccountService.UpdateAccountPassword:output_type -> inbie.v1.UpdateAccountPasswordResponse
+	18, // [18:23] is the sub-list for method output_type
+	13, // [13:18] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_inbie_v1_account_proto_init() }
@@ -660,8 +1166,8 @@ func file_inbie_v1_account_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_inbie_v1_account_proto_rawDesc), len(file_inbie_v1_account_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   7,
+			NumEnums:      5,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -15,14 +15,26 @@ public protocol Inbie_V1_AccountServiceClientInterface: Sendable {
     func `listAccounts`(request: Inbie_V1_ListAccountsRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_ListAccountsResponse>
 
     /// AddAccount logs in to IMAP and SMTP before it saves anything, so a wrong password
-    /// fails with INVALID_ARGUMENT. A Gmail address with no IMAP or SMTP host gets Gmail's
-    /// servers.
+    /// fails with INVALID_ARGUMENT. With no IMAP host it finds the servers first, as
+    /// DiscoverServers does, and fails as it does when none are found.
     @available(iOS 13, *)
     func `addAccount`(request: Inbie_V1_AddAccountRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_AddAccountResponse>
 
     /// RemoveAccount deletes the account, its mail, and its password.
     @available(iOS 13, *)
     func `removeAccount`(request: Inbie_V1_RemoveAccountRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_RemoveAccountResponse>
+
+    /// DiscoverServers finds the IMAP and SMTP servers of an email address. It fails with
+    /// NOT_FOUND when it finds none, and FAILED_PRECONDITION when the servers only take Sign
+    /// in with Microsoft.
+    @available(iOS 13, *)
+    func `discoverServers`(request: Inbie_V1_DiscoverServersRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_DiscoverServersResponse>
+
+    /// UpdateAccountPassword logs in with the new password, saves it only when the login
+    /// works, and connects the account's sync again. A wrong password fails with
+    /// INVALID_ARGUMENT.
+    @available(iOS 13, *)
+    func `updateAccountPassword`(request: Inbie_V1_UpdateAccountPasswordRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_UpdateAccountPasswordResponse>
 }
 
 /// Concrete implementation of `Inbie_V1_AccountServiceClientInterface`.
@@ -48,11 +60,23 @@ public final class Inbie_V1_AccountServiceClient: Inbie_V1_AccountServiceClientI
         return await self.client.unary(path: "/inbie.v1.AccountService/RemoveAccount", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
+    @available(iOS 13, *)
+    public func `discoverServers`(request: Inbie_V1_DiscoverServersRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_DiscoverServersResponse> {
+        return await self.client.unary(path: "/inbie.v1.AccountService/DiscoverServers", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `updateAccountPassword`(request: Inbie_V1_UpdateAccountPasswordRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_UpdateAccountPasswordResponse> {
+        return await self.client.unary(path: "/inbie.v1.AccountService/UpdateAccountPassword", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
     public enum Metadata {
         public enum Methods {
             public static let listAccounts = Connect.MethodSpec(name: "ListAccounts", service: "inbie.v1.AccountService", type: .unary)
             public static let addAccount = Connect.MethodSpec(name: "AddAccount", service: "inbie.v1.AccountService", type: .unary)
             public static let removeAccount = Connect.MethodSpec(name: "RemoveAccount", service: "inbie.v1.AccountService", type: .unary)
+            public static let discoverServers = Connect.MethodSpec(name: "DiscoverServers", service: "inbie.v1.AccountService", type: .unary)
+            public static let updateAccountPassword = Connect.MethodSpec(name: "UpdateAccountPassword", service: "inbie.v1.AccountService", type: .unary)
         }
     }
 }
