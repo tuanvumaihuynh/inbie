@@ -9,13 +9,16 @@ struct AccountClientTests {
     @Test
     func addsAnAccountWithBothServers() async throws {
         let answer = Inbie_V1_AddAccountResponse.with { $0.account = .with { $0.id = "4" } }
-        var draft = AccountDraft()
-        draft.email = "me@example.com"
-        draft.password = "secret"
-        draft.incoming.host = "imap.example.com"
-        draft.outgoing.host = "smtp.example.com"
-        draft.outgoing.security = .startTLS
-        let request = try #require(draft.request)
+        let request = Inbie_V1_AddAccountRequest.with {
+            $0.email = "me@example.com"
+            $0.password = "secret"
+            $0.imapHost = "imap.example.com"
+            $0.imapPort = 993
+            $0.imapSecurity = .tls
+            $0.smtpHost = "smtp.example.com"
+            $0.smtpPort = 587
+            $0.smtpSecurity = .starttls
+        }
 
         try await withStubCore([accountService + "AddAccount": try ok(answer)]) { server, client in
             let account = try await client.addAccount(request)
@@ -38,24 +41,6 @@ struct AccountClientTests {
 
             let received: Inbie_V1_RemoveAccountRequest = try sent(to: accountService + "RemoveAccount", of: server)
             #expect(received.id == "4")
-        }
-    }
-
-    @Test(arguments: [
-        ("invalid_argument", AddAccountProblem.password("the server refused the password")),
-        ("unavailable", AddAccountProblem.other("the server refused the password")),
-        ("already_exists", AddAccountProblem.other("the server refused the password")),
-    ])
-    func placesWhyAnAccountWasNotAdded(code: String, expected: AddAccountProblem) async throws {
-        let routes = [accountService + "AddAccount": failure(code, "the server refused the password")]
-
-        try await withStubCore(routes) { _, client in
-            do {
-                _ = try await client.addAccount(.init())
-                Issue.record("expected the add to fail")
-            } catch {
-                #expect(AddAccountProblem(error) == expected)
-            }
         }
     }
 }

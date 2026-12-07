@@ -39,8 +39,12 @@ public struct ServerDraft: Sendable, Hashable {
         host.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    var trimmedPort: String {
+        port.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     var portNumber: Int32? {
-        guard let number = Int32(port.trimmingCharacters(in: .whitespacesAndNewlines)), (1...65535).contains(number)
+        guard let number = Int32(trimmedPort), (1...65535).contains(number)
         else {
             return nil
         }

@@ -1,4 +1,5 @@
 import InbieKit
+import InbieMail
 import SwiftUI
 
 /// The Accounts pane: the list of accounts, or the page of one of them.
@@ -7,7 +8,6 @@ struct AccountSettings: View {
     let navigation: SettingsNavigation
 
     var body: some View {
-        // Not a Group, which would restart the task on every move between the list and a page.
         ZStack {
             if case .account(let id) = navigation.history.current, let account = model.account(id: id) {
                 AccountPage(model: model, account: account)
@@ -15,11 +15,27 @@ struct AccountSettings: View {
                 AccountList(model: model, navigation: navigation)
             }
         }
-        .task {
-            await model.follow()
+        .overlay(alignment: .bottom) {
+            if let notice = model.notice {
+                ToastCapsule(text: notice.text)
+                    .padding(.bottom, 20)
+                    .task(id: notice.id) {
+                        await model.expireNotice(notice.id)
+                    }
+            }
         }
+        .animation(.easeInOut(duration: 0.2), value: model.notice)
         .sheet(item: $model.addition) { addition in
-            AddAccountSheet(model: model, addition: addition)
+            AddAccountSheet(addition: addition) { account in
+                model.addition = nil
+                model.didAdd(account)
+            }
+        }
+        .sheet(item: $model.passwordUpdate) { update in
+            SignInAgainSheet(update: update) { account in
+                model.passwordUpdate = nil
+                model.didUpdatePassword(of: account)
+            }
         }
         .confirmationDialog(
             "Remove “\(model.removalCandidate?.email ?? "")”?",
@@ -35,7 +51,7 @@ struct AccountSettings: View {
         }
     }
 
-    private func remove(_ account: Inbie_V1_Account) {
+    private func remove(_ account: Account) {
         Task {
             if await model.remove(account) {
                 navigation.forgetAccounts { $0 == account.id }

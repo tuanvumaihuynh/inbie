@@ -11,7 +11,12 @@ extension MockMailStore {
     /// Gmail and iCloud addresses come from presets; Outlook's need Sign in with Microsoft; a domain
     /// with `selfhosted` in it, or at `.invalid`, has no servers to find; any other domain serves an
     /// autoconfig file.
-    public func discoverServers(for email: String) throws -> ServerDiscovery {
+    public func discoverServers(for email: String) async throws -> ServerDiscovery {
+        try await Task.sleep(for: signInDelay)
+        return try servers(for: email)
+    }
+
+    private func servers(for email: String) throws -> ServerDiscovery {
         let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
         let parts = email.split(separator: "@", omittingEmptySubsequences: false)
         guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else {
@@ -52,7 +57,8 @@ extension MockMailStore {
     }
 
     /// The password `wrong`, or none, is refused.
-    public func addAccount(_ account: NewAccount) throws -> Account {
+    public func addAccount(_ account: NewAccount) async throws -> Account {
+        try await Task.sleep(for: signInDelay)
         let email = account.email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !storedAccounts.contains(where: { $0.email.lowercased() == email.lowercased() }) else {
             throw MailStoreError.rejected("\(email) is already added.")
@@ -67,7 +73,7 @@ extension MockMailStore {
                 source: .unknown
             )
         } else {
-            found = try discoverServers(for: email)
+            found = try servers(for: email)
         }
         try checkPassword(account.password, provider: found.provider)
         let id = String((storedAccounts.compactMap { Int($0.id) }.max() ?? 0) + 1)
@@ -91,7 +97,8 @@ extension MockMailStore {
         return added
     }
 
-    public func updatePassword(_ password: String, forAccount id: Account.ID) throws -> Account {
+    public func updatePassword(_ password: String, forAccount id: Account.ID) async throws -> Account {
+        try await Task.sleep(for: signInDelay)
         guard let index = storedAccounts.firstIndex(where: { $0.id == id }) else {
             throw MailStoreError.accountNotFound(id)
         }

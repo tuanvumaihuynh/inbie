@@ -11,12 +11,14 @@ struct InbieApp: App {
             MainView(model: delegate.mail)
                 // A Space's row in the sidebar opens its page in Settings.
                 .environment(delegate.settings)
+                .addAccountSheet(accounts: delegate.accounts, mail: delegate.mail)
         }
         .defaultSize(width: 1280, height: 800)
         .commands {
             SidebarCommands()
             ToolbarCommands()
             MailCommands(model: delegate.mail, content: menu.content)
+            AccountCommands(accounts: delegate.accounts)
         }
 
         WindowGroup("New Message", id: ComposeWindow.sceneID, for: ComposeSession.ID.self) { $sessionID in
