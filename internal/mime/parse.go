@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -174,8 +176,10 @@ type Part struct {
 	// Disposition is the lowercased Content-Disposition value, empty when missing.
 	Disposition string
 	Filename    string
-	Size        int64
-	Parts       []Part
+	// ContentID is the Content-ID without angle brackets, empty when the part has none.
+	ContentID string
+	Size      int64
+	Parts     []Part
 }
 
 // IsMultipart reports whether the part holds other parts.
@@ -213,15 +217,17 @@ func (p Part) collectText(inRelated bool, out *[]Part) {
 	*out = append(*out, p)
 }
 
-// AttachmentNames returns the file names of the message's attachments, in order.
-func (p Part) AttachmentNames() []string {
-	var names []string
-	p.collectAttachments(false, &names)
+// Attachments returns the message's attachments and the parts its HTML shows inline,
+// in order: every part that is not multipart and not the message's text. The
+// MessageID of each is left for the caller.
+func (p Part) Attachments() []domain.Attachment {
+	var attachments []domain.Attachment
+	p.collectAttachments(false, &attachments)
 
-	return names
+	return attachments
 }
 
-func (p Part) collectAttachments(inRelated bool, out *[]string) {
+func (p Part) collectAttachments(inRelated bool, out *[]domain.Attachment) {
 	if p.IsMultipart() {
 		related := p.MediaType == "multipart/related"
 		for _, child := range p.Parts {
@@ -231,9 +237,63 @@ func (p Part) collectAttachments(inRelated bool, out *[]string) {
 		return
 	}
 
-	if p.isAttachment(inRelated) && p.Filename != "" {
-		*out = append(*out, p.Filename)
+	attachment := p.isAttachment(inRelated)
+	if !attachment && !inRelated && p.ContentID == "" {
+		return
 	}
+
+	if !attachment && (p.MediaType == "text/plain" || p.MediaType == "text/html") {
+		return
+	}
+
+	a := domain.Attachment{
+		Part:     partNumber(p.Path),
+		Name:     p.Filename,
+		MIMEType: p.MediaType,
+		Size:     decodedSize(p.Encoding, p.Size),
+		Inline:   !attachment,
+	}
+	if p.ContentID != "" {
+		a.ContentID = &p.ContentID
+	}
+
+	*out = append(*out, a)
+}
+
+// partNumber writes an IMAP part number, such as 1.2.
+func partNumber(path []int) string {
+	parts := make([]string, len(path))
+	for i, n := range path {
+		parts[i] = strconv.Itoa(n)
+	}
+
+	return strings.Join(parts, ".")
+}
+
+// ParsePartNumber reads an IMAP part number such as 1.2, or returns false.
+func ParsePartNumber(number string) ([]int, bool) {
+	fields := strings.Split(number, ".")
+	path := make([]int, len(fields))
+	for i, f := range fields {
+		n, err := strconv.Atoi(f)
+		if err != nil || n <= 0 || strconv.Itoa(n) != f {
+			return nil, false
+		}
+
+		path[i] = n
+	}
+
+	return path, true
+}
+
+// decodedSize estimates a part's size once its transfer encoding is undone: base64
+// puts 57 bytes in each line of 76 characters and a line break.
+func decodedSize(encoding string, size int64) int64 {
+	if encoding == "base64" {
+		return size * 57 / 78
+	}
+
+	return size
 }
 
 // HasAttachments reports whether the message carries an attachment.
@@ -276,4 +336,19 @@ func (p Part) isAttachment(inRelated bool) bool {
 	}
 
 	return !strings.HasPrefix(p.MediaType, "text/") && p.MediaType != "message/delivery-status" && !inRelated
+}
+
+// Find returns the part at path, an IMAP part number, or false.
+func (p Part) Find(path []int) (Part, bool) {
+	if slices.Equal(p.Path, path) && !p.IsMultipart() {
+		return p, true
+	}
+
+	for _, child := range p.Parts {
+		if found, ok := child.Find(path); ok {
+			return found, true
+		}
+	}
+
+	return Part{}, false
 }

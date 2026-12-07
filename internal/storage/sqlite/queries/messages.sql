@@ -127,7 +127,7 @@ SET thread_id = @to_thread_id
 WHERE thread_id = @from_thread_id;
 
 -- name: MessageGetState :one
-SELECT thread_id, seen, flagged, answered
+SELECT account_id, thread_id, seen, flagged, answered
 FROM messages
 WHERE rowid = @rowid;
 
@@ -135,7 +135,7 @@ WHERE rowid = @rowid;
 DELETE FROM messages
 WHERE messages.account_id = @account_id
   AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.message_rowid = messages.rowid)
-RETURNING thread_id;
+RETURNING rowid, thread_id;
 
 -- name: MessageListWithoutBody :many
 SELECT m.rowid, l.mailbox_id, l.uid
@@ -192,6 +192,8 @@ SELECT m.thread_id, m.rowid, m.seen, m.flagged, m.answered, m.has_attachments,
        CAST(EXISTS (SELECT 1 FROM message_label_roles r WHERE r.message_rowid = m.rowid AND r.role = 'trash')
             OR EXISTS (SELECT 1 FROM locations l JOIN mailboxes mb ON mb.id = l.mailbox_id
                        WHERE l.message_rowid = m.rowid AND mb.role = 'trash') AS INTEGER) AS trashed,
+       CAST(EXISTS (SELECT 1 FROM locations l JOIN mailboxes mb ON mb.id = l.mailbox_id
+                    WHERE l.message_rowid = m.rowid AND mb.role = 'junk') AS INTEGER) AS junk,
        CAST(EXISTS (SELECT 1 FROM message_label_roles r WHERE r.message_rowid = m.rowid AND r.role IN ('sent', 'drafts'))
             OR EXISTS (SELECT 1 FROM locations l JOIN mailboxes mb ON mb.id = l.mailbox_id
                        WHERE l.message_rowid = m.rowid AND mb.role IN ('sent', 'drafts')) AS INTEGER) AS sent,
@@ -347,4 +349,62 @@ WHERE a.email = @email
         AND mb.role = 'sent'
   )
 ORDER BY a.message_rowid DESC
+LIMIT 1;
+
+-- name: MessageGmailLabelCreate :exec
+INSERT INTO message_gmail_labels (message_rowid, mailbox_id)
+VALUES (@message_rowid, @mailbox_id)
+ON CONFLICT DO NOTHING;
+
+-- name: MessageGmailLabelDelete :exec
+DELETE FROM message_gmail_labels
+WHERE message_rowid = @message_rowid
+  AND mailbox_id = @mailbox_id;
+
+-- name: MessageGmailLabelListByMessage :many
+SELECT mailbox_id
+FROM message_gmail_labels
+WHERE message_rowid = @message_rowid
+ORDER BY mailbox_id;
+
+-- name: MessageGmailLabelListByThread :many
+SELECT g.message_rowid, g.mailbox_id
+FROM message_gmail_labels g
+JOIN messages m ON m.rowid = g.message_rowid
+WHERE m.thread_id = @thread_id
+ORDER BY g.message_rowid, g.mailbox_id;
+
+-- name: MessageAttachmentCreate :exec
+INSERT INTO message_attachments (message_rowid, position, part, name, mime_type, size, content_id, inline)
+VALUES (@message_rowid, @position, @part, @name, @mime_type, @size, @content_id, @inline);
+
+-- name: MessageAttachmentDeleteByMessage :exec
+DELETE FROM message_attachments
+WHERE message_rowid = @message_rowid;
+
+-- name: MessageAttachmentListByMessage :many
+SELECT message_rowid, position, part, name, mime_type, size, content_id, inline
+FROM message_attachments
+WHERE message_rowid = @message_rowid
+ORDER BY position;
+
+-- name: MessageAttachmentListByThread :many
+SELECT a.message_rowid, a.position, a.part, a.name, a.mime_type, a.size, a.content_id, a.inline
+FROM message_attachments a
+JOIN messages m ON m.rowid = a.message_rowid
+WHERE m.thread_id = @thread_id
+ORDER BY a.message_rowid, a.position;
+
+-- name: MessageAttachmentGetByPart :one
+SELECT message_rowid, position, part, name, mime_type, size, content_id, inline
+FROM message_attachments
+WHERE message_rowid = @message_rowid
+  AND part = @part;
+
+-- name: MessageAttachmentGetByContentID :one
+SELECT message_rowid, position, part, name, mime_type, size, content_id, inline
+FROM message_attachments
+WHERE message_rowid = @message_rowid
+  AND content_id = @content_id
+ORDER BY position
 LIMIT 1;

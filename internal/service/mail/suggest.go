@@ -37,7 +37,7 @@ type Suggestion struct {
 
 // operatorValues are the values of the operators that take one from a short list.
 var operatorValues = map[string][]string{
-	"in":  {"inbox", "sent", "drafts", "archive", "trash", "anywhere"},
+	"in":  {"inbox", "sent", "drafts", "archive", "junk", "trash", "anywhere"},
 	"is":  {"unread", "read", "flagged", "starred"},
 	"has": {"attachment"},
 }

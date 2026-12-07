@@ -368,7 +368,8 @@ var roleOrder = map[domain.MailboxRole]int{
 	domain.MailboxRoleSent:    2,
 	domain.MailboxRoleDrafts:  3,
 	domain.MailboxRoleArchive: 4,
-	domain.MailboxRoleTrash:   5,
+	domain.MailboxRoleJunk:    5,
+	domain.MailboxRoleTrash:   6,
 }
 
 func mailboxRank(mb *domain.Mailbox) int {
@@ -379,16 +380,24 @@ func mailboxRank(mb *domain.Mailbox) int {
 	return roleOrder[*mb.Role]
 }
 
+// gmailSyncedRoles are the Gmail mailboxes the sync reads: All Mail holds every message
+// outside the trash and spam, and labels give the other roles.
+var gmailSyncedRoles = []domain.MailboxRole{domain.MailboxRoleAll, domain.MailboxRoleTrash, domain.MailboxRoleJunk}
+
 // syncMailboxList matches the stored mailboxes to the ones the server lists: it adds
-// new ones, updates roles, and deletes the ones gone. On Gmail it keeps only All Mail
-// and Trash, and pauses the account, keeping its mail, when either is hidden.
+// new ones, updates their roles and delimiters, and deletes the ones gone. It returns
+// the mailboxes to sync. Elsewhere that is every mailbox that holds mail, but the
+// virtual ones of copies, such as \All and \Flagged. On Gmail it syncs All Mail,
+// Trash and Spam, and keeps the person's labels unsynced, since All Mail's label items
+// say which mail they hold; it pauses the account, keeping its mail, when All Mail or
+// Trash is hidden.
 func (a *accountSync) syncMailboxList(ctx context.Context, client IMAPClient) ([]*domain.Mailbox, error) {
 	listed, err := client.ListMailboxes(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	var wanted []imap.Mailbox
+	var wanted, labels []imap.Mailbox
 	if a.gmail {
 		if problem := account.GmailMailboxesProblem(listed); problem != "" {
 			return nil, &pauseError{reason: problem}
@@ -396,18 +405,20 @@ func (a *accountSync) syncMailboxList(ctx context.Context, client IMAPClient) ([
 
 		roles := map[domain.MailboxRole]bool{}
 		for _, mb := range listed {
-			if mb.Role == nil || (*mb.Role != domain.MailboxRoleAll && *mb.Role != domain.MailboxRoleTrash) || roles[*mb.Role] {
-				continue
+			switch {
+			case mb.NoSelect || mb.Virtual || strings.EqualFold(mb.Path, "INBOX"):
+			case mb.Role == nil:
+				labels = append(labels, mb)
+			case slices.Contains(gmailSyncedRoles, *mb.Role) && !roles[*mb.Role]:
+				roles[*mb.Role] = true
+				wanted = append(wanted, mb)
 			}
-
-			roles[*mb.Role] = true
-			wanted = append(wanted, mb)
 		}
 	} else {
 		hasArchive := false
 		for _, mb := range listed {
 			// A server's \All mailbox holds a second copy of every message elsewhere.
-			if mb.NoSelect || mb.Junk || mb.Flagged || (mb.Role != nil && *mb.Role == domain.MailboxRoleAll) {
+			if mb.NoSelect || mb.Virtual || (mb.Role != nil && *mb.Role == domain.MailboxRoleAll) {
 				continue
 			}
 
@@ -438,31 +449,36 @@ func (a *accountSync) syncMailboxList(ctx context.Context, client IMAPClient) ([
 		byPath[mb.Path] = mb
 	}
 
+	newLabel := false
 	var mailboxes []*domain.Mailbox
-	for _, w := range wanted {
+	for i, w := range slices.Concat(wanted, labels) {
 		mb, ok := byPath[w.Path]
 		delete(byPath, w.Path)
 
 		switch {
 		case !ok:
-			mb = domain.Mailbox{AccountID: a.account.ID, Path: w.Path, Role: w.Role}
+			mb = domain.Mailbox{AccountID: a.account.ID, Path: w.Path, Delimiter: w.Delimiter, Role: w.Role}
 			mb.ID, err = a.s.mailboxStore.CreateMailbox(ctx, mb)
 			if err != nil {
 				return nil, fmt.Errorf("create mailbox: %w", err)
 			}
-		case !sameRole(mb.Role, w.Role):
-			mb.Role = w.Role
+
+			newLabel = newLabel || i >= len(wanted)
+		case !sameRole(mb.Role, w.Role) || mb.Delimiter != w.Delimiter:
+			mb.Role, mb.Delimiter = w.Role, w.Delimiter
 			if err := a.s.mailboxStore.UpdateMailbox(ctx, mb); err != nil {
 				return nil, fmt.Errorf("update mailbox: %w", err)
 			}
 		}
 
-		mailboxes = append(mailboxes, &mb)
+		if i < len(wanted) {
+			mailboxes = append(mailboxes, &mb)
+		}
 	}
 
 	for _, gone := range byPath {
 		// A folder Archive added locally waits for the move that creates it.
-		if gone.UIDValidity == 0 {
+		if gone.UIDValidity == 0 && !a.gmail {
 			continue
 		}
 
@@ -479,11 +495,35 @@ func (a *accountSync) syncMailboxList(ctx context.Context, client IMAPClient) ([
 		return cmp.Or(cmp.Compare(mailboxRank(x), mailboxRank(y)), cmp.Compare(x.Path, y.Path))
 	})
 
+	// Mail labeled before the label showed up gets its labels when All Mail's labels
+	// are read again in full.
+	if newLabel {
+		if err := a.rereadGmailLabels(ctx, mailboxes); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := a.cleanOrphans(ctx, mailboxes); err != nil {
 		return nil, err
 	}
 
 	return mailboxes, nil
+}
+
+// rereadGmailLabels makes the next sync of All Mail fetch every message's labels.
+func (a *accountSync) rereadGmailLabels(ctx context.Context, mailboxes []*domain.Mailbox) error {
+	for _, mb := range mailboxes {
+		if mb.Role == nil || *mb.Role != domain.MailboxRoleAll || mb.UIDValidity == 0 {
+			continue
+		}
+
+		mb.HighestModSeq = 0
+		if err := a.s.mailboxStore.UpdateMailbox(ctx, *mb); err != nil {
+			return fmt.Errorf("update mailbox: %w", err)
+		}
+	}
+
+	return nil
 }
 
 func boolRank(b bool) int {
@@ -548,13 +588,14 @@ func (a *accountSync) cleanOrphans(ctx context.Context, mailboxes []*domain.Mail
 		}
 	}
 
-	threads, err := a.s.messageStore.DeleteMessagesWithoutLocation(ctx, a.account.ID)
+	deleted, err := a.s.messageStore.DeleteMessagesWithoutLocation(ctx, a.account.ID)
 	if err != nil {
 		return fmt.Errorf("delete messages without location: %w", err)
 	}
 
 	a.orphans = false
-	a.s.publishThreads(threads)
+	a.s.attachments.deleteMessages(a.account.ID, deleted.Messages)
+	a.s.publishThreads(deleted.Threads)
 
 	return nil
 }
@@ -832,6 +873,7 @@ func (a *accountSync) locatedMessage(ctx context.Context, h imap.MessageHeader) 
 		msgID, thrID := h.Gmail.MessageID, h.Gmail.ThreadID
 		m.GmailMessageID = &msgID
 		m.LabelRoles = imap.GmailLabelRoles(h.Gmail.Labels)
+		m.GmailLabels = imap.GmailUserLabels(h.Gmail.Labels)
 		located.GmailThreadID = &thrID
 	}
 
@@ -869,6 +911,7 @@ func (a *accountSync) syncFlags(ctx context.Context, client IMAPClient, mb *doma
 		s := domain.MessageState{UID: int64(f.UID), Flags: f.Flags}
 		if f.GmailLabels != nil {
 			s.LabelRoles = imap.GmailLabelRoles(f.GmailLabels)
+			s.GmailLabels = imap.GmailUserLabels(f.GmailLabels)
 		}
 
 		states = append(states, s)

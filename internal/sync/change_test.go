@@ -26,7 +26,7 @@ func TestGmailChanges(t *testing.T) {
 
 	g.add("[Gmail]/All Mail", 1, 10, `\Inbox`)
 
-	service, _ := h.start(t, t.Context(), testConfig(), h.messages)
+	service, _ := h.start(t, t.Context(), testConfig(t), h.messages)
 	sub := service.Subscribe(t.Context())
 	waitForPhase(t, sub, sync.PhaseIdle)
 
@@ -98,7 +98,7 @@ func TestIMAPArchiveCreatesFolder(t *testing.T) {
 	h := newHarness(t, mailboxes)
 	appendMessages(t, h.server, "INBOX", 0, 2)
 
-	service, _ := h.start(t, t.Context(), testConfig(), h.messages)
+	service, _ := h.start(t, t.Context(), testConfig(t), h.messages)
 	sub := service.Subscribe(t.Context())
 	waitForPhase(t, sub, sync.PhaseIdle)
 

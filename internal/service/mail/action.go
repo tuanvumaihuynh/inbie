@@ -25,6 +25,7 @@ var countedRoles = []domain.MailboxRole{
 	domain.MailboxRoleArchive,
 	domain.MailboxRoleTrash,
 	domain.MailboxRoleAll,
+	domain.MailboxRoleJunk,
 }
 
 // GetUnreadCounts returns how many threads with unread mail each view holds, as
@@ -127,8 +128,47 @@ func (s *Service) Delete(ctx context.Context, threadIDs []domain.ThreadID) (doma
 	return change.Move, nil
 }
 
-// Undo puts the messages of an archive or a delete back where they were. A message
-// that is gone since is skipped.
+// MoveParams moves threads to a mailbox of their account.
+type MoveParams struct {
+	ThreadIDs []domain.ThreadID
+	MailboxID domain.MailboxID
+}
+
+// Move moves the threads' messages that their list shows to a mailbox, and returns the
+// move that Undo takes back. Mail the person sent or drafted stays. On Gmail, moving to
+// a label adds the label and takes the messages out of the inbox.
+func (s *Service) Move(ctx context.Context, params MoveParams) (domain.Move, error) {
+	change, err := s.messageStore.MoveThreads(ctx, params.ThreadIDs, params.MailboxID)
+	if err != nil {
+		return nil, writeError("move threads", err)
+	}
+
+	s.applied(change)
+
+	return change.Move, nil
+}
+
+// SetJunkParams marks threads junk or not junk.
+type SetJunkParams struct {
+	ThreadIDs []domain.ThreadID
+	Junk      bool
+}
+
+// SetJunk moves the threads' messages to the junk mailbox, or their messages in the junk
+// mailbox back to the inbox, and returns the move that Undo takes back.
+func (s *Service) SetJunk(ctx context.Context, params SetJunkParams) (domain.Move, error) {
+	change, err := s.messageStore.SetThreadsJunk(ctx, params.ThreadIDs, params.Junk)
+	if err != nil {
+		return nil, writeError("set threads junk", err)
+	}
+
+	s.applied(change)
+
+	return change.Move, nil
+}
+
+// Undo puts the messages of an archive, a delete, a move or a junk change back where
+// they were. A message that is gone since is skipped.
 func (s *Service) Undo(ctx context.Context, move domain.Move) error {
 	change, err := s.messageStore.UndoMove(ctx, move)
 	if err != nil {
@@ -153,6 +193,14 @@ func writeError(operation string, err error) error {
 		return ErrThreadNotFound
 	case errors.Is(err, domain.ErrNoTrashMailbox):
 		return ErrNoTrashMailbox
+	case errors.Is(err, domain.ErrNoJunkMailbox):
+		return ErrNoJunkMailbox
+	case errors.Is(err, domain.ErrNoInboxMailbox):
+		return ErrNoInboxMailbox
+	case errors.Is(err, domain.ErrMailboxNotFound):
+		return ErrMailboxNotFound
+	case errors.Is(err, domain.ErrMailboxOfOtherAccount):
+		return ErrOtherAccount
 	default:
 		return fmt.Errorf("%s: %w", operation, err)
 	}

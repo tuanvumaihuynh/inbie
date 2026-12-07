@@ -399,7 +399,7 @@ func TestMessageBody(t *testing.T) {
 		MessageID:   id,
 		Text:        "macbook",
 		Quoted:      "> earlier",
-		Attachments: []string{"invoice.pdf", "photo.jpg"},
+		Attachments: files(id, "invoice.pdf", "photo.jpg"),
 		HTML:        &html,
 	}
 	require.NoError(t, f.messages.PutMessageBody(ctx, body))
@@ -550,7 +550,7 @@ ON CONFLICT (rowid) DO UPDATE SET subject = excluded.subject`, id)
 				MessageID:   id,
 				Text:        "oldbody",
 				Quoted:      "oldquote",
-				Attachments: []string{"oldfile.pdf"},
+				Attachments: files(id, "oldfile.pdf"),
 			}))
 
 			require.NoError(t, tt.write(ctx, f, id))
@@ -771,7 +771,7 @@ func TestListThreadMessages(t *testing.T) {
 	require.NoError(t, f.messages.PutMessageBody(ctx, domain.MessageBody{
 		MessageID:   firstID,
 		Text:        "Hi",
-		Attachments: []string{"a.pdf", "b.png"},
+		Attachments: files(firstID, "a.pdf", "b.png"),
 		HTML:        &html,
 	}))
 
@@ -785,7 +785,7 @@ func TestListThreadMessages(t *testing.T) {
 	assert.Equal(t, "Invoice", messages[0].Message.Subject)
 	assert.ElementsMatch(t, first.Addresses, messages[0].Message.Addresses)
 	require.NotNil(t, messages[0].Body)
-	assert.Equal(t, domain.MessageBody{MessageID: firstID, Text: "Hi", Attachments: []string{"a.pdf", "b.png"}, HTML: &html}, *messages[0].Body)
+	assert.Equal(t, domain.MessageBody{MessageID: firstID, Text: "Hi", Attachments: files(firstID, "a.pdf", "b.png"), HTML: &html}, *messages[0].Body)
 
 	assert.Equal(t, replyID, messages[1].Message.ID)
 	assert.Nil(t, messages[1].Body)

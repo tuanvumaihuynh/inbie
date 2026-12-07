@@ -77,7 +77,7 @@ func (s *MessageStore) CreateMessage(ctx context.Context, message domain.Message
 	var id domain.MessageID
 	err := s.db.WithTx(ctx, func(tx *sql.Tx) error {
 		var err error
-		id, err = s.createMessage(ctx, tx, message)
+		id, err = s.createMessage(ctx, tx, message, gmailLabelIndex{})
 
 		return err
 	})
@@ -88,7 +88,7 @@ func (s *MessageStore) CreateMessage(ctx context.Context, message domain.Message
 	return id, nil
 }
 
-func (s *MessageStore) createMessage(ctx context.Context, tx *sql.Tx, message domain.Message) (domain.MessageID, error) {
+func (s *MessageStore) createMessage(ctx context.Context, tx *sql.Tx, message domain.Message, labels gmailLabelIndex) (domain.MessageID, error) {
 	id, err := s.nextMessageID(ctx, tx, message.ReceivedAt)
 	if err != nil {
 		return 0, err
@@ -145,7 +145,78 @@ func (s *MessageStore) createMessage(ctx context.Context, tx *sql.Tx, message do
 		return 0, err
 	}
 
+	if len(message.GmailLabels) > 0 {
+		ids, err := labels.ids(ctx, s, tx, message.AccountID, message.GmailLabels)
+		if err != nil {
+			return 0, err
+		}
+
+		for _, labelID := range ids {
+			if err := s.addGmailLabel(ctx, tx, id, labelID); err != nil {
+				return 0, err
+			}
+		}
+	}
+
 	return id, nil
+}
+
+// gmailLabelIndex finds the mailboxes of Gmail labels by name, reading each account's
+// mailboxes once per transaction.
+type gmailLabelIndex map[domain.AccountID]map[string]domain.MailboxID
+
+// ids returns the label mailboxes of the account that names name, in order; a name no
+// mailbox of the account has is left out.
+func (idx gmailLabelIndex) ids(ctx context.Context, s *MessageStore, tx *sql.Tx, accountID domain.AccountID, names []string) ([]domain.MailboxID, error) {
+	byPath, ok := idx[accountID]
+	if !ok {
+		rows, err := s.queries.MailboxListByAccount(ctx, tx, int64(accountID))
+		if err != nil {
+			return nil, fmt.Errorf("list mailboxes: %w", err)
+		}
+
+		byPath = map[string]domain.MailboxID{}
+		for _, row := range rows {
+			if row.Role == nil {
+				byPath[row.Path] = domain.MailboxID(row.ID)
+			}
+		}
+
+		idx[accountID] = byPath
+	}
+
+	var ids []domain.MailboxID
+	for _, name := range names {
+		if id, ok := byPath[name]; ok && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+
+	return ids, nil
+}
+
+func (s *MessageStore) addGmailLabel(ctx context.Context, tx *sql.Tx, id domain.MessageID, labelID domain.MailboxID) error {
+	err := s.queries.MessageGmailLabelCreate(ctx, tx, gen.MessageGmailLabelCreateParams{
+		MessageRowid: int64(id),
+		MailboxID:    int64(labelID),
+	})
+	if err != nil {
+		return fmt.Errorf("create message gmail label: %w", err)
+	}
+
+	return nil
+}
+
+func (s *MessageStore) removeGmailLabel(ctx context.Context, tx *sql.Tx, id domain.MessageID, labelID domain.MailboxID) error {
+	err := s.queries.MessageGmailLabelDelete(ctx, tx, gen.MessageGmailLabelDeleteParams{
+		MessageRowid: int64(id),
+		MailboxID:    int64(labelID),
+	})
+	if err != nil {
+		return fmt.Errorf("delete message gmail label: %w", err)
+	}
+
+	return nil
 }
 
 // missingAccountOrThread names what a message's broken foreign key points to: its
@@ -313,25 +384,47 @@ func (s *MessageStore) DeleteMessage(ctx context.Context, id domain.MessageID) e
 	return nil
 }
 
-// PutMessageBody stores body, replacing the message's earlier body. It returns
-// domain.ErrMessageNotFound when the message is gone.
+// PutMessageBody stores body with its attachments, replacing the message's earlier
+// body. It returns domain.ErrMessageNotFound when the message is gone.
 func (s *MessageStore) PutMessageBody(ctx context.Context, body domain.MessageBody) error {
-	err := s.queries.MessageBodyUpsert(ctx, s.db.writer, gen.MessageBodyUpsertParams{
-		MessageRowid: int64(body.MessageID),
-		Text:         body.Text,
-		Quoted:       body.Quoted,
-		Attachments:  strings.Join(body.Attachments, "\n"),
-		Html:         body.HTML,
-	})
-	if err != nil {
-		if isForeignKeyError(err) {
-			return domain.ErrMessageNotFound
+	return s.db.WithTx(ctx, func(tx *sql.Tx) error {
+		err := s.queries.MessageBodyUpsert(ctx, tx, gen.MessageBodyUpsertParams{
+			MessageRowid: int64(body.MessageID),
+			Text:         body.Text,
+			Quoted:       body.Quoted,
+			Attachments:  strings.Join(body.AttachmentNames(), "\n"),
+			Html:         body.HTML,
+		})
+		if err != nil {
+			if isForeignKeyError(err) {
+				return domain.ErrMessageNotFound
+			}
+
+			return fmt.Errorf("put message body: %w", err)
 		}
 
-		return fmt.Errorf("put message body: %w", err)
-	}
+		if err := s.queries.MessageAttachmentDeleteByMessage(ctx, tx, int64(body.MessageID)); err != nil {
+			return fmt.Errorf("delete message attachments: %w", err)
+		}
 
-	return nil
+		for i, a := range body.Attachments {
+			err := s.queries.MessageAttachmentCreate(ctx, tx, gen.MessageAttachmentCreateParams{
+				MessageRowid: int64(body.MessageID),
+				Position:     int64(i),
+				Part:         a.Part,
+				Name:         a.Name,
+				MimeType:     a.MIMEType,
+				Size:         a.Size,
+				ContentID:    a.ContentID,
+				Inline:       a.Inline,
+			})
+			if err != nil {
+				return fmt.Errorf("create message attachment: %w", err)
+			}
+		}
+
+		return nil
+	})
 }
 
 // GetMessageBody returns the body of the message with id. It returns
@@ -349,12 +442,54 @@ func (s *MessageStore) GetMessageBody(ctx context.Context, id domain.MessageID) 
 			return fmt.Errorf("get message body: %w", err)
 		}
 
-		body = messageBodyFromRow(row)
+		attachments, err := s.queries.MessageAttachmentListByMessage(ctx, tx, int64(id))
+		if err != nil {
+			return fmt.Errorf("list message attachments: %w", err)
+		}
+
+		body = messageBodyFromRow(row, attachments)
 
 		return nil
 	})
 
 	return body, err
+}
+
+// GetAttachment returns the attachment of the message with messageID at the IMAP part
+// number part. It returns domain.ErrAttachmentNotFound when the message has no such
+// attachment, or its body has not been fetched.
+func (s *MessageStore) GetAttachment(ctx context.Context, messageID domain.MessageID, part string) (domain.Attachment, error) {
+	row, err := s.queries.MessageAttachmentGetByPart(ctx, s.db.reader, gen.MessageAttachmentGetByPartParams{
+		MessageRowid: int64(messageID),
+		Part:         part,
+	})
+	if err != nil {
+		if isNoRowsError(err) {
+			return domain.Attachment{}, domain.ErrAttachmentNotFound
+		}
+
+		return domain.Attachment{}, fmt.Errorf("get attachment: %w", err)
+	}
+
+	return attachmentFromRow(row), nil
+}
+
+// GetAttachmentByContentID returns the first attachment of the message with messageID
+// that has the Content-ID contentID, or domain.ErrAttachmentNotFound.
+func (s *MessageStore) GetAttachmentByContentID(ctx context.Context, messageID domain.MessageID, contentID string) (domain.Attachment, error) {
+	row, err := s.queries.MessageAttachmentGetByContentID(ctx, s.db.reader, gen.MessageAttachmentGetByContentIDParams{
+		MessageRowid: int64(messageID),
+		ContentID:    &contentID,
+	})
+	if err != nil {
+		if isNoRowsError(err) {
+			return domain.Attachment{}, domain.ErrAttachmentNotFound
+		}
+
+		return domain.Attachment{}, fmt.Errorf("get attachment by content id: %w", err)
+	}
+
+	return attachmentFromRow(row), nil
 }
 
 // DeleteMessageBody deletes the body of the message with id, which stays searchable by
@@ -479,9 +614,10 @@ func (s *MessageStore) GetThreadByID(ctx context.Context, id domain.ThreadID) (d
 // of the threads that changed, and domain.ErrMailboxNotFound when the mailbox is gone.
 func (s *MessageStore) SaveMailboxMessages(ctx context.Context, mailbox domain.Mailbox, messages []domain.LocatedMessage) ([]domain.ThreadID, error) {
 	changed := threadSet{}
+	labels := gmailLabelIndex{}
 	err := s.db.WithTx(ctx, func(tx *sql.Tx) error {
 		for _, m := range messages {
-			if err := s.saveMailboxMessage(ctx, tx, mailbox, m, changed); err != nil {
+			if err := s.saveMailboxMessage(ctx, tx, mailbox, m, changed, labels); err != nil {
 				return err
 			}
 		}
@@ -504,7 +640,7 @@ func (s *MessageStore) SaveMailboxMessages(ctx context.Context, mailbox domain.M
 	return changed.list(), nil
 }
 
-func (s *MessageStore) saveMailboxMessage(ctx context.Context, tx *sql.Tx, mailbox domain.Mailbox, m domain.LocatedMessage, changed threadSet) error {
+func (s *MessageStore) saveMailboxMessage(ctx context.Context, tx *sql.Tx, mailbox domain.Mailbox, m domain.LocatedMessage, changed threadSet, labels gmailLabelIndex) error {
 	_, err := s.queries.LocationGetMessageID(ctx, tx, gen.LocationGetMessageIDParams{MailboxID: int64(mailbox.ID), Uid: m.UID})
 	if err == nil {
 		return nil
@@ -524,9 +660,10 @@ func (s *MessageStore) saveMailboxMessage(ctx context.Context, tx *sql.Tx, mailb
 		})
 		if err == nil {
 			threadID, _, err := s.applyState(ctx, tx, domain.MessageID(id), domain.MessageState{
-				Flags:      message.Flags,
-				LabelRoles: message.LabelRoles,
-			})
+				Flags:       message.Flags,
+				LabelRoles:  message.LabelRoles,
+				GmailLabels: message.GmailLabels,
+			}, labels)
 			if err != nil {
 				return err
 			}
@@ -546,7 +683,7 @@ func (s *MessageStore) saveMailboxMessage(ctx context.Context, tx *sql.Tx, mailb
 		return err
 	}
 
-	id, err := s.createMessage(ctx, tx, message)
+	id, err := s.createMessage(ctx, tx, message, labels)
 	if err != nil {
 		return err
 	}
@@ -671,11 +808,12 @@ func toNullStrings(values []string) []*string {
 	return out
 }
 
-// UpdateMessageStates applies the flags and label roles of the messages at the UIDs of
-// the mailbox with mailboxID, writing only what differs. A UID the mailbox does not
-// hold is skipped. It returns the IDs of the threads that changed.
+// UpdateMessageStates applies the flags, label roles and Gmail labels of the messages
+// at the UIDs of the mailbox with mailboxID, writing only what differs. A UID the
+// mailbox does not hold is skipped. It returns the IDs of the threads that changed.
 func (s *MessageStore) UpdateMessageStates(ctx context.Context, mailboxID domain.MailboxID, states []domain.MessageState) ([]domain.ThreadID, error) {
 	changed := threadSet{}
+	labels := gmailLabelIndex{}
 	err := s.db.WithTx(ctx, func(tx *sql.Tx) error {
 		for _, state := range states {
 			id, err := s.queries.LocationGetMessageID(ctx, tx, gen.LocationGetMessageIDParams{MailboxID: int64(mailboxID), Uid: state.UID})
@@ -687,7 +825,7 @@ func (s *MessageStore) UpdateMessageStates(ctx context.Context, mailboxID domain
 				return fmt.Errorf("get message id by location: %w", err)
 			}
 
-			threadID, updated, err := s.applyState(ctx, tx, domain.MessageID(id), state)
+			threadID, updated, err := s.applyState(ctx, tx, domain.MessageID(id), state, labels)
 			if err != nil {
 				return err
 			}
@@ -706,11 +844,12 @@ func (s *MessageStore) UpdateMessageStates(ctx context.Context, mailboxID domain
 	return changed.list(), nil
 }
 
-// applyState writes the flags and label roles of state to the message with id where
-// they differ, and returns the message's thread and whether anything changed. A flag or
-// the inbox role with a pending change keeps its local value, so a server that has not
-// taken a click yet does not undo it.
-func (s *MessageStore) applyState(ctx context.Context, tx *sql.Tx, id domain.MessageID, state domain.MessageState) (domain.ThreadID, bool, error) {
+// applyState writes the flags, label roles and Gmail labels of state to the message with
+// id where they differ, and returns the message's thread and whether anything changed.
+// Gmail labels are left as they are when state has none. A flag, the inbox role or a
+// label with a pending change keeps its local value, so a server that has not taken a
+// click yet does not undo it.
+func (s *MessageStore) applyState(ctx context.Context, tx *sql.Tx, id domain.MessageID, state domain.MessageState, labels gmailLabelIndex) (domain.ThreadID, bool, error) {
 	row, err := s.queries.MessageGetState(ctx, tx, int64(id))
 	if err != nil {
 		if isNoRowsError(err) {
@@ -773,7 +912,66 @@ func (s *MessageStore) applyState(ctx context.Context, tx *sql.Tx, id domain.Mes
 		updated = true
 	}
 
+	if state.GmailLabels != nil {
+		changed, err := s.applyGmailLabels(ctx, tx, id, domain.AccountID(row.AccountID), state.GmailLabels, labels)
+		if err != nil {
+			return 0, false, err
+		}
+
+		updated = updated || changed
+	}
+
 	return domain.ThreadID(row.ThreadID), updated, nil
+}
+
+// applyGmailLabels gives the message with id the labels names, except that a label
+// with a pending change stays as it is locally. It reports whether a label changed.
+func (s *MessageStore) applyGmailLabels(ctx context.Context, tx *sql.Tx, id domain.MessageID, accountID domain.AccountID, names []string, labels gmailLabelIndex) (bool, error) {
+	want, err := labels.ids(ctx, s, tx, accountID, names)
+	if err != nil {
+		return false, err
+	}
+
+	current, err := s.queries.MessageGmailLabelListByMessage(ctx, tx, int64(id))
+	if err != nil {
+		return false, fmt.Errorf("list message gmail labels: %w", err)
+	}
+
+	pending, err := s.queries.PendingChangeListLabelsByMessage(ctx, tx, int64(id))
+	if err != nil {
+		return false, fmt.Errorf("list pending label changes: %w", err)
+	}
+
+	kept := func(labelID int64) bool {
+		return slices.ContainsFunc(pending, func(p *int64) bool { return p != nil && *p == labelID })
+	}
+
+	changed := false
+	for _, labelID := range current {
+		if kept(labelID) || slices.Contains(want, domain.MailboxID(labelID)) {
+			continue
+		}
+
+		if err := s.removeGmailLabel(ctx, tx, id, domain.MailboxID(labelID)); err != nil {
+			return false, err
+		}
+
+		changed = true
+	}
+
+	for _, labelID := range want {
+		if kept(int64(labelID)) || slices.Contains(current, int64(labelID)) {
+			continue
+		}
+
+		if err := s.addGmailLabel(ctx, tx, id, labelID); err != nil {
+			return false, err
+		}
+
+		changed = true
+	}
+
+	return changed, nil
 }
 
 func sameRoles(stored []string, roles []domain.MailboxRole) bool {
@@ -853,14 +1051,20 @@ func (s *MessageStore) DeleteLocations(ctx context.Context, mailboxID domain.Mai
 const threadDeleteBatch = 500
 
 // DeleteMessagesWithoutLocation deletes the messages of the account with accountID that
-// no mailbox holds any more, and the threads left empty. It returns the IDs of the
-// threads that lost messages.
-func (s *MessageStore) DeleteMessagesWithoutLocation(ctx context.Context, accountID domain.AccountID) ([]domain.ThreadID, error) {
-	changed := threadSet{}
+// no mailbox holds any more, and the threads left empty. It returns the messages it
+// deleted and the threads that lost them.
+func (s *MessageStore) DeleteMessagesWithoutLocation(ctx context.Context, accountID domain.AccountID) (domain.DeletedMessages, error) {
+	var deleted domain.DeletedMessages
 	err := s.db.WithTx(ctx, func(tx *sql.Tx) error {
-		threads, err := s.queries.MessageDeleteWithoutLocation(ctx, tx, int64(accountID))
+		rows, err := s.queries.MessageDeleteWithoutLocation(ctx, tx, int64(accountID))
 		if err != nil {
 			return fmt.Errorf("delete messages without location: %w", err)
+		}
+
+		threads := make([]int64, 0, len(rows))
+		for _, row := range rows {
+			deleted.Messages = append(deleted.Messages, domain.MessageID(row.Rowid))
+			threads = append(threads, row.ThreadID)
 		}
 
 		slices.Sort(threads)
@@ -872,16 +1076,18 @@ func (s *MessageStore) DeleteMessagesWithoutLocation(ctx context.Context, accoun
 		}
 
 		for _, id := range threads {
-			changed.add(domain.ThreadID(id))
+			deleted.Threads = append(deleted.Threads, domain.ThreadID(id))
 		}
 
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return domain.DeletedMessages{}, err
 	}
 
-	return changed.list(), nil
+	slices.Sort(deleted.Messages)
+
+	return deleted, nil
 }
 
 // ListMessagesWithoutBody returns where to fetch the bodies of the messages filter
@@ -1020,7 +1226,7 @@ func (s *MessageStore) ListThreadSummaries(ctx context.Context, ids []domain.Mes
 
 		byThread := map[domain.ThreadID][]gen.MessageListStatesByThreadsRow{}
 		for _, state := range states {
-			if trash == domain.TrashScopeAll || (state.Trashed != 0) == (trash == domain.TrashScopeOnly) {
+			if trash.Includes(state.Trashed != 0, state.Junk != 0) {
 				byThread[domain.ThreadID(state.ThreadID)] = append(byThread[domain.ThreadID(state.ThreadID)], state)
 			}
 		}
@@ -1073,12 +1279,17 @@ func (s *MessageStore) ListThreadMessages(ctx context.Context, id domain.ThreadI
 			return fmt.Errorf("list message bodies by thread: %w", err)
 		}
 
+		attachments, err := s.queries.MessageAttachmentListByThread(ctx, tx, int64(id))
+		if err != nil {
+			return fmt.Errorf("list message attachments by thread: %w", err)
+		}
+
 		roles, err := s.queries.MessageRoleListByThread(ctx, tx, int64(id))
 		if err != nil {
 			return fmt.Errorf("list message roles by thread: %w", err)
 		}
 
-		messages = threadMessagesFromRows(rows, addresses, bodies, roles)
+		messages = threadMessagesFromRows(rows, addresses, bodies, attachments, roles)
 
 		return nil
 	})

@@ -135,14 +135,14 @@ func role(r domain.MailboxRole) *domain.MailboxRole {
 }
 
 var wantGmailMailboxes = []imap.Mailbox{
-	{Path: "INBOX", Role: role(domain.MailboxRoleInbox)},
-	{Path: "[Gmail]", NoSelect: true},
-	{Path: "[Gmail]/All Mail", Role: role(domain.MailboxRoleAll)},
-	{Path: "[Gmail]/Drafts", Role: role(domain.MailboxRoleDrafts)},
-	{Path: "[Gmail]/Sent Mail", Role: role(domain.MailboxRoleSent)},
-	{Path: "[Gmail]/Spam", Junk: true},
-	{Path: "[Gmail]/Trash", Role: role(domain.MailboxRoleTrash)},
-	{Path: "Receipts"},
+	{Path: "INBOX", Delimiter: "/", Role: role(domain.MailboxRoleInbox)},
+	{Path: "[Gmail]", Delimiter: "/", NoSelect: true},
+	{Path: "[Gmail]/All Mail", Delimiter: "/", Role: role(domain.MailboxRoleAll)},
+	{Path: "[Gmail]/Drafts", Delimiter: "/", Role: role(domain.MailboxRoleDrafts)},
+	{Path: "[Gmail]/Sent Mail", Delimiter: "/", Role: role(domain.MailboxRoleSent)},
+	{Path: "[Gmail]/Spam", Delimiter: "/", Role: role(domain.MailboxRoleJunk)},
+	{Path: "[Gmail]/Trash", Delimiter: "/", Role: role(domain.MailboxRoleTrash)},
+	{Path: "Receipts", Delimiter: "/"},
 }
 
 func TestLoginAndListMailboxes(t *testing.T) {
@@ -199,7 +199,7 @@ func TestListMailboxesWithoutSpecialUse(t *testing.T) {
 	assert.Equal(t, []goimap.ListOptions{{}}, server.receivedListOptions(), "no RETURN options without LIST-EXTENDED")
 
 	require.Len(t, mailboxes, len(gmailMailboxes))
-	assert.Equal(t, imap.Mailbox{Path: "INBOX", Role: role(domain.MailboxRoleInbox)}, mailboxes[0])
+	assert.Equal(t, imap.Mailbox{Path: "INBOX", Delimiter: "/", Role: role(domain.MailboxRoleInbox)}, mailboxes[0])
 	for _, mailbox := range mailboxes[1:] {
 		assert.Nil(t, mailbox.Role, mailbox.Path)
 	}
@@ -364,7 +364,7 @@ func TestExamineSearchAndFetch(t *testing.T) {
 	assert.Equal(t, []int{1}, first.Structure.Parts[0].Path)
 	assert.Equal(t, "text/plain", first.Structure.Parts[0].MediaType)
 	assert.Equal(t, "utf-8", first.Structure.Parts[0].Params["charset"])
-	assert.Equal(t, []string{"cv.pdf"}, first.Structure.AttachmentNames())
+	assert.Equal(t, []string{"cv.pdf"}, domain.MessageBody{Attachments: first.Structure.Attachments()}.AttachmentNames())
 	assert.Equal(t, "base64", first.Structure.Parts[1].Encoding)
 
 	assert.Equal(t, uint32(3), headers[1].UID)

@@ -161,13 +161,16 @@ func newHarness(t *testing.T, mailboxes []goimap.ListData) *harness {
 	return h
 }
 
-func testConfig() sync.Config {
+func testConfig(t *testing.T) sync.Config {
+	t.Helper()
+
 	return sync.Config{
 		HeaderBatchSize: 100,
 		PollInterval:    time.Minute,
 		BodyLimit:       sync.DefaultBodyLimit,
 		MinRetryDelay:   10 * time.Millisecond,
 		MaxRetryDelay:   100 * time.Millisecond,
+		AttachmentDir:   filepath.Join(t.TempDir(), "attachments"),
 	}
 }
 
@@ -306,7 +309,7 @@ func TestFirstSyncResumesAndSearches(t *testing.T) {
 	// The first run stops after three batches, as if killed.
 	ctx, cancel := context.WithCancel(t.Context())
 	first := &countingStore{MessageStore: h.messages, cancelAfter: 3, cancel: cancel}
-	_, stop := h.start(t, ctx, testConfig(), first)
+	_, stop := h.start(t, ctx, testConfig(t), first)
 	<-ctx.Done()
 	stop()
 
@@ -318,7 +321,7 @@ func TestFirstSyncResumesAndSearches(t *testing.T) {
 	assert.Nil(t, inbox.SyncedAt)
 
 	second := &countingStore{MessageStore: h.messages}
-	service, _ := h.start(t, t.Context(), testConfig(), second)
+	service, _ := h.start(t, t.Context(), testConfig(t), second)
 	sub := service.Subscribe(t.Context())
 	progress := waitForPhase(t, sub, sync.PhaseIdle)
 
@@ -388,14 +391,15 @@ func TestSyncFollowsServerChanges(t *testing.T) {
 	appendMessages(t, h.server, "Archive", 100, 103)
 	appendMessages(t, h.server, "Junk", 200, 202)
 
-	cfg := testConfig()
+	cfg := testConfig(t)
 	cfg.PollInterval = 200 * time.Millisecond
 	service, _ := h.start(t, t.Context(), cfg, h.messages)
 	sub := service.Subscribe(t.Context())
 	waitForPhase(t, sub, sync.PhaseIdle)
 
-	assert.Equal(t, 8, h.count(t, `SELECT count(*) FROM messages`))
-	assert.Equal(t, 2, h.count(t, `SELECT count(*) FROM mailboxes`), "junk and parent folders are not synced")
+	assert.Equal(t, 10, h.count(t, `SELECT count(*) FROM messages`))
+	assert.Equal(t, 3, h.count(t, `SELECT count(*) FROM mailboxes`), "junk is synced, a parent that holds no mail is not")
+	assert.Equal(t, "junk", string(*h.mailbox(t, "Junk").Role))
 	assert.Equal(t, "archive", string(*h.mailbox(t, "Archive").Role))
 
 	inboxMessage, ok := h.messageAt(t, "INBOX", 1)
@@ -441,7 +445,7 @@ func TestSyncFollowsServerChanges(t *testing.T) {
 
 	assert.Equal(t, 0, h.count(t, `SELECT count(*) FROM messages WHERE subject IN ('Message 100', 'Message 101', 'Message 102')`))
 	assert.Equal(t, 2, h.count(t, `SELECT count(*) FROM messages WHERE subject IN ('Message 300', 'Message 301')`))
-	assert.Equal(t, 7, h.count(t, `SELECT count(*) FROM messages`))
+	assert.Equal(t, 9, h.count(t, `SELECT count(*) FROM messages`))
 	assert.Equal(t, 0, h.count(t, `SELECT count(*) FROM threads WHERE id NOT IN (SELECT thread_id FROM messages)`))
 
 	// The archive disappears from the server.
@@ -462,7 +466,7 @@ func TestBodiesDecodeEachMessageOnItsOwn(t *testing.T) {
 	h.server.Append(t, "INBOX", []byte(encoded), receivedBase)
 	h.server.Append(t, "INBOX", []byte(plain), receivedBase.Add(time.Minute))
 
-	service, _ := h.start(t, t.Context(), testConfig(), h.messages)
+	service, _ := h.start(t, t.Context(), testConfig(t), h.messages)
 	sub := service.Subscribe(t.Context())
 	waitForPhase(t, sub, sync.PhaseIdle)
 
@@ -478,7 +482,7 @@ func TestIdlePicksUpNewMail(t *testing.T) {
 	h := newHarness(t, []goimap.ListData{{Mailbox: "INBOX", Delim: '/'}})
 	appendMessages(t, h.server, "INBOX", 0, 2)
 
-	cfg := testConfig()
+	cfg := testConfig(t)
 	cfg.PollInterval = time.Hour
 	service, _ := h.start(t, t.Context(), cfg, h.messages)
 	sub := service.Subscribe(t.Context())
@@ -496,7 +500,7 @@ func TestAccountsAddedAndRemoved(t *testing.T) {
 	appendMessages(t, h.server, "INBOX", 0, 3)
 	require.NoError(t, h.accounts.DeleteAccount(t.Context(), h.account.ID))
 
-	service, _ := h.start(t, t.Context(), testConfig(), h.messages)
+	service, _ := h.start(t, t.Context(), testConfig(t), h.messages)
 	sub := service.Subscribe(t.Context())
 
 	var err error
@@ -523,7 +527,7 @@ func TestWrongPasswordReportsAndRetries(t *testing.T) {
 	h := newHarness(t, []goimap.ListData{{Mailbox: "INBOX", Delim: '/'}})
 	h.keychain.set(h.account.ID, "wrong")
 
-	service, _ := h.start(t, t.Context(), testConfig(), h.messages)
+	service, _ := h.start(t, t.Context(), testConfig(t), h.messages)
 	sub := service.Subscribe(t.Context())
 
 	require.Eventually(t, func() bool {
@@ -567,7 +571,7 @@ func TestAuthFailureWaitsForRestart(t *testing.T) {
 	h := newHarness(t, []goimap.ListData{{Mailbox: "INBOX", Delim: '/'}})
 	h.keychain.set(h.account.ID, "wrong")
 
-	cfg := testConfig()
+	cfg := testConfig(t)
 	cfg.MaxRetryDelay = time.Hour
 	service, _ := h.start(t, t.Context(), cfg, h.messages)
 	sub := service.Subscribe(t.Context())
@@ -593,7 +597,7 @@ func TestMissingPasswordIsAuthFailure(t *testing.T) {
 	h := newHarness(t, []goimap.ListData{{Mailbox: "INBOX", Delim: '/'}})
 	h.keychain.passwords = map[string]string{}
 
-	service, _ := h.start(t, t.Context(), testConfig(), h.messages)
+	service, _ := h.start(t, t.Context(), testConfig(t), h.messages)
 	sub := service.Subscribe(t.Context())
 
 	status, _ := waitForStatus(t, sub, domain.SyncStateAuthFailed)
@@ -615,7 +619,7 @@ func TestUnreachableServerIsConnectionError(t *testing.T) {
 	require.NoError(t, err)
 	h.keychain.set(h.account.ID, imaptest.Password)
 
-	service, _ := h.start(t, t.Context(), testConfig(), h.messages)
+	service, _ := h.start(t, t.Context(), testConfig(t), h.messages)
 	sub := service.Subscribe(t.Context())
 
 	status, _ := waitForStatus(t, sub, domain.SyncStateConnectionError)
@@ -624,7 +628,7 @@ func TestUnreachableServerIsConnectionError(t *testing.T) {
 
 func TestAccountStatusBeforeStart(t *testing.T) {
 	h := newHarness(t, []goimap.ListData{{Mailbox: "INBOX", Delim: '/'}})
-	service := sync.New(testConfig(), slog.New(slog.NewTextHandler(io.Discard, nil)), h.accounts, h.mailboxes, h.messages, h.outbox, h.keychain, h.dialer, h.smtp)
+	service := sync.New(testConfig(t), slog.New(slog.NewTextHandler(io.Discard, nil)), h.accounts, h.mailboxes, h.messages, h.outbox, h.keychain, h.dialer, h.smtp)
 
 	assert.Equal(t, domain.AccountStatus{AccountID: 9, State: domain.SyncStateSyncing}, service.AccountStatus(9))
 	service.RestartAccount(9)
@@ -634,7 +638,7 @@ func TestFetchThreadBodies(t *testing.T) {
 	h := newHarness(t, []goimap.ListData{{Mailbox: "INBOX", Delim: '/'}})
 	appendMessages(t, h.server, "INBOX", 0, 4)
 
-	cfg := testConfig()
+	cfg := testConfig(t)
 	cfg.BodyLimit = 0
 	service, _ := h.start(t, t.Context(), cfg, h.messages)
 	sub := service.Subscribe(t.Context())
@@ -663,7 +667,7 @@ func TestServerSearch(t *testing.T) {
 	h.server.Append(t, "Sent", testMessage(20), receivedBase)
 	h.server.Append(t, "Trash", testMessage(21), receivedBase)
 
-	cfg := testConfig()
+	cfg := testConfig(t)
 	cfg.BodyLimit = 0
 	service, _ := h.start(t, t.Context(), cfg, h.messages)
 	sub := service.Subscribe(t.Context())
@@ -693,7 +697,7 @@ func TestServerSearch(t *testing.T) {
 
 func TestServerSearchAfterStop(t *testing.T) {
 	h := newHarness(t, []goimap.ListData{{Mailbox: "INBOX", Delim: '/'}})
-	service, stop := h.start(t, t.Context(), testConfig(), h.messages)
+	service, stop := h.start(t, t.Context(), testConfig(t), h.messages)
 	stop()
 
 	service.SearchServer(sync.SearchServerParams{Filter: domain.SearchFilter{Words: []string{"x"}}})

@@ -32,6 +32,7 @@ type Mailbox struct {
 	ID              int64
 	AccountID       int64
 	Path            string
+	Delimiter       string
 	Role            *string
 	UidValidity     int64
 	UidNext         int64
@@ -68,12 +69,28 @@ type MessageAddress struct {
 	Name         string
 }
 
+type MessageAttachment struct {
+	MessageRowid int64
+	Position     int64
+	Part         string
+	Name         string
+	MimeType     string
+	Size         int64
+	ContentID    *string
+	Inline       bool
+}
+
 type MessageBody struct {
 	MessageRowid int64
 	Text         string
 	Quoted       string
 	Attachments  string
 	Html         *string
+}
+
+type MessageGmailLabel struct {
+	MessageRowid int64
+	MailboxID    int64
 }
 
 type MessageLabelRole struct {

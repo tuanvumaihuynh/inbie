@@ -261,7 +261,7 @@ func (a *accountSync) fetchMailboxBodies(ctx context.Context, client IMAPClient,
 }
 
 // storeBody parses and stores a body. A body that cannot be parsed is stored with its
-// attachment names only, so it is not fetched again and again.
+// attachments only, so it is not fetched again and again.
 func (a *accountSync) storeBody(ctx context.Context, id domain.MessageID, structure mime.Part, parts []mime.FetchedPart) (bool, error) {
 	body, err := mime.ParseBody(structure, parts)
 	if err != nil {
@@ -269,7 +269,7 @@ func (a *accountSync) storeBody(ctx context.Context, id domain.MessageID, struct
 			slog.Int64("message_id", int64(id)),
 			slog.Any("error", err),
 		)
-		body = domain.MessageBody{Attachments: structure.AttachmentNames()}
+		body = domain.MessageBody{Attachments: structure.Attachments()}
 	}
 
 	body.MessageID = id
@@ -287,7 +287,7 @@ func (a *accountSync) storeBody(ctx context.Context, id domain.MessageID, struct
 }
 
 func bodySize(body domain.MessageBody) int64 {
-	n := len(body.Text) + len(body.Quoted) + len(strings.Join(body.Attachments, "\n"))
+	n := len(body.Text) + len(body.Quoted) + len(strings.Join(body.AttachmentNames(), "\n"))
 	if body.HTML != nil {
 		n += len(*body.HTML)
 	}
@@ -400,24 +400,30 @@ func (a *accountSync) searchServer(ctx context.Context, params SearchServerParam
 }
 
 // searchMailboxes returns the mailboxes a server search of filter looks in. Gmail's All
-// Mail holds everything outside the trash, and Gmail's labels give the other roles. On
-// other servers the mailboxes with the filter's role are searched, or every mailbox
-// but the trash. The trash joins for in:trash and in:anywhere.
+// Mail holds everything outside the trash and spam, and Gmail's labels give the other
+// roles. On other servers the mailboxes with the filter's role or the filter's mailbox
+// are searched, or every mailbox but the trash and junk. The trash and junk join for
+// in:trash, in:junk and in:anywhere.
 func searchMailboxes(mailboxes []domain.Mailbox, filter domain.SearchFilter, gmail bool) []domain.Mailbox {
 	scope := filter.TrashScope()
 
 	var picked []domain.Mailbox
 	for _, mb := range mailboxes {
 		trash := mb.Role != nil && *mb.Role == domain.MailboxRoleTrash
+		junk := mb.Role != nil && *mb.Role == domain.MailboxRoleJunk
 		switch {
-		case trash:
-			if scope == domain.TrashScopeOutside {
+		case trash || junk:
+			if !scope.Includes(trash, junk) {
 				continue
 			}
-		case scope == domain.TrashScopeOnly:
+		case scope == domain.TrashScopeOnly || scope == domain.TrashScopeJunk:
 			continue
 		case gmail:
 			if mb.Role == nil || *mb.Role != domain.MailboxRoleAll {
+				continue
+			}
+		case filter.MailboxID != nil:
+			if mb.ID != *filter.MailboxID {
 				continue
 			}
 		case filter.Role != nil && !filter.Anywhere:

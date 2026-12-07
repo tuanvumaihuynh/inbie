@@ -42,6 +42,9 @@ type Config struct {
 	// waits MaxRetryDelay.
 	MinRetryDelay time.Duration
 	MaxRetryDelay time.Duration
+	// AttachmentDir keeps the attachments fetched from the servers. It has no key: main
+	// puts it in the data directory.
+	AttachmentDir string
 }
 
 // Validate checks the configuration.
@@ -60,6 +63,10 @@ func (c *Config) Validate() error {
 
 	if c.MinRetryDelay <= 0 || c.MaxRetryDelay < c.MinRetryDelay {
 		return errors.New("retry delays must be positive, the maximum at least the minimum")
+	}
+
+	if c.AttachmentDir == "" {
+		return errors.New("attachment dir is required")
 	}
 
 	return nil
@@ -87,7 +94,7 @@ type MessageStore interface {
 	ListLocationUIDs(ctx context.Context, mailboxID domain.MailboxID) ([]int64, error)
 	CountLocations(ctx context.Context, mailboxID domain.MailboxID) (int64, error)
 	DeleteLocations(ctx context.Context, mailboxID domain.MailboxID, uids []int64) ([]domain.ThreadID, error)
-	DeleteMessagesWithoutLocation(ctx context.Context, accountID domain.AccountID) ([]domain.ThreadID, error)
+	DeleteMessagesWithoutLocation(ctx context.Context, accountID domain.AccountID) (domain.DeletedMessages, error)
 	CountMessagesWithoutBody(ctx context.Context, accountID domain.AccountID) (int64, error)
 	ListMessagesWithoutBody(ctx context.Context, filter domain.MissingBodyFilter) ([]domain.Location, error)
 	ListThreadMessagesWithoutBody(ctx context.Context, threadID domain.ThreadID) ([]domain.Location, error)
@@ -101,6 +108,7 @@ type MessageStore interface {
 	DropPendingChange(ctx context.Context, change domain.PendingChange) error
 	SetMessageAnswered(ctx context.Context, id domain.MessageID) (domain.LocalChange, error)
 	GetThreadByID(ctx context.Context, id domain.ThreadID) (domain.Thread, error)
+	GetMessageByID(ctx context.Context, id domain.MessageID) (domain.Message, error)
 	PutMessageBody(ctx context.Context, body domain.MessageBody) error
 	GetMessageBodiesSize(ctx context.Context) (int64, error)
 }
@@ -137,6 +145,7 @@ type IMAPClient interface {
 	FetchFlags(ctx context.Context, changedSince uint64) ([]imap.MessageFlags, error)
 	FetchStructures(ctx context.Context, uids []uint32) (map[uint32]mime.Part, error)
 	FetchParts(ctx context.Context, params imap.FetchPartsParams) (map[uint32][][]byte, error)
+	WritePart(ctx context.Context, params imap.WritePartParams) error
 	Idle(ctx context.Context, timeout time.Duration) error
 	Wake()
 	SelectMailbox(ctx context.Context, path string) error
@@ -196,6 +205,10 @@ type Service struct {
 	// bodyBytes is how many bytes of bodies the database holds.
 	bodyBytes atomic.Int64
 
+	attachments attachmentCache
+	// attachmentFetches holds a value for each attachment being fetched.
+	attachmentFetches chan struct{}
+
 	mu            sync.Mutex
 	running       map[domain.AccountID]*accountSync
 	statuses      map[domain.AccountID]*accountStatus
@@ -219,22 +232,25 @@ func New(
 	searchCtx, stopSearch := context.WithCancel(context.Background())
 
 	return &Service{
-		cfg:           cfg,
-		logger:        logger,
-		accountStore:  accountStore,
-		mailboxStore:  mailboxStore,
-		messageStore:  messageStore,
-		outboxStore:   outboxStore,
-		keychain:      keychain,
-		dialer:        dialer,
-		smtpSender:    smtpSender,
-		changed:       make(chan struct{}, 1),
-		stopped:       make(chan struct{}),
-		searchCtx:     searchCtx,
-		stopSearch:    stopSearch,
-		running:       map[domain.AccountID]*accountSync{},
-		statuses:      map[domain.AccountID]*accountStatus{},
-		subscriptions: map[*Subscription]struct{}{},
+		cfg:          cfg,
+		logger:       logger,
+		accountStore: accountStore,
+		mailboxStore: mailboxStore,
+		messageStore: messageStore,
+		outboxStore:  outboxStore,
+		keychain:     keychain,
+		dialer:       dialer,
+		smtpSender:   smtpSender,
+		changed:      make(chan struct{}, 1),
+		stopped:      make(chan struct{}),
+		searchCtx:    searchCtx,
+		stopSearch:   stopSearch,
+		attachments:  attachmentCache{dir: cfg.AttachmentDir, logger: logger},
+
+		attachmentFetches: make(chan struct{}, attachmentFetches),
+		running:           map[domain.AccountID]*accountSync{},
+		statuses:          map[domain.AccountID]*accountStatus{},
+		subscriptions:     map[*Subscription]struct{}{},
 	}
 }
 
@@ -415,6 +431,8 @@ func (s *Service) startAndStopAccounts(ctx context.Context, wg *sync.WaitGroup) 
 		delete(s.statuses, id)
 		s.logger.InfoContext(ctx, "account sync stopped", slog.Int64("account_id", int64(id)))
 	}
+
+	s.attachments.deleteAccountsExcept(listed)
 
 	return nil
 }

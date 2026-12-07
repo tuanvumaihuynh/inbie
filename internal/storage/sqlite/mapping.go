@@ -29,6 +29,7 @@ func mailboxFromRow(row gen.Mailbox) domain.Mailbox {
 		ID:              domain.MailboxID(row.ID),
 		AccountID:       domain.AccountID(row.AccountID),
 		Path:            row.Path,
+		Delimiter:       row.Delimiter,
 		Role:            (*domain.MailboxRole)(row.Role),
 		UIDValidity:     row.UidValidity,
 		UIDNext:         row.UidNext,
@@ -78,24 +79,36 @@ func messageFromRows(row gen.Message, addresses []gen.MessageAddressListByMessag
 	return message
 }
 
-func messageBodyFromRow(row gen.MessageBody) domain.MessageBody {
-	var attachments []string
-	if row.Attachments != "" {
-		attachments = strings.Split(row.Attachments, "\n")
+func messageBodyFromRow(row gen.MessageBody, attachments []gen.MessageAttachment) domain.MessageBody {
+	body := domain.MessageBody{
+		MessageID: domain.MessageID(row.MessageRowid),
+		Text:      row.Text,
+		Quoted:    row.Quoted,
+		HTML:      row.Html,
+	}
+	for _, a := range attachments {
+		body.Attachments = append(body.Attachments, attachmentFromRow(a))
 	}
 
-	return domain.MessageBody{
-		MessageID:   domain.MessageID(row.MessageRowid),
-		Text:        row.Text,
-		Quoted:      row.Quoted,
-		Attachments: attachments,
-		HTML:        row.Html,
+	return body
+}
+
+func attachmentFromRow(row gen.MessageAttachment) domain.Attachment {
+	return domain.Attachment{
+		MessageID: domain.MessageID(row.MessageRowid),
+		Part:      row.Part,
+		Name:      row.Name,
+		MIMEType:  row.MimeType,
+		Size:      row.Size,
+		ContentID: row.ContentID,
+		Inline:    row.Inline,
 	}
 }
 
 func mailboxUpdateParams(mailbox domain.Mailbox) gen.MailboxUpdateParams {
 	return gen.MailboxUpdateParams{
 		ID:              int64(mailbox.ID),
+		Delimiter:       mailbox.Delimiter,
 		Role:            (*string)(mailbox.Role),
 		UidValidity:     mailbox.UIDValidity,
 		UidNext:         mailbox.UIDNext,
@@ -167,7 +180,12 @@ func snippetFromText(text string) string {
 	return text
 }
 
-func threadMessagesFromRows(rows []gen.Message, addresses []gen.MessageAddress, bodies []gen.MessageBody, roles []gen.MessageLabelRole) []domain.ThreadMessage {
+func threadMessagesFromRows(rows []gen.Message, addresses []gen.MessageAddress, bodies []gen.MessageBody, attachments []gen.MessageAttachment, roles []gen.MessageLabelRole) []domain.ThreadMessage {
+	attachmentsByMessage := map[int64][]gen.MessageAttachment{}
+	for _, a := range attachments {
+		attachmentsByMessage[a.MessageRowid] = append(attachmentsByMessage[a.MessageRowid], a)
+	}
+
 	rolesByMessage := map[int64]domain.MessageRoles{}
 	for _, r := range roles {
 		rolesByMessage[r.MessageRowid] = append(rolesByMessage[r.MessageRowid], domain.MailboxRole(r.Role))
@@ -192,7 +210,7 @@ func threadMessagesFromRows(rows []gen.Message, addresses []gen.MessageAddress, 
 	for _, row := range rows {
 		m := domain.ThreadMessage{Message: messageFromRows(row, byMessage[row.Rowid], nil), Roles: rolesByMessage[row.Rowid]}
 		if b, ok := bodyByMessage[row.Rowid]; ok {
-			body := messageBodyFromRow(b)
+			body := messageBodyFromRow(b, attachmentsByMessage[row.Rowid])
 			m.Body = &body
 		}
 

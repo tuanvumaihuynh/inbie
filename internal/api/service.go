@@ -57,7 +57,11 @@ type MailService interface {
 	SetFlagged(ctx context.Context, params mail.SetFlaggedParams) error
 	Archive(ctx context.Context, threadIDs []domain.ThreadID) (domain.Move, error)
 	Delete(ctx context.Context, threadIDs []domain.ThreadID) (domain.Move, error)
+	Move(ctx context.Context, params mail.MoveParams) (domain.Move, error)
+	SetJunk(ctx context.Context, params mail.SetJunkParams) (domain.Move, error)
 	Undo(ctx context.Context, move domain.Move) error
+	ListMailboxes(ctx context.Context) ([]domain.MailboxSummary, error)
+	GetAttachment(ctx context.Context, params mail.GetAttachmentParams) (mail.AttachmentFile, error)
 	Send(ctx context.Context, params mail.SendParams) (domain.OutboxMessage, error)
 	CancelSend(ctx context.Context, id domain.OutboxID) error
 	ListOutbox(ctx context.Context) ([]domain.OutboxMessage, error)

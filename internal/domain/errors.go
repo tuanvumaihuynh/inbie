@@ -27,6 +27,15 @@ var (
 	ErrLocationExists        = errors.New("mailbox and uid already hold a message")
 	ErrNoTrashMailbox        = errors.New("the account has no trash mailbox")
 	ErrNoMailReceivedAt      = errors.New("no mail was received at this address")
+	ErrNoJunkMailbox         = errors.New("the account has no junk mailbox")
+	ErrNoInboxMailbox        = errors.New("the account has no inbox")
+	ErrMailboxOfOtherAccount = errors.New("the mailbox belongs to another account")
+	ErrAttachmentNotFound    = errors.New("attachment not found")
+)
+
+// The outcomes of fetching an attachment from the server.
+var (
+	ErrAttachmentNotOnServer = errors.New("no mailbox on the server holds the message yet")
 )
 
 // The outcomes the outbox store reports.

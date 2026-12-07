@@ -29,8 +29,11 @@ import (
 	"github.com/tuanvumaihuynh/inbie/pkg/service"
 )
 
-// databaseFile is the name of the database in the data directory.
-const databaseFile = "inbie.db"
+// The database and the attachment cache in the data directory.
+const (
+	databaseFile  = "inbie.db"
+	attachmentDir = "attachments"
+)
 
 type serverRunOptions struct {
 	configPath          string
@@ -63,7 +66,7 @@ func newServerRunCommand(root *rootOptions) *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&opts.configPath, "config", "", "path of the config file (default ~/.config/inbie/config.toml)")
-	cmd.Flags().StringVar(&opts.dataDir, "data-dir", "", "directory of the database (default ~/Library/Application Support/Inbie)")
+	cmd.Flags().StringVar(&opts.dataDir, "data-dir", "", "directory of the database and the attachment cache (default ~/Library/Application Support/Inbie)")
 	cmd.Flags().StringVar(&opts.keychainAccessGroup, "keychain-access-group", "", "keychain access group of a signed build; without it passwords go to the login keychain")
 	cmd.Flags().TextVar(&opts.logLevel, "log-level", slog.LevelInfo, "lowest level written: debug, info, warn, or error")
 
@@ -92,6 +95,7 @@ func runServer(ctx context.Context, root *rootOptions, opts serverRunOptions) (e
 		BodyLimit:       inbiesync.DefaultBodyLimit,
 		MinRetryDelay:   inbiesync.DefaultMinRetryDelay,
 		MaxRetryDelay:   inbiesync.DefaultMaxRetryDelay,
+		AttachmentDir:   filepath.Join(dataDir, attachmentDir),
 	}
 	if err := syncCfg.Validate(); err != nil {
 		return fmt.Errorf("check sync config: %w", err)
@@ -135,6 +139,7 @@ func runServer(ctx context.Context, root *rootOptions, opts serverRunOptions) (e
 	}
 
 	accountStore := sqlite.NewAccountStore(db, gen.Queries{})
+	mailboxStore := sqlite.NewMailboxStore(db, gen.Queries{})
 	messageStore := sqlite.NewMessageStore(db, gen.Queries{})
 	outboxStore := sqlite.NewOutboxStore(db, gen.Queries{})
 
@@ -142,7 +147,7 @@ func runServer(ctx context.Context, root *rootOptions, opts serverRunOptions) (e
 		syncCfg,
 		logger,
 		accountStore,
-		sqlite.NewMailboxStore(db, gen.Queries{}),
+		mailboxStore,
 		messageStore,
 		outboxStore,
 		accountKeychain,
@@ -163,6 +168,7 @@ func runServer(ctx context.Context, root *rootOptions, opts serverRunOptions) (e
 		logger,
 		sqlite.NewSearchStore(db),
 		messageStore,
+		mailboxStore,
 		accountStore,
 		outboxStore,
 		configService,

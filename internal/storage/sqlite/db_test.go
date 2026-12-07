@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
@@ -120,11 +122,56 @@ func TestMigrateFreshFile(t *testing.T) {
 	require.NoError(t, rows.Close())
 
 	require.Equal(t, []string{
-		"accounts", "goose_db_version", "locations", "mailboxes", "message_addresses",
-		"message_bodies", "message_label_roles", "messages", "messages_fts", "outbox", "pending_changes", "threads",
+		"accounts", "goose_db_version", "locations", "mailboxes", "message_addresses", "message_attachments",
+		"message_bodies", "message_gmail_labels", "message_label_roles", "messages", "messages_fts", "outbox",
+		"pending_changes", "threads",
 	}, tables)
 
 	require.NoError(t, sqlite.Migrate(ctx, db), "a second run applies nothing")
+}
+
+func TestMigrateMailboxesKeepsTheMail(t *testing.T) {
+	ctx := t.Context()
+	db, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "inbie.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+
+	require.NoError(t, sqlite.MigrateTo(ctx, db, 20261205120000))
+
+	w := sqlite.Writer(db)
+	for _, stmt := range []string{
+		`INSERT INTO accounts (id, email, imap_host, imap_port, imap_security, username, created_at) VALUES (1, 'ana@stint.dev', 'imap.stint.dev', 993, 'tls', 'ana', 0)`,
+		`INSERT INTO mailboxes (id, account_id, path, role, uid_validity, uid_next, highest_modseq) VALUES (5, 1, 'INBOX', 'inbox', 1, 10, 0), (6, 1, 'Archive', 'archive', 1, 1, 0)`,
+		`INSERT INTO threads (id, account_id) VALUES (3, 1)`,
+		`INSERT INTO messages (rowid, account_id, thread_id, reference_ids, subject, from_text, to_text, received_at, size, seen, flagged, has_attachments) VALUES (100, 1, 3, '', 'With a file', '', '', 0, 1, 0, 0, 1), (101, 1, 3, '', 'Plain', '', '', 0, 1, 0, 0, 0)`,
+		`INSERT INTO locations (account_id, mailbox_id, uid, message_rowid) VALUES (1, 5, 1, 100), (1, 5, 2, 101)`,
+		`INSERT INTO message_bodies (message_rowid, text, quoted, attachments) VALUES (100, 'see file', '', 'cv.pdf'), (101, 'hello', '', '')`,
+		`INSERT INTO pending_changes (account_id, message_rowid, kind, from_mailbox_id, from_uid, to_mailbox_id, version) VALUES (1, 101, 'move', 5, 2, 6, 1)`,
+	} {
+		_, err := w.ExecContext(ctx, stmt)
+		require.NoError(t, err, stmt)
+	}
+
+	require.NoError(t, sqlite.Migrate(ctx, db))
+
+	count := func(query string) int {
+		var n int
+		require.NoError(t, w.QueryRowContext(ctx, query).Scan(&n))
+
+		return n
+	}
+	assert.Equal(t, 2, count(`SELECT count(*) FROM mailboxes WHERE delimiter = ''`))
+	assert.Equal(t, 2, count(`SELECT count(*) FROM locations`), "the mailboxes' mail stays")
+	assert.Equal(t, 1, count(`SELECT count(*) FROM pending_changes WHERE kind = 'move'`))
+	assert.Equal(t, 1, count(`SELECT count(*) FROM message_bodies`), "a body with attachments is fetched again")
+	assert.Equal(t, 101, count(`SELECT message_rowid FROM message_bodies`))
+	assert.Equal(t, 1, count(`PRAGMA foreign_keys`), "foreign keys are on again")
+	assert.Equal(t, 0, count(`SELECT count(*) FROM pragma_foreign_key_check`))
+
+	_, err = w.ExecContext(ctx, `DELETE FROM mailboxes WHERE id = 5`)
+	require.NoError(t, err)
+	assert.Equal(t, 0, count(`SELECT count(*) FROM locations`), "locations still follow their mailbox")
+	assert.Equal(t, 0, count(`SELECT count(*) FROM pending_changes`))
 }
 
 func TestTablesAreStrict(t *testing.T) {
@@ -290,4 +337,20 @@ func TestWithTxRollsBack(t *testing.T) {
 	accounts, err := f.accounts.ListAccounts(t.Context())
 	require.NoError(t, err)
 	require.Len(t, accounts, 2)
+}
+
+// files returns attachments of the message with id named names, at parts 2 and on.
+func files(id domain.MessageID, names ...string) []domain.Attachment {
+	attachments := make([]domain.Attachment, len(names))
+	for i, name := range names {
+		attachments[i] = domain.Attachment{
+			MessageID: id,
+			Part:      strconv.Itoa(i + 2),
+			Name:      name,
+			MIMEType:  "application/octet-stream",
+			Size:      int64(100 * (i + 1)),
+		}
+	}
+
+	return attachments
 }

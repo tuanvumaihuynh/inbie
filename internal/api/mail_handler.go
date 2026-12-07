@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"math"
@@ -16,6 +18,7 @@ import (
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/service/mail"
 	inbiev1 "github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1"
+	"github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1/inbiev1connect"
 )
 
 type mailHandler struct {
@@ -187,6 +190,103 @@ func (h mailHandler) Delete(ctx context.Context, req *inbiev1.DeleteRequest) (*i
 	return &inbiev1.DeleteResponse{Move: moveToProto(res)}, nil
 }
 
+func (h mailHandler) Move(ctx context.Context, req *inbiev1.MoveRequest) (*inbiev1.MoveResponse, error) {
+	ids, err := threadIDsFromProto(req.GetThreadIds())
+	if err != nil {
+		return nil, err
+	}
+
+	mailboxID, err := idFromProto("mailbox", req.GetMailboxId())
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := h.mailService.Move(ctx, mail.MoveParams{ThreadIDs: ids, MailboxID: domain.MailboxID(mailboxID)})
+	if err != nil {
+		return nil, serviceError(ctx, h.logger, "move", err)
+	}
+
+	return &inbiev1.MoveResponse{Move: moveToProto(res)}, nil
+}
+
+func (h mailHandler) SetJunk(ctx context.Context, req *inbiev1.SetJunkRequest) (*inbiev1.SetJunkResponse, error) {
+	ids, err := threadIDsFromProto(req.GetThreadIds())
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := h.mailService.SetJunk(ctx, mail.SetJunkParams{ThreadIDs: ids, Junk: req.GetJunk()})
+	if err != nil {
+		return nil, serviceError(ctx, h.logger, "set junk", err)
+	}
+
+	return &inbiev1.SetJunkResponse{Move: moveToProto(res)}, nil
+}
+
+func (h mailHandler) ListMailboxes(ctx context.Context, _ *inbiev1.ListMailboxesRequest) (*inbiev1.ListMailboxesResponse, error) {
+	res, err := h.mailService.ListMailboxes(ctx)
+	if err != nil {
+		return nil, serviceError(ctx, h.logger, "list mailboxes", err)
+	}
+
+	mailboxes := make([]*inbiev1.Mailbox, len(res))
+	for i, mb := range res {
+		mailboxes[i] = mailboxSummaryToProto(mb)
+	}
+
+	return &inbiev1.ListMailboxesResponse{Mailboxes: mailboxes}, nil
+}
+
+// attachmentChunkSize is how many bytes of an attachment one response carries.
+const attachmentChunkSize = 256 << 10
+
+func (h mailHandler) GetAttachment(ctx context.Context, req *inbiev1.GetAttachmentRequest, stream inbiev1connect.MailServiceGetAttachmentServerStream) error {
+	messageID, err := messageIDFromProto(req.GetMessageId())
+	if err != nil {
+		return err
+	}
+
+	params := mail.GetAttachmentParams{MessageID: messageID}
+	switch part := req.GetPart().(type) {
+	case *inbiev1.GetAttachmentRequest_AttachmentId:
+		params.Part = &part.AttachmentId
+	case *inbiev1.GetAttachmentRequest_ContentId:
+		params.ContentID = strings.Trim(part.ContentId, "<>")
+	default:
+		return connect.NewError(connect.CodeInvalidArgument, "attachment id or content id is required")
+	}
+
+	res, err := h.mailService.GetAttachment(ctx, params)
+	if err != nil {
+		return serviceError(ctx, h.logger, "get attachment", err)
+	}
+	defer res.Data.Close()
+
+	attachment := attachmentToProto(res.Attachment)
+	attachment.Size = res.Size
+	if err := stream.Send(&inbiev1.GetAttachmentResponse{Attachment: attachment}); err != nil {
+		return fmt.Errorf("send attachment: %w", err)
+	}
+
+	buf := make([]byte, attachmentChunkSize)
+	for {
+		n, err := io.ReadFull(res.Data, buf)
+		if n > 0 {
+			if sendErr := stream.Send(&inbiev1.GetAttachmentResponse{Data: buf[:n]}); sendErr != nil {
+				return fmt.Errorf("send attachment data: %w", sendErr)
+			}
+		}
+
+		switch {
+		case err == nil:
+		case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+			return nil
+		default:
+			return serviceError(ctx, h.logger, "get attachment", fmt.Errorf("read attachment: %w", err))
+		}
+	}
+}
+
 func (h mailHandler) Undo(ctx context.Context, req *inbiev1.UndoRequest) (*inbiev1.UndoResponse, error) {
 	move, err := moveFromProto(req.GetMove())
 	if err != nil {
@@ -311,6 +411,10 @@ func moveToProto(move domain.Move) *inbiev1.Move {
 			moved.MailboxId = strconv.FormatInt(int64(*m.MailboxID), 10)
 		}
 
+		if m.LabelID != nil {
+			moved.LabelId = strconv.FormatInt(int64(*m.LabelID), 10)
+		}
+
 		res.Messages[i] = moved
 	}
 
@@ -339,6 +443,15 @@ func moveFromProto(move *inbiev1.Move) (domain.Move, error) {
 			moved.MailboxID = new(domain.MailboxID(mailboxID))
 		}
 
+		if m.GetLabelId() != "" {
+			labelID, err := idFromProto("label", m.GetLabelId())
+			if err != nil {
+				return nil, err
+			}
+
+			moved.LabelID = new(domain.MailboxID(labelID))
+		}
+
 		out = append(out, moved)
 	}
 
@@ -364,6 +477,13 @@ func viewFromProto(view *inbiev1.View) (mail.View, error) {
 		}
 
 		return mail.View{SpaceID: kind.SpaceId}, nil
+	case *inbiev1.View_MailboxId:
+		id, err := idFromProto("mailbox", kind.MailboxId)
+		if err != nil {
+			return mail.View{}, err
+		}
+
+		return mail.View{MailboxID: new(domain.MailboxID(id))}, nil
 	default:
 		return mail.View{}, connect.NewError(connect.CodeInvalidArgument, "view is required")
 	}
@@ -383,6 +503,8 @@ func mailboxRoleFromProto(role inbiev1.MailboxRole) (domain.MailboxRole, bool) {
 		return domain.MailboxRoleTrash, true
 	case inbiev1.MailboxRole_MAILBOX_ROLE_ALL:
 		return domain.MailboxRoleAll, true
+	case inbiev1.MailboxRole_MAILBOX_ROLE_JUNK:
+		return domain.MailboxRoleJunk, true
 	default:
 		return "", false
 	}
@@ -395,6 +517,7 @@ var mailboxRolesToProto = map[domain.MailboxRole]inbiev1.MailboxRole{
 	domain.MailboxRoleArchive: inbiev1.MailboxRole_MAILBOX_ROLE_ARCHIVE,
 	domain.MailboxRoleTrash:   inbiev1.MailboxRole_MAILBOX_ROLE_TRASH,
 	domain.MailboxRoleAll:     inbiev1.MailboxRole_MAILBOX_ROLE_ALL,
+	domain.MailboxRoleJunk:    inbiev1.MailboxRole_MAILBOX_ROLE_JUNK,
 }
 
 func mailboxRoleToProto(role *domain.MailboxRole) inbiev1.MailboxRole {
@@ -442,6 +565,7 @@ func messageToProto(m domain.ThreadMessage) *inbiev1.Message {
 		Answered:       msg.Flags.Answered,
 		MailboxRole:    mailboxRoleToProto(m.Roles.Shown()),
 		Trashed:        m.Roles.Trashed(),
+		Junk:           m.Roles.Junk(),
 	}
 
 	if msg.SentAt != nil {
@@ -467,9 +591,45 @@ func messageToProto(m domain.ThreadMessage) *inbiev1.Message {
 		res.Body = &inbiev1.MessageBody{
 			Text:        m.Body.Text,
 			Quoted:      m.Body.Quoted,
-			Attachments: m.Body.Attachments,
+			Attachments: m.Body.AttachmentNames(),
 			Html:        m.Body.HTML,
 		}
+
+		for _, a := range m.Body.Attachments {
+			res.Attachments = append(res.Attachments, attachmentToProto(a))
+		}
+	}
+
+	return res
+}
+
+func attachmentToProto(a domain.Attachment) *inbiev1.Attachment {
+	res := &inbiev1.Attachment{
+		Id:       a.Part,
+		Name:     a.Name,
+		MimeType: a.MIMEType,
+		Size:     a.Size,
+		Inline:   a.Inline,
+	}
+	if a.ContentID != nil {
+		res.ContentId = *a.ContentID
+	}
+
+	return res
+}
+
+func mailboxSummaryToProto(s domain.MailboxSummary) *inbiev1.Mailbox {
+	res := &inbiev1.Mailbox{
+		Id:          strconv.FormatInt(int64(s.Mailbox.ID), 10),
+		AccountId:   strconv.FormatInt(int64(s.Mailbox.AccountID), 10),
+		Name:        s.Mailbox.Name(),
+		Path:        s.Mailbox.Path,
+		Role:        mailboxRoleToProto(s.Mailbox.Role),
+		UnreadCount: countToProto(s.Unread),
+		TotalCount:  countToProto(s.Threads),
+	}
+	if s.ParentID != nil {
+		res.ParentId = strconv.FormatInt(int64(*s.ParentID), 10)
 	}
 
 	return res

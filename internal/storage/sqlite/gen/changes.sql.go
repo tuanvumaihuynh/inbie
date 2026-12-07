@@ -102,6 +102,36 @@ func (q *Queries) PendingChangeGetByMessageAndKind(ctx context.Context, db DBTX,
 	return i, err
 }
 
+const pendingChangeGetLabel = `-- name: PendingChangeGetLabel :one
+SELECT id, account_id, message_rowid, kind, value, from_mailbox_id, from_uid, to_mailbox_id, version
+FROM pending_changes
+WHERE message_rowid = ?1
+  AND kind = 'label'
+  AND to_mailbox_id = ?2
+`
+
+type PendingChangeGetLabelParams struct {
+	MessageRowid int64
+	ToMailboxID  *int64
+}
+
+func (q *Queries) PendingChangeGetLabel(ctx context.Context, db DBTX, arg PendingChangeGetLabelParams) (PendingChange, error) {
+	row := db.QueryRowContext(ctx, pendingChangeGetLabel, arg.MessageRowid, arg.ToMailboxID)
+	var i PendingChange
+	err := row.Scan(
+		&i.ID,
+		&i.AccountID,
+		&i.MessageRowid,
+		&i.Kind,
+		&i.Value,
+		&i.FromMailboxID,
+		&i.FromUid,
+		&i.ToMailboxID,
+		&i.Version,
+	)
+	return i, err
+}
+
 const pendingChangeListByAccount = `-- name: PendingChangeListByAccount :many
 SELECT id, account_id, message_rowid, kind, value, from_mailbox_id, from_uid, to_mailbox_id, version
 FROM pending_changes
@@ -192,6 +222,36 @@ func (q *Queries) PendingChangeListKindsByMessage(ctx context.Context, db DBTX, 
 			return nil, err
 		}
 		items = append(items, kind)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pendingChangeListLabelsByMessage = `-- name: PendingChangeListLabelsByMessage :many
+SELECT to_mailbox_id
+FROM pending_changes
+WHERE message_rowid = ?1
+  AND kind = 'label'
+`
+
+func (q *Queries) PendingChangeListLabelsByMessage(ctx context.Context, db DBTX, messageRowid int64) ([]*int64, error) {
+	rows, err := db.QueryContext(ctx, pendingChangeListLabelsByMessage, messageRowid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []*int64{}
+	for rows.Next() {
+		var to_mailbox_id *int64
+		if err := rows.Scan(&to_mailbox_id); err != nil {
+			return nil, err
+		}
+		items = append(items, to_mailbox_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

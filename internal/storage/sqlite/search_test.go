@@ -30,7 +30,7 @@ func newSearchFixture(t *testing.T) searchFixture {
 	require.NoError(t, f.messages.PutMessageBody(ctx, domain.MessageBody{
 		MessageID:   f.invoice,
 		Text:        "The license key for your MacBook.",
-		Attachments: []string{"invoice-2026-12.pdf"},
+		Attachments: files(f.invoice, "invoice-2026-12.pdf"),
 	}))
 
 	reply := f.testMessage("Re: Invoice for December", testTime(1))
