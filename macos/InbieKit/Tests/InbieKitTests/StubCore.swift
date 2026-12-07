@@ -41,3 +41,34 @@ func withStubCore(
     }
     try await server.stop()
 }
+
+/// The request a stream was opened with, out of its envelope.
+func streamed<Request: SwiftProtobuf.Message>(to path: String, of server: StubServer) throws -> Request {
+    let request = try #require(server.requests.first { $0.uri == path })
+    return try Request(serializedBytes: request.body.dropFirst(5))
+}
+
+/// A Connect stream that sends `messages`, then ends with `error` when there is one.
+func streamOf(_ messages: [some SwiftProtobuf.Message], error: (code: String, message: String)? = nil) throws
+    -> StubServer.Response
+{
+    let end =
+        error.map { #"{"error":{"code":"\#($0.code)","message":"\#($0.message)"}}"# } ?? "{}"
+    return .init(
+        contentType: "application/connect+proto",
+        chunks: try messages.map { envelope(try $0.serializedData()) } + [envelope(Data(end.utf8), flags: 0b10)]
+    )
+}
+
+/// Runs `body` against a store whose core answers `routes`, keeping attachments in a folder of its own.
+func withMailStore(
+    _ routes: [String: StubServer.Response],
+    _ body: (StubServer, ConnectMailStore, URL) async throws -> Void
+) async throws {
+    let attachments = FileManager.default.temporaryDirectory.appending(
+        path: "InbieKitTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: attachments) }
+    try await withStubCore(routes) { server, client in
+        try await body(server, ConnectMailStore(client: client, attachmentsDirectory: attachments), attachments)
+    }
+}

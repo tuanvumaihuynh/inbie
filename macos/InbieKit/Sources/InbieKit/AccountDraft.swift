@@ -1,4 +1,5 @@
 import Foundation
+import InbieMail
 
 /// An account as it is typed into the Add Account form.
 public struct AccountDraft: Sendable, Hashable {

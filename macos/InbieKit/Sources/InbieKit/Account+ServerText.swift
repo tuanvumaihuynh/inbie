@@ -1,3 +1,5 @@
+import InbieMail
+
 extension Inbie_V1_Account {
     /// Where mail comes in, such as `imap.example.org:993 · TLS`.
     public var incomingServerText: String {

@@ -51,7 +51,7 @@ final class AccountsModel {
                 await refresh()
             case .disconnected:
                 progress = [:]
-            case .threadsChanged, .outboxChanged:
+            case .threadsChanged, .outboxChanged, .accountStatusChanged:
                 break
             }
         }

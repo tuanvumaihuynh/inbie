@@ -25,6 +25,10 @@ extension MailScope {
             "Trash"
         case .mailbox(.all):
             "All Mail"
+        case .mailbox(.junk):
+            MailboxRole.junk.displayName
+        case .mailboxID:
+            ""
         }
     }
 
@@ -44,6 +48,10 @@ extension MailScope {
             "archivebox"
         case .mailbox(.trash):
             "trash"
+        case .mailbox(.junk):
+            "xmark.bin"
+        case .mailboxID:
+            "folder"
         }
     }
 }

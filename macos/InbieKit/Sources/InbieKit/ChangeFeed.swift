@@ -12,7 +12,7 @@ struct ChangeFeed {
         case .disconnected:
             phases = [:]
             return false
-        case .outboxChanged:
+        case .outboxChanged, .accountStatusChanged:
             return false
         }
     }

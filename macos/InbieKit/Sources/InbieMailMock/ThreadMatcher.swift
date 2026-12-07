@@ -6,6 +6,9 @@ struct ThreadMatcher {
 
     var spaces: [Space]
     var labels: [MailLabel]
+    var mailboxes: [Mailbox] = []
+    /// The messages each mailbox without a role holds: a folder, or a Gmail label.
+    var folderMessages: [Mailbox.ID: Set<Message.ID>] = [:]
 
     func messages(of thread: MailThread, in scope: MailScope) -> [Message] {
         switch scope {
@@ -14,9 +17,28 @@ struct ThreadMatcher {
         case .space(let id):
             thread.spaceID(among: spaces) == id ? messages(of: thread, in: .allInboxes) : []
         case .flagged:
-            thread.messages.filter { $0.isFlagged && $0.mailbox != .trash }
+            thread.messages.filter { $0.isFlagged && $0.mailbox != .trash && $0.mailbox != .junk }
         case .mailbox(let role):
             thread.messages.filter { $0.mailbox == role }
+        case .mailboxID(let id):
+            messages(of: thread, inMailbox: id)
+        }
+    }
+
+    private func messages(of thread: MailThread, inMailbox id: Mailbox.ID) -> [Message] {
+        guard let mailbox = mailboxes.first(where: { $0.id == id }) else {
+            return []
+        }
+        guard let role = mailbox.role else {
+            let held = folderMessages[id] ?? []
+            return thread.messages.filter { held.contains($0.id) }
+        }
+        return thread.messages.filter { message in
+            guard message.accountID == mailbox.accountID else {
+                return false
+            }
+            // Gmail's All Mail holds everything outside the trash and Spam.
+            return role == .all ? message.mailbox != .trash && message.mailbox != .junk : message.mailbox == role
         }
     }
 
@@ -55,7 +77,8 @@ struct ThreadMatcher {
                 || thread.messages.contains { $0.isFlagged && $0.mailbox != .trash },
             isAnswered: thread.messages.last { $0.mailbox != .sent && $0.mailbox != .drafts }?.isAnswered ?? false,
             labelIDs: labels.map(\.id).filter(carried.contains),
-            deliveredTo: latest.deliveredTo
+            deliveredTo: latest.deliveredTo,
+            accountID: latest.accountID
         )
     }
 

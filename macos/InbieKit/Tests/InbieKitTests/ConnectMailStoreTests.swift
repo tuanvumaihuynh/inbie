@@ -32,12 +32,24 @@ struct ConnectMailStoreTests {
     }
 
     @Test
-    func listsASpaceWithoutACall() async throws {
-        try await withStore([:]) { server, store in
+    func listsASpaceThroughItsView() async throws {
+        let answer = Inbie_V1_ListThreadsResponse.with { $0.threads = [.with { $0.id = "7" }] }
+
+        try await withStore([mail + "ListThreads": try ok(answer)]) { server, store in
             let page = try await store.threads(matching: ThreadQuery(scope: .space("work")), page: nil)
 
-            #expect(page == ThreadPage(threads: []))
-            #expect(server.requests.isEmpty)
+            #expect(page.threads.map(\.id) == ["7"])
+            let request: Inbie_V1_ListThreadsRequest = try sent(to: mail + "ListThreads", of: server)
+            #expect(request.view.kind == .spaceID("work"))
+        }
+    }
+
+    @Test
+    func anUnknownSpaceIsMissing() async throws {
+        try await withStore([mail + "ListThreads": failure("not_found", "no space")]) { _, store in
+            await #expect(throws: MailStoreError.spaceNotFound("work")) {
+                try await store.threads(matching: ThreadQuery(scope: .space("work")), page: nil)
+            }
         }
     }
 
@@ -159,6 +171,7 @@ struct ConnectMailStoreTests {
         let routes = [
             mail + "GetThread": try ok(thread),
             listAccounts: try ok(accounts()),
+            configService + "GetConfig": try ok(Inbie_V1_GetConfigResponse()),
             mail + "Send": try ok(Inbie_V1_SendResponse.with { $0.message = .with { $0.id = "9" } }),
         ]
 
@@ -192,11 +205,9 @@ struct ConnectMailStoreTests {
         let refusal = failure("failed_precondition", "Sending from aliases comes with Spaces")
 
         try await withStore([mail + "Send": refusal]) { _, store in
-            let error = await #expect(throws: ConnectError.self) {
+            await #expect(throws: MailStoreError.rejected("Sending from aliases comes with Spaces")) {
                 try await store.reply(reply(from: "alias@example.com"))
             }
-
-            #expect(error?.localizedDescription == "Sending from aliases comes with Spaces")
         }
     }
 
@@ -221,7 +232,12 @@ struct ConnectMailStoreTests {
 
     @Test
     func readsTheAccountsAsIdentities() async throws {
-        try await withStore([listAccounts: try ok(accounts())]) { _, store in
+        let routes = [
+            listAccounts: try ok(accounts()),
+            configService + "GetConfig": try ok(Inbie_V1_GetConfigResponse()),
+        ]
+
+        try await withStore(routes) { _, store in
             let identities = try await store.identities()
             let candidates = try await store.routeCandidates()
 

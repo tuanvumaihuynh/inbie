@@ -12,9 +12,17 @@ struct QueryTests {
         (.mailbox(.inbox), 25),
         (.mailbox(.sent), 8),
         (.mailbox(.drafts), 2),
-        (.mailbox(.archive), 3),
+        (.mailbox(.archive), 4),
         (.mailbox(.trash), 3),
         (.mailbox(.all), 0),
+        (.mailbox(.junk), 3),
+        (.mailboxID("1-junk"), 2),
+        (.mailboxID("2-junk"), 1),
+        (.mailboxID("1-receipts"), 2),
+        (.mailboxID("1-inbox"), 19),
+        (.mailboxID("2-inbox"), 6),
+        (.mailboxID("1-all"), 26),
+        (.mailboxID("2-export"), 0),
     ])
     func listsTheThreadsOfAScope(scope: MailScope, count: Int) async throws {
         #expect(try await makeStore().threadIDs(scope).count == count)
@@ -94,7 +102,7 @@ struct QueryTests {
         #expect(counts.allInboxes == 12)
         #expect(counts.spaces == ["personal": 2, "work": 3, "lumen": 3, "kite": 4])
         #expect(counts.flagged == 2)
-        #expect(counts.mailboxes == [.inbox: 12, .trash: 1])
+        #expect(counts.mailboxes == [.inbox: 12, .archive: 1, .trash: 1, .junk: 2])
     }
 
     @Test

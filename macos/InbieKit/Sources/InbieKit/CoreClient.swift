@@ -8,6 +8,8 @@ public enum CoreEvent: Sendable, Equatable {
     case threadsChanged([String])
     /// Every message the outbox holds.
     case outboxChanged([Inbie_V1_OutboxMessage])
+    /// An account's new status. Each account's status comes first when the stream starts.
+    case accountStatusChanged(Inbie_V1_AccountStatusChanged)
     /// The event stream ended or could not start. The client keeps trying.
     case disconnected(reason: String?)
 }
@@ -35,6 +37,7 @@ public struct CoreClient: Sendable {
     private let eventService: Inbie_V1_EventServiceClient
     private let mailService: Inbie_V1_MailServiceClient
     private let fetchingMailService: Inbie_V1_MailServiceClient
+    private let streamingMailService: Inbie_V1_MailServiceClient
     private let accountService: Inbie_V1_AccountServiceClient
     private let writingAccountService: Inbie_V1_AccountServiceClient
 
@@ -69,6 +72,8 @@ public struct CoreClient: Sendable {
         eventService = Inbie_V1_EventServiceClient(client: streaming)
         mailService = Inbie_V1_MailServiceClient(client: unary)
         fetchingMailService = Inbie_V1_MailServiceClient(client: fetching)
+        // An attachment may be large and come from the server first.
+        streamingMailService = Inbie_V1_MailServiceClient(client: streaming)
         accountService = Inbie_V1_AccountServiceClient(client: unary)
         writingAccountService = Inbie_V1_AccountServiceClient(client: writingAccounts)
     }
@@ -86,12 +91,32 @@ public struct CoreClient: Sendable {
         _ = try await configService.putSpace(request: request).result.get()
     }
 
+    public func deleteSpace(id: String) async throws {
+        let request = Inbie_V1_DeleteSpaceRequest.with { $0.id = id }
+        _ = try await configService.deleteSpace(request: request).result.get()
+    }
+
     public func accounts() async throws -> [Inbie_V1_Account] {
         try await accountService.listAccounts(request: .init()).result.get().accounts
     }
 
     public func addAccount(_ request: Inbie_V1_AddAccountRequest) async throws -> Inbie_V1_Account {
         try await writingAccountService.addAccount(request: request).result.get().account
+    }
+
+    /// Fails with NOT_FOUND when no servers are found, and FAILED_PRECONDITION when they only
+    /// take Sign in with Microsoft.
+    public func discoverServers(email: String) async throws -> Inbie_V1_DiscoverServersResponse {
+        let request = Inbie_V1_DiscoverServersRequest.with { $0.email = email }
+        return try await writingAccountService.discoverServers(request: request).result.get()
+    }
+
+    public func updateAccountPassword(id: String, password: String) async throws -> Inbie_V1_Account {
+        let request = Inbie_V1_UpdateAccountPasswordRequest.with {
+            $0.id = id
+            $0.password = password
+        }
+        return try await writingAccountService.updateAccountPassword(request: request).result.get().account
     }
 
     public func removeAccount(id: String) async throws {
@@ -106,6 +131,49 @@ public struct CoreClient: Sendable {
     public func thread(id: String) async throws -> Inbie_V1_GetThreadResponse {
         let request = Inbie_V1_GetThreadRequest.with { $0.id = id }
         return try await fetchingMailService.getThread(request: request).result.get()
+    }
+
+    public func mailboxes() async throws -> [Inbie_V1_Mailbox] {
+        try await mailService.listMailboxes(request: .init()).result.get().mailboxes
+    }
+
+    public func receivedAddresses(limit: Int32 = 0) async throws -> [Inbie_V1_ReceivedAddress] {
+        let request = Inbie_V1_ListReceivedAddressesRequest.with { $0.limit = limit }
+        return try await mailService.listReceivedAddresses(request: request).result.get().addresses
+    }
+
+    /// The attachment's decoded bytes: the first response carries the attachment, with its exact
+    /// size, and the ones after it the data. Fails with NOT_FOUND for an unknown message or part.
+    public func attachment(_ request: Inbie_V1_GetAttachmentRequest) -> AsyncThrowingStream<
+        Inbie_V1_GetAttachmentResponse, any Error
+    > {
+        AsyncThrowingStream { continuation in
+            let stream = streamingMailService.getAttachment()
+            let task = Task {
+                do {
+                    try stream.send(request)
+                    for await result in stream.results() {
+                        switch result {
+                        case .headers:
+                            break
+                        case .message(let response):
+                            continuation.yield(response)
+                        case .complete(_, let error, _):
+                            if let error {
+                                throw error
+                            }
+                        }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in
+                task.cancel()
+                stream.cancel()
+            }
+        }
     }
 
     public func unreadCounts() async throws -> Inbie_V1_GetUnreadCountsResponse {
@@ -138,6 +206,22 @@ public struct CoreClient: Sendable {
         return try await mailService.delete(request: request).result.get().move
     }
 
+    public func move(threadIDs: [String], toMailbox mailboxID: String) async throws -> Inbie_V1_Move {
+        let request = Inbie_V1_MoveRequest.with {
+            $0.threadIds = threadIDs
+            $0.mailboxID = mailboxID
+        }
+        return try await mailService.move(request: request).result.get().move
+    }
+
+    public func setJunk(_ isJunk: Bool, threadIDs: [String]) async throws -> Inbie_V1_Move {
+        let request = Inbie_V1_SetJunkRequest.with {
+            $0.threadIds = threadIDs
+            $0.junk = isJunk
+        }
+        return try await mailService.setJunk(request: request).result.get().move
+    }
+
     public func undo(_ move: Inbie_V1_Move) async throws {
         let request = Inbie_V1_UndoRequest.with { $0.move = move }
         _ = try await mailService.undo(request: request).result.get()
@@ -150,6 +234,20 @@ public struct CoreClient: Sendable {
     public func cancelSend(id: String) async throws {
         let request = Inbie_V1_CancelSendRequest.with { $0.id = id }
         _ = try await mailService.cancelSend(request: request).result.get()
+    }
+
+    public func saveDraft(_ request: Inbie_V1_SaveDraftRequest) async throws -> Inbie_V1_Draft {
+        try await mailService.saveDraft(request: request).result.get().draft
+    }
+
+    public func draft(id: String) async throws -> Inbie_V1_Draft {
+        let request = Inbie_V1_GetDraftRequest.with { $0.draftID = id }
+        return try await fetchingMailService.getDraft(request: request).result.get().draft
+    }
+
+    public func deleteDraft(id: String) async throws {
+        let request = Inbie_V1_DeleteDraftRequest.with { $0.draftID = id }
+        _ = try await mailService.deleteDraft(request: request).result.get()
     }
 
     /// The core's events, for as long as the stream is read. When the connection ends, it
@@ -207,7 +305,9 @@ public struct CoreClient: Sendable {
                         receive(.threadsChanged(changed.threadIds))
                     case .outboxChanged(let changed):
                         receive(.outboxChanged(changed.messages))
-                    case .accountStatusChanged, nil:
+                    case .accountStatusChanged(let changed):
+                        receive(.accountStatusChanged(changed))
+                    case nil:
                         break
                     }
                 case .complete(_, let error, _):

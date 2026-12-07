@@ -11,10 +11,10 @@ struct ReplyIdentityTests {
     @Test(arguments: [
         ("support@app.test", "support@app.test"),
         ("SUPPORT@app.test", "support@app.test"),
-        ("billing@app.test", "*@app.test"),
+        ("billing@app.test", "billing@app.test"),
         ("john@example.com", "john@example.com"),
     ])
-    func findsAnExactIdentityBeforeAPattern(address: String, identity: String) throws {
+    func sendsFromTheAddressTheMailCameTo(address: String, identity: String) throws {
         #expect(try Identity.sending(as: address, among: identities).address == identity)
     }
 

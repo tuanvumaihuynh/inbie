@@ -93,12 +93,20 @@ struct MailMappingTests {
         #expect(request.pageToken == "next")
     }
 
+    @Test
+    func theCoreListsNoLabel() {
+        #expect(listThreadsRequestToProto(ThreadQuery(scope: .allInboxes, labelID: "people"), page: nil) == nil)
+    }
+
     @Test(arguments: [
-        ThreadQuery(scope: .space("work")),
-        ThreadQuery(scope: .allInboxes, labelID: "people"),
+        (MailScope.space("work"), Inbie_V1_View.OneOf_Kind.spaceID("work")),
+        (.mailboxID("12"), .mailboxID("12")),
+        (.mailbox(.junk), .mailboxRole(.junk)),
     ])
-    func theCoreListsNoSpaceOrLabel(query: ThreadQuery) {
-        #expect(listThreadsRequestToProto(query, page: nil) == nil)
+    func listsASpaceAMailboxAndSpamThroughTheirView(scope: MailScope, kind: Inbie_V1_View.OneOf_Kind) throws {
+        let request = try #require(listThreadsRequestToProto(ThreadQuery(scope: scope), page: nil))
+
+        #expect(request.view.kind == kind)
     }
 
     @Test
@@ -124,8 +132,26 @@ struct MailMappingTests {
                 $0.mailboxRole = .inbox
                 $0.body = .with {
                     $0.text = "Hi"
-                    $0.attachments = ["a.pdf", "a.pdf"]
+                    $0.attachments = ["a.pdf", "logo.png"]
                 }
+                $0.attachments = [
+                    .with {
+                        $0.id = "2"
+                        $0.name = "a.pdf"
+                        $0.mimeType = "application/pdf"
+                        $0.size = 2048
+                    },
+                    .with {
+                        $0.id = "1.2"
+                        $0.name = "logo.png"
+                        $0.mimeType = "image/png"
+                        $0.size = 512
+                        $0.contentID = "logo@example.org"
+                        $0.inline = true
+                    },
+                ]
+                $0.accountID = "1"
+                $0.cc = [.with { $0.email = "cc@example.org" }]
             }
         )
 
@@ -141,9 +167,15 @@ struct MailMappingTests {
         #expect(message.mailbox == .inbox)
         #expect(message.labelIDs.isEmpty)
         #expect(message.body == .plain("Hi"))
-        #expect(message.attachments.map(\.fileName) == ["a.pdf", "a.pdf"])
-        #expect(message.attachments.map(\.byteCount) == [0, 0])
-        #expect(Set(message.attachments.map(\.id)).count == 2)
+        #expect(
+            message.attachments == [
+                Attachment(id: "2", fileName: "a.pdf", byteCount: 2048, mimeType: "application/pdf"),
+                Attachment(
+                    id: "1.2", fileName: "logo.png", byteCount: 512, mimeType: "image/png",
+                    contentID: "logo@example.org", isInline: true),
+            ])
+        #expect(message.accountID == "1")
+        #expect(message.cc == [Address(email: "cc@example.org")])
     }
 
     @Test
