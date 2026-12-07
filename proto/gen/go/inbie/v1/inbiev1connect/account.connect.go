@@ -38,6 +38,9 @@ const (
 	// AccountServiceUpdateAccountPasswordProcedure is the procedure name of the AccountService's
 	// UpdateAccountPassword RPC.
 	AccountServiceUpdateAccountPasswordProcedure = "/inbie.v1.AccountService/UpdateAccountPassword"
+	// AccountServiceUpdateAccountSignatureProcedure is the procedure name of the AccountService's
+	// UpdateAccountSignature RPC.
+	AccountServiceUpdateAccountSignatureProcedure = "/inbie.v1.AccountService/UpdateAccountSignature"
 )
 
 var (
@@ -76,6 +79,13 @@ var (
 			Procedure:  AccountServiceUpdateAccountPasswordProcedure,
 		}
 	})
+	accountServiceUpdateAccountSignatureSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_inbie_v1_account_proto.Services().ByName("AccountService").Methods().ByName("UpdateAccountSignature"),
+			Procedure:  AccountServiceUpdateAccountSignatureProcedure,
+		}
+	})
 )
 
 // AccountServiceClient is a client for the inbie.v1.AccountService service.
@@ -95,6 +105,8 @@ type AccountServiceClient interface {
 	// works, and connects the account's sync again. A wrong password fails with
 	// INVALID_ARGUMENT.
 	UpdateAccountPassword(context.Context, *v1.UpdateAccountPasswordRequest) (*v1.UpdateAccountPasswordResponse, error)
+	// UpdateAccountSignature replaces the account's signature.
+	UpdateAccountSignature(context.Context, *v1.UpdateAccountSignatureRequest) (*v1.UpdateAccountSignatureResponse, error)
 }
 
 // NewAccountServiceClient constructs a client for the inbie.v1.AccountService service. Multiple
@@ -120,6 +132,8 @@ type AccountServiceHandler interface {
 	// works, and connects the account's sync again. A wrong password fails with
 	// INVALID_ARGUMENT.
 	UpdateAccountPassword(context.Context, *v1.UpdateAccountPasswordRequest) (*v1.UpdateAccountPasswordResponse, error)
+	// UpdateAccountSignature replaces the account's signature.
+	UpdateAccountSignature(context.Context, *v1.UpdateAccountSignatureRequest) (*v1.UpdateAccountSignatureResponse, error)
 }
 
 // RegisterAccountServiceHandler registers svc as the inbie.v1.AccountService implementation on
@@ -132,6 +146,7 @@ func RegisterAccountServiceHandler(server *connect.Server, svc AccountServiceHan
 		connect.Method{Spec: accountServiceRemoveAccountSpec(), Handler: adapter.removeAccount},
 		connect.Method{Spec: accountServiceDiscoverServersSpec(), Handler: adapter.discoverServers},
 		connect.Method{Spec: accountServiceUpdateAccountPasswordSpec(), Handler: adapter.updateAccountPassword},
+		connect.Method{Spec: accountServiceUpdateAccountSignatureSpec(), Handler: adapter.updateAccountSignature},
 	)
 }
 
@@ -156,6 +171,10 @@ func (UnimplementedAccountServiceHandler) DiscoverServers(context.Context, *v1.D
 
 func (UnimplementedAccountServiceHandler) UpdateAccountPassword(context.Context, *v1.UpdateAccountPasswordRequest) (*v1.UpdateAccountPasswordResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.AccountService.UpdateAccountPassword is not implemented")
+}
+
+func (UnimplementedAccountServiceHandler) UpdateAccountSignature(context.Context, *v1.UpdateAccountSignatureRequest) (*v1.UpdateAccountSignatureResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.AccountService.UpdateAccountSignature is not implemented")
 }
 
 type accountServiceClient struct {
@@ -197,6 +216,14 @@ func (c *accountServiceClient) DiscoverServers(ctx context.Context, req *v1.Disc
 func (c *accountServiceClient) UpdateAccountPassword(ctx context.Context, req *v1.UpdateAccountPasswordRequest) (*v1.UpdateAccountPasswordResponse, error) {
 	var res v1.UpdateAccountPasswordResponse
 	if err := c.client.CallUnary(ctx, accountServiceUpdateAccountPasswordSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *accountServiceClient) UpdateAccountSignature(ctx context.Context, req *v1.UpdateAccountSignatureRequest) (*v1.UpdateAccountSignatureResponse, error) {
+	var res v1.UpdateAccountSignatureResponse
+	if err := c.client.CallUnary(ctx, accountServiceUpdateAccountSignatureSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -258,6 +285,18 @@ func (h accountServiceHandler) updateAccountPassword(ctx context.Context, _ conn
 		return err
 	}
 	res, err := h.svc.UpdateAccountPassword(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h accountServiceHandler) updateAccountSignature(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateAccountSignatureRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateAccountSignature(ctx, &req)
 	if err != nil {
 		return err
 	}

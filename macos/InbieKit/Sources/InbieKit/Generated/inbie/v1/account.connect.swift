@@ -35,6 +35,10 @@ public protocol Inbie_V1_AccountServiceClientInterface: Sendable {
     /// INVALID_ARGUMENT.
     @available(iOS 13, *)
     func `updateAccountPassword`(request: Inbie_V1_UpdateAccountPasswordRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_UpdateAccountPasswordResponse>
+
+    /// UpdateAccountSignature replaces the account's signature.
+    @available(iOS 13, *)
+    func `updateAccountSignature`(request: Inbie_V1_UpdateAccountSignatureRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_UpdateAccountSignatureResponse>
 }
 
 /// Concrete implementation of `Inbie_V1_AccountServiceClientInterface`.
@@ -70,6 +74,11 @@ public final class Inbie_V1_AccountServiceClient: Inbie_V1_AccountServiceClientI
         return await self.client.unary(path: "/inbie.v1.AccountService/UpdateAccountPassword", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
+    @available(iOS 13, *)
+    public func `updateAccountSignature`(request: Inbie_V1_UpdateAccountSignatureRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_UpdateAccountSignatureResponse> {
+        return await self.client.unary(path: "/inbie.v1.AccountService/UpdateAccountSignature", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
     public enum Metadata {
         public enum Methods {
             public static let listAccounts = Connect.MethodSpec(name: "ListAccounts", service: "inbie.v1.AccountService", type: .unary)
@@ -77,6 +86,7 @@ public final class Inbie_V1_AccountServiceClient: Inbie_V1_AccountServiceClientI
             public static let removeAccount = Connect.MethodSpec(name: "RemoveAccount", service: "inbie.v1.AccountService", type: .unary)
             public static let discoverServers = Connect.MethodSpec(name: "DiscoverServers", service: "inbie.v1.AccountService", type: .unary)
             public static let updateAccountPassword = Connect.MethodSpec(name: "UpdateAccountPassword", service: "inbie.v1.AccountService", type: .unary)
+            public static let updateAccountSignature = Connect.MethodSpec(name: "UpdateAccountSignature", service: "inbie.v1.AccountService", type: .unary)
         }
     }
 }

@@ -2750,7 +2750,13 @@ type SendRequest struct {
 	// Empty in a reply or a forward takes the earlier subject with Re: or Fwd:.
 	Subject string `protobuf:"bytes,7,opt,name=subject,proto3" json:"subject,omitempty"`
 	// Plain text.
-	Body          string `protobuf:"bytes,8,opt,name=body,proto3" json:"body,omitempty"`
+	Body string `protobuf:"bytes,8,opt,name=body,proto3" json:"body,omitempty"`
+	// The files to send. A forward also carries the earlier message's attachments, but
+	// not the images its HTML shows; a reply carries none of them. They can be up to 25
+	// MB in all, or the request fails with INVALID_ARGUMENT.
+	Attachments []*OutgoingAttachment `protobuf:"bytes,9,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	// The draft the message was written in, deleted once the message is in the outbox.
+	DraftId       string `protobuf:"bytes,10,opt,name=draft_id,json=draftId,proto3" json:"draft_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2841,6 +2847,93 @@ func (x *SendRequest) GetBody() string {
 	return ""
 }
 
+func (x *SendRequest) GetAttachments() []*OutgoingAttachment {
+	if x != nil {
+		return x.Attachments
+	}
+	return nil
+}
+
+func (x *SendRequest) GetDraftId() string {
+	if x != nil {
+		return x.DraftId
+	}
+	return ""
+}
+
+// OutgoingAttachment is a file to send: a file on disk, read when the request comes, or
+// an attachment of a stored message, such as one a draft carries.
+type OutgoingAttachment struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The file's path; empty for an attachment of a stored message.
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// The name the recipients see; empty takes the file's or the attachment's name.
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// The stored message and the ID of its attachment, used when path is empty.
+	MessageId     string `protobuf:"bytes,3,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
+	AttachmentId  string `protobuf:"bytes,4,opt,name=attachment_id,json=attachmentId,proto3" json:"attachment_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OutgoingAttachment) Reset() {
+	*x = OutgoingAttachment{}
+	mi := &file_inbie_v1_mail_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OutgoingAttachment) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OutgoingAttachment) ProtoMessage() {}
+
+func (x *OutgoingAttachment) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_mail_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OutgoingAttachment.ProtoReflect.Descriptor instead.
+func (*OutgoingAttachment) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *OutgoingAttachment) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *OutgoingAttachment) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *OutgoingAttachment) GetMessageId() string {
+	if x != nil {
+		return x.MessageId
+	}
+	return ""
+}
+
+func (x *OutgoingAttachment) GetAttachmentId() string {
+	if x != nil {
+		return x.AttachmentId
+	}
+	return ""
+}
+
 type SendResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Message       *OutboxMessage         `protobuf:"bytes,1,opt,name=message,proto3" json:"message,omitempty"`
@@ -2850,7 +2943,7 @@ type SendResponse struct {
 
 func (x *SendResponse) Reset() {
 	*x = SendResponse{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[42]
+	mi := &file_inbie_v1_mail_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2862,7 +2955,7 @@ func (x *SendResponse) String() string {
 func (*SendResponse) ProtoMessage() {}
 
 func (x *SendResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[42]
+	mi := &file_inbie_v1_mail_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2875,7 +2968,7 @@ func (x *SendResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendResponse.ProtoReflect.Descriptor instead.
 func (*SendResponse) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{42}
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *SendResponse) GetMessage() *OutboxMessage {
@@ -2894,7 +2987,7 @@ type CancelSendRequest struct {
 
 func (x *CancelSendRequest) Reset() {
 	*x = CancelSendRequest{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[43]
+	mi := &file_inbie_v1_mail_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2906,7 +2999,7 @@ func (x *CancelSendRequest) String() string {
 func (*CancelSendRequest) ProtoMessage() {}
 
 func (x *CancelSendRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[43]
+	mi := &file_inbie_v1_mail_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2919,7 +3012,7 @@ func (x *CancelSendRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelSendRequest.ProtoReflect.Descriptor instead.
 func (*CancelSendRequest) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{43}
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *CancelSendRequest) GetId() string {
@@ -2937,7 +3030,7 @@ type CancelSendResponse struct {
 
 func (x *CancelSendResponse) Reset() {
 	*x = CancelSendResponse{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[44]
+	mi := &file_inbie_v1_mail_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2949,7 +3042,7 @@ func (x *CancelSendResponse) String() string {
 func (*CancelSendResponse) ProtoMessage() {}
 
 func (x *CancelSendResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[44]
+	mi := &file_inbie_v1_mail_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2962,7 +3055,477 @@ func (x *CancelSendResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelSendResponse.ProtoReflect.Descriptor instead.
 func (*CancelSendResponse) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{44}
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{45}
+}
+
+// SaveDraftRequest is what SendRequest takes, and the draft it replaces.
+type SaveDraftRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Empty for a new draft.
+	DraftId       string                `protobuf:"bytes,1,opt,name=draft_id,json=draftId,proto3" json:"draft_id,omitempty"`
+	Kind          SendRequest_Kind      `protobuf:"varint,2,opt,name=kind,proto3,enum=inbie.v1.SendRequest_Kind" json:"kind,omitempty"`
+	MessageId     string                `protobuf:"bytes,3,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
+	From          string                `protobuf:"bytes,4,opt,name=from,proto3" json:"from,omitempty"`
+	To            []*Address            `protobuf:"bytes,5,rep,name=to,proto3" json:"to,omitempty"`
+	Cc            []*Address            `protobuf:"bytes,6,rep,name=cc,proto3" json:"cc,omitempty"`
+	Bcc           []*Address            `protobuf:"bytes,7,rep,name=bcc,proto3" json:"bcc,omitempty"`
+	Subject       string                `protobuf:"bytes,8,opt,name=subject,proto3" json:"subject,omitempty"`
+	Body          string                `protobuf:"bytes,9,opt,name=body,proto3" json:"body,omitempty"`
+	Attachments   []*OutgoingAttachment `protobuf:"bytes,10,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SaveDraftRequest) Reset() {
+	*x = SaveDraftRequest{}
+	mi := &file_inbie_v1_mail_proto_msgTypes[46]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SaveDraftRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SaveDraftRequest) ProtoMessage() {}
+
+func (x *SaveDraftRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_mail_proto_msgTypes[46]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SaveDraftRequest.ProtoReflect.Descriptor instead.
+func (*SaveDraftRequest) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{46}
+}
+
+func (x *SaveDraftRequest) GetDraftId() string {
+	if x != nil {
+		return x.DraftId
+	}
+	return ""
+}
+
+func (x *SaveDraftRequest) GetKind() SendRequest_Kind {
+	if x != nil {
+		return x.Kind
+	}
+	return SendRequest_KIND_UNSPECIFIED
+}
+
+func (x *SaveDraftRequest) GetMessageId() string {
+	if x != nil {
+		return x.MessageId
+	}
+	return ""
+}
+
+func (x *SaveDraftRequest) GetFrom() string {
+	if x != nil {
+		return x.From
+	}
+	return ""
+}
+
+func (x *SaveDraftRequest) GetTo() []*Address {
+	if x != nil {
+		return x.To
+	}
+	return nil
+}
+
+func (x *SaveDraftRequest) GetCc() []*Address {
+	if x != nil {
+		return x.Cc
+	}
+	return nil
+}
+
+func (x *SaveDraftRequest) GetBcc() []*Address {
+	if x != nil {
+		return x.Bcc
+	}
+	return nil
+}
+
+func (x *SaveDraftRequest) GetSubject() string {
+	if x != nil {
+		return x.Subject
+	}
+	return ""
+}
+
+func (x *SaveDraftRequest) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
+func (x *SaveDraftRequest) GetAttachments() []*OutgoingAttachment {
+	if x != nil {
+		return x.Attachments
+	}
+	return nil
+}
+
+type SaveDraftResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Draft         *Draft                 `protobuf:"bytes,1,opt,name=draft,proto3" json:"draft,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SaveDraftResponse) Reset() {
+	*x = SaveDraftResponse{}
+	mi := &file_inbie_v1_mail_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SaveDraftResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SaveDraftResponse) ProtoMessage() {}
+
+func (x *SaveDraftResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_mail_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SaveDraftResponse.ProtoReflect.Descriptor instead.
+func (*SaveDraftResponse) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *SaveDraftResponse) GetDraft() *Draft {
+	if x != nil {
+		return x.Draft
+	}
+	return nil
+}
+
+type GetDraftRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	DraftId       string                 `protobuf:"bytes,1,opt,name=draft_id,json=draftId,proto3" json:"draft_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetDraftRequest) Reset() {
+	*x = GetDraftRequest{}
+	mi := &file_inbie_v1_mail_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetDraftRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetDraftRequest) ProtoMessage() {}
+
+func (x *GetDraftRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_mail_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetDraftRequest.ProtoReflect.Descriptor instead.
+func (*GetDraftRequest) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{48}
+}
+
+func (x *GetDraftRequest) GetDraftId() string {
+	if x != nil {
+		return x.DraftId
+	}
+	return ""
+}
+
+type GetDraftResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Draft         *Draft                 `protobuf:"bytes,1,opt,name=draft,proto3" json:"draft,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetDraftResponse) Reset() {
+	*x = GetDraftResponse{}
+	mi := &file_inbie_v1_mail_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetDraftResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetDraftResponse) ProtoMessage() {}
+
+func (x *GetDraftResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_mail_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetDraftResponse.ProtoReflect.Descriptor instead.
+func (*GetDraftResponse) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{49}
+}
+
+func (x *GetDraftResponse) GetDraft() *Draft {
+	if x != nil {
+		return x.Draft
+	}
+	return nil
+}
+
+type DeleteDraftRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	DraftId       string                 `protobuf:"bytes,1,opt,name=draft_id,json=draftId,proto3" json:"draft_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteDraftRequest) Reset() {
+	*x = DeleteDraftRequest{}
+	mi := &file_inbie_v1_mail_proto_msgTypes[50]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteDraftRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteDraftRequest) ProtoMessage() {}
+
+func (x *DeleteDraftRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_mail_proto_msgTypes[50]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteDraftRequest.ProtoReflect.Descriptor instead.
+func (*DeleteDraftRequest) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{50}
+}
+
+func (x *DeleteDraftRequest) GetDraftId() string {
+	if x != nil {
+		return x.DraftId
+	}
+	return ""
+}
+
+type DeleteDraftResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteDraftResponse) Reset() {
+	*x = DeleteDraftResponse{}
+	mi := &file_inbie_v1_mail_proto_msgTypes[51]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteDraftResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteDraftResponse) ProtoMessage() {}
+
+func (x *DeleteDraftResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_mail_proto_msgTypes[51]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteDraftResponse.ProtoReflect.Descriptor instead.
+func (*DeleteDraftResponse) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{51}
+}
+
+// Draft is a message being written. Its ID is the ID of the message that holds it in
+// the Drafts view; a save keeps it.
+type Draft struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	AccountId string                 `protobuf:"bytes,2,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	// A draft another app wrote is a reply when it answers a stored message, and new
+	// otherwise.
+	Kind SendRequest_Kind `protobuf:"varint,3,opt,name=kind,proto3,enum=inbie.v1.SendRequest_Kind" json:"kind,omitempty"`
+	// The message a reply answers or a forward passes on; empty for a new message.
+	MessageId string     `protobuf:"bytes,4,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
+	From      string     `protobuf:"bytes,5,opt,name=from,proto3" json:"from,omitempty"`
+	To        []*Address `protobuf:"bytes,6,rep,name=to,proto3" json:"to,omitempty"`
+	Cc        []*Address `protobuf:"bytes,7,rep,name=cc,proto3" json:"cc,omitempty"`
+	Bcc       []*Address `protobuf:"bytes,8,rep,name=bcc,proto3" json:"bcc,omitempty"`
+	Subject   string     `protobuf:"bytes,9,opt,name=subject,proto3" json:"subject,omitempty"`
+	// Plain text, without the earlier mail a reply quotes.
+	Body string `protobuf:"bytes,10,opt,name=body,proto3" json:"body,omitempty"`
+	// The files it carries. An OutgoingAttachment with the draft's ID as message_id and an
+	// attachment's ID keeps one in the next save or the send.
+	Attachments   []*Attachment          `protobuf:"bytes,11,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	SavedAt       *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=saved_at,json=savedAt,proto3" json:"saved_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Draft) Reset() {
+	*x = Draft{}
+	mi := &file_inbie_v1_mail_proto_msgTypes[52]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Draft) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Draft) ProtoMessage() {}
+
+func (x *Draft) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_mail_proto_msgTypes[52]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Draft.ProtoReflect.Descriptor instead.
+func (*Draft) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{52}
+}
+
+func (x *Draft) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Draft) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *Draft) GetKind() SendRequest_Kind {
+	if x != nil {
+		return x.Kind
+	}
+	return SendRequest_KIND_UNSPECIFIED
+}
+
+func (x *Draft) GetMessageId() string {
+	if x != nil {
+		return x.MessageId
+	}
+	return ""
+}
+
+func (x *Draft) GetFrom() string {
+	if x != nil {
+		return x.From
+	}
+	return ""
+}
+
+func (x *Draft) GetTo() []*Address {
+	if x != nil {
+		return x.To
+	}
+	return nil
+}
+
+func (x *Draft) GetCc() []*Address {
+	if x != nil {
+		return x.Cc
+	}
+	return nil
+}
+
+func (x *Draft) GetBcc() []*Address {
+	if x != nil {
+		return x.Bcc
+	}
+	return nil
+}
+
+func (x *Draft) GetSubject() string {
+	if x != nil {
+		return x.Subject
+	}
+	return ""
+}
+
+func (x *Draft) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
+func (x *Draft) GetAttachments() []*Attachment {
+	if x != nil {
+		return x.Attachments
+	}
+	return nil
+}
+
+func (x *Draft) GetSavedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SavedAt
+	}
+	return nil
 }
 
 // OutboxMessage is a message waiting to leave. Its ID is a decimal integer.
@@ -2985,7 +3548,7 @@ type OutboxMessage struct {
 
 func (x *OutboxMessage) Reset() {
 	*x = OutboxMessage{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[45]
+	mi := &file_inbie_v1_mail_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2997,7 +3560,7 @@ func (x *OutboxMessage) String() string {
 func (*OutboxMessage) ProtoMessage() {}
 
 func (x *OutboxMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[45]
+	mi := &file_inbie_v1_mail_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3010,7 +3573,7 @@ func (x *OutboxMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutboxMessage.ProtoReflect.Descriptor instead.
 func (*OutboxMessage) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{45}
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *OutboxMessage) GetId() string {
@@ -3071,7 +3634,7 @@ type View_AllInboxes struct {
 
 func (x *View_AllInboxes) Reset() {
 	*x = View_AllInboxes{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[46]
+	mi := &file_inbie_v1_mail_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3083,7 +3646,7 @@ func (x *View_AllInboxes) String() string {
 func (*View_AllInboxes) ProtoMessage() {}
 
 func (x *View_AllInboxes) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[46]
+	mi := &file_inbie_v1_mail_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3108,7 +3671,7 @@ type View_Flagged struct {
 
 func (x *View_Flagged) Reset() {
 	*x = View_Flagged{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[47]
+	mi := &file_inbie_v1_mail_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3120,7 +3683,7 @@ func (x *View_Flagged) String() string {
 func (*View_Flagged) ProtoMessage() {}
 
 func (x *View_Flagged) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[47]
+	mi := &file_inbie_v1_mail_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3335,7 +3898,7 @@ const file_inbie_v1_mail_proto_rawDesc = "" +
 	"\n" +
 	"attachment\x18\x01 \x01(\v2\x14.inbie.v1.AttachmentR\n" +
 	"attachment\x12\x12\n" +
-	"\x04data\x18\x02 \x01(\fR\x04data\"\xd7\x02\n" +
+	"\x04data\x18\x02 \x01(\fR\x04data\"\xb2\x03\n" +
 	"\vSendRequest\x12.\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1a.inbie.v1.SendRequest.KindR\x04kind\x12\x1d\n" +
 	"\n" +
@@ -3345,18 +3908,65 @@ const file_inbie_v1_mail_proto_rawDesc = "" +
 	"\x02cc\x18\x05 \x03(\v2\x11.inbie.v1.AddressR\x02cc\x12#\n" +
 	"\x03bcc\x18\x06 \x03(\v2\x11.inbie.v1.AddressR\x03bcc\x12\x18\n" +
 	"\asubject\x18\a \x01(\tR\asubject\x12\x12\n" +
-	"\x04body\x18\b \x01(\tR\x04body\"L\n" +
+	"\x04body\x18\b \x01(\tR\x04body\x12>\n" +
+	"\vattachments\x18\t \x03(\v2\x1c.inbie.v1.OutgoingAttachmentR\vattachments\x12\x19\n" +
+	"\bdraft_id\x18\n" +
+	" \x01(\tR\adraftId\"L\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\f\n" +
 	"\bKIND_NEW\x10\x01\x12\x0e\n" +
 	"\n" +
 	"KIND_REPLY\x10\x02\x12\x10\n" +
-	"\fKIND_FORWARD\x10\x03\"A\n" +
+	"\fKIND_FORWARD\x10\x03\"\x80\x01\n" +
+	"\x12OutgoingAttachment\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
+	"\n" +
+	"message_id\x18\x03 \x01(\tR\tmessageId\x12#\n" +
+	"\rattachment_id\x18\x04 \x01(\tR\fattachmentId\"A\n" +
 	"\fSendResponse\x121\n" +
 	"\amessage\x18\x01 \x01(\v2\x17.inbie.v1.OutboxMessageR\amessage\"#\n" +
 	"\x11CancelSendRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x14\n" +
-	"\x12CancelSendResponse\"\xde\x01\n" +
+	"\x12CancelSendResponse\"\xe9\x02\n" +
+	"\x10SaveDraftRequest\x12\x19\n" +
+	"\bdraft_id\x18\x01 \x01(\tR\adraftId\x12.\n" +
+	"\x04kind\x18\x02 \x01(\x0e2\x1a.inbie.v1.SendRequest.KindR\x04kind\x12\x1d\n" +
+	"\n" +
+	"message_id\x18\x03 \x01(\tR\tmessageId\x12\x12\n" +
+	"\x04from\x18\x04 \x01(\tR\x04from\x12!\n" +
+	"\x02to\x18\x05 \x03(\v2\x11.inbie.v1.AddressR\x02to\x12!\n" +
+	"\x02cc\x18\x06 \x03(\v2\x11.inbie.v1.AddressR\x02cc\x12#\n" +
+	"\x03bcc\x18\a \x03(\v2\x11.inbie.v1.AddressR\x03bcc\x12\x18\n" +
+	"\asubject\x18\b \x01(\tR\asubject\x12\x12\n" +
+	"\x04body\x18\t \x01(\tR\x04body\x12>\n" +
+	"\vattachments\x18\n" +
+	" \x03(\v2\x1c.inbie.v1.OutgoingAttachmentR\vattachments\":\n" +
+	"\x11SaveDraftResponse\x12%\n" +
+	"\x05draft\x18\x01 \x01(\v2\x0f.inbie.v1.DraftR\x05draft\",\n" +
+	"\x0fGetDraftRequest\x12\x19\n" +
+	"\bdraft_id\x18\x01 \x01(\tR\adraftId\"9\n" +
+	"\x10GetDraftResponse\x12%\n" +
+	"\x05draft\x18\x01 \x01(\v2\x0f.inbie.v1.DraftR\x05draft\"/\n" +
+	"\x12DeleteDraftRequest\x12\x19\n" +
+	"\bdraft_id\x18\x01 \x01(\tR\adraftId\"\x15\n" +
+	"\x13DeleteDraftResponse\"\xa1\x03\n" +
+	"\x05Draft\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x02 \x01(\tR\taccountId\x12.\n" +
+	"\x04kind\x18\x03 \x01(\x0e2\x1a.inbie.v1.SendRequest.KindR\x04kind\x12\x1d\n" +
+	"\n" +
+	"message_id\x18\x04 \x01(\tR\tmessageId\x12\x12\n" +
+	"\x04from\x18\x05 \x01(\tR\x04from\x12!\n" +
+	"\x02to\x18\x06 \x03(\v2\x11.inbie.v1.AddressR\x02to\x12!\n" +
+	"\x02cc\x18\a \x03(\v2\x11.inbie.v1.AddressR\x02cc\x12#\n" +
+	"\x03bcc\x18\b \x03(\v2\x11.inbie.v1.AddressR\x03bcc\x12\x18\n" +
+	"\asubject\x18\t \x01(\tR\asubject\x12\x12\n" +
+	"\x04body\x18\n" +
+	" \x01(\tR\x04body\x126\n" +
+	"\vattachments\x18\v \x03(\v2\x14.inbie.v1.AttachmentR\vattachments\x125\n" +
+	"\bsaved_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\asavedAt\"\xde\x01\n" +
 	"\rOutboxMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -3374,7 +3984,8 @@ const file_inbie_v1_mail_proto_rawDesc = "" +
 	"\x14MAILBOX_ROLE_ARCHIVE\x10\x04\x12\x16\n" +
 	"\x12MAILBOX_ROLE_TRASH\x10\x05\x12\x14\n" +
 	"\x10MAILBOX_ROLE_ALL\x10\x06\x12\x15\n" +
-	"\x11MAILBOX_ROLE_JUNK\x10\a2\x8d\t\n" +
+	"\x11MAILBOX_ROLE_JUNK\x10\a2\xe2\n" +
+	"\n" +
 	"\vMailService\x12J\n" +
 	"\vListThreads\x12\x1c.inbie.v1.ListThreadsRequest\x1a\x1d.inbie.v1.ListThreadsResponse\x12D\n" +
 	"\tGetThread\x12\x1a.inbie.v1.GetThreadRequest\x1a\x1b.inbie.v1.GetThreadResponse\x12P\n" +
@@ -3393,7 +4004,10 @@ const file_inbie_v1_mail_proto_rawDesc = "" +
 	"\x04Undo\x12\x15.inbie.v1.UndoRequest\x1a\x16.inbie.v1.UndoResponse\x125\n" +
 	"\x04Send\x12\x15.inbie.v1.SendRequest\x1a\x16.inbie.v1.SendResponse\x12G\n" +
 	"\n" +
-	"CancelSend\x12\x1b.inbie.v1.CancelSendRequest\x1a\x1c.inbie.v1.CancelSendResponseB\x99\x01\n" +
+	"CancelSend\x12\x1b.inbie.v1.CancelSendRequest\x1a\x1c.inbie.v1.CancelSendResponse\x12D\n" +
+	"\tSaveDraft\x12\x1a.inbie.v1.SaveDraftRequest\x1a\x1b.inbie.v1.SaveDraftResponse\x12A\n" +
+	"\bGetDraft\x12\x19.inbie.v1.GetDraftRequest\x1a\x1a.inbie.v1.GetDraftResponse\x12J\n" +
+	"\vDeleteDraft\x12\x1c.inbie.v1.DeleteDraftRequest\x1a\x1d.inbie.v1.DeleteDraftResponseB\x99\x01\n" +
 	"\fcom.inbie.v1B\tMailProtoP\x01Z=github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1;inbiev1\xa2\x02\x03IXX\xaa\x02\bInbie.V1\xca\x02\bInbie\\V1\xe2\x02\x14Inbie\\V1\\GPBMetadata\xea\x02\tInbie::V1b\x06proto3"
 
 var (
@@ -3409,7 +4023,7 @@ func file_inbie_v1_mail_proto_rawDescGZIP() []byte {
 }
 
 var file_inbie_v1_mail_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_inbie_v1_mail_proto_msgTypes = make([]protoimpl.MessageInfo, 48)
+var file_inbie_v1_mail_proto_msgTypes = make([]protoimpl.MessageInfo, 56)
 var file_inbie_v1_mail_proto_goTypes = []any{
 	(MailboxRole)(0),                      // 0: inbie.v1.MailboxRole
 	(SearchSuggestion_Kind)(0),            // 1: inbie.v1.SearchSuggestion.Kind
@@ -3456,21 +4070,29 @@ var file_inbie_v1_mail_proto_goTypes = []any{
 	(*GetAttachmentRequest)(nil),          // 42: inbie.v1.GetAttachmentRequest
 	(*GetAttachmentResponse)(nil),         // 43: inbie.v1.GetAttachmentResponse
 	(*SendRequest)(nil),                   // 44: inbie.v1.SendRequest
-	(*SendResponse)(nil),                  // 45: inbie.v1.SendResponse
-	(*CancelSendRequest)(nil),             // 46: inbie.v1.CancelSendRequest
-	(*CancelSendResponse)(nil),            // 47: inbie.v1.CancelSendResponse
-	(*OutboxMessage)(nil),                 // 48: inbie.v1.OutboxMessage
-	(*View_AllInboxes)(nil),               // 49: inbie.v1.View.AllInboxes
-	(*View_Flagged)(nil),                  // 50: inbie.v1.View.Flagged
-	(*timestamppb.Timestamp)(nil),         // 51: google.protobuf.Timestamp
+	(*OutgoingAttachment)(nil),            // 45: inbie.v1.OutgoingAttachment
+	(*SendResponse)(nil),                  // 46: inbie.v1.SendResponse
+	(*CancelSendRequest)(nil),             // 47: inbie.v1.CancelSendRequest
+	(*CancelSendResponse)(nil),            // 48: inbie.v1.CancelSendResponse
+	(*SaveDraftRequest)(nil),              // 49: inbie.v1.SaveDraftRequest
+	(*SaveDraftResponse)(nil),             // 50: inbie.v1.SaveDraftResponse
+	(*GetDraftRequest)(nil),               // 51: inbie.v1.GetDraftRequest
+	(*GetDraftResponse)(nil),              // 52: inbie.v1.GetDraftResponse
+	(*DeleteDraftRequest)(nil),            // 53: inbie.v1.DeleteDraftRequest
+	(*DeleteDraftResponse)(nil),           // 54: inbie.v1.DeleteDraftResponse
+	(*Draft)(nil),                         // 55: inbie.v1.Draft
+	(*OutboxMessage)(nil),                 // 56: inbie.v1.OutboxMessage
+	(*View_AllInboxes)(nil),               // 57: inbie.v1.View.AllInboxes
+	(*View_Flagged)(nil),                  // 58: inbie.v1.View.Flagged
+	(*timestamppb.Timestamp)(nil),         // 59: google.protobuf.Timestamp
 }
 var file_inbie_v1_mail_proto_depIdxs = []int32{
-	49, // 0: inbie.v1.View.all_inboxes:type_name -> inbie.v1.View.AllInboxes
+	57, // 0: inbie.v1.View.all_inboxes:type_name -> inbie.v1.View.AllInboxes
 	0,  // 1: inbie.v1.View.mailbox_role:type_name -> inbie.v1.MailboxRole
-	50, // 2: inbie.v1.View.flagged:type_name -> inbie.v1.View.Flagged
+	58, // 2: inbie.v1.View.flagged:type_name -> inbie.v1.View.Flagged
 	3,  // 3: inbie.v1.ListThreadsRequest.view:type_name -> inbie.v1.View
 	6,  // 4: inbie.v1.ListThreadsResponse.threads:type_name -> inbie.v1.ThreadSummary
-	51, // 5: inbie.v1.ThreadSummary.received_at:type_name -> google.protobuf.Timestamp
+	59, // 5: inbie.v1.ThreadSummary.received_at:type_name -> google.protobuf.Timestamp
 	7,  // 6: inbie.v1.ThreadSummary.participants:type_name -> inbie.v1.Address
 	10, // 7: inbie.v1.GetThreadResponse.messages:type_name -> inbie.v1.Message
 	7,  // 8: inbie.v1.Message.from:type_name -> inbie.v1.Address
@@ -3478,8 +4100,8 @@ var file_inbie_v1_mail_proto_depIdxs = []int32{
 	7,  // 10: inbie.v1.Message.cc:type_name -> inbie.v1.Address
 	7,  // 11: inbie.v1.Message.bcc:type_name -> inbie.v1.Address
 	7,  // 12: inbie.v1.Message.delivered_to:type_name -> inbie.v1.Address
-	51, // 13: inbie.v1.Message.sent_at:type_name -> google.protobuf.Timestamp
-	51, // 14: inbie.v1.Message.received_at:type_name -> google.protobuf.Timestamp
+	59, // 13: inbie.v1.Message.sent_at:type_name -> google.protobuf.Timestamp
+	59, // 14: inbie.v1.Message.received_at:type_name -> google.protobuf.Timestamp
 	12, // 15: inbie.v1.Message.body:type_name -> inbie.v1.MessageBody
 	0,  // 16: inbie.v1.Message.mailbox_role:type_name -> inbie.v1.MailboxRole
 	11, // 17: inbie.v1.Message.attachments:type_name -> inbie.v1.Attachment
@@ -3489,7 +4111,7 @@ var file_inbie_v1_mail_proto_depIdxs = []int32{
 	19, // 21: inbie.v1.GetUnreadCountsResponse.spaces:type_name -> inbie.v1.SpaceCount
 	0,  // 22: inbie.v1.MailboxCount.role:type_name -> inbie.v1.MailboxRole
 	22, // 23: inbie.v1.ListReceivedAddressesResponse.addresses:type_name -> inbie.v1.ReceivedAddress
-	51, // 24: inbie.v1.ReceivedAddress.last_received_at:type_name -> google.protobuf.Timestamp
+	59, // 24: inbie.v1.ReceivedAddress.last_received_at:type_name -> google.protobuf.Timestamp
 	29, // 25: inbie.v1.ListMailboxesResponse.mailboxes:type_name -> inbie.v1.Mailbox
 	0,  // 26: inbie.v1.Mailbox.role:type_name -> inbie.v1.MailboxRole
 	34, // 27: inbie.v1.ArchiveResponse.move:type_name -> inbie.v1.Move
@@ -3504,46 +4126,66 @@ var file_inbie_v1_mail_proto_depIdxs = []int32{
 	7,  // 36: inbie.v1.SendRequest.to:type_name -> inbie.v1.Address
 	7,  // 37: inbie.v1.SendRequest.cc:type_name -> inbie.v1.Address
 	7,  // 38: inbie.v1.SendRequest.bcc:type_name -> inbie.v1.Address
-	48, // 39: inbie.v1.SendResponse.message:type_name -> inbie.v1.OutboxMessage
-	7,  // 40: inbie.v1.OutboxMessage.to:type_name -> inbie.v1.Address
-	51, // 41: inbie.v1.OutboxMessage.send_at:type_name -> google.protobuf.Timestamp
-	4,  // 42: inbie.v1.MailService.ListThreads:input_type -> inbie.v1.ListThreadsRequest
-	8,  // 43: inbie.v1.MailService.GetThread:input_type -> inbie.v1.GetThreadRequest
-	13, // 44: inbie.v1.MailService.SuggestSearch:input_type -> inbie.v1.SuggestSearchRequest
-	16, // 45: inbie.v1.MailService.GetUnreadCounts:input_type -> inbie.v1.GetUnreadCountsRequest
-	20, // 46: inbie.v1.MailService.ListReceivedAddresses:input_type -> inbie.v1.ListReceivedAddressesRequest
-	27, // 47: inbie.v1.MailService.ListMailboxes:input_type -> inbie.v1.ListMailboxesRequest
-	42, // 48: inbie.v1.MailService.GetAttachment:input_type -> inbie.v1.GetAttachmentRequest
-	23, // 49: inbie.v1.MailService.SetSeen:input_type -> inbie.v1.SetSeenRequest
-	25, // 50: inbie.v1.MailService.SetFlagged:input_type -> inbie.v1.SetFlaggedRequest
-	30, // 51: inbie.v1.MailService.Archive:input_type -> inbie.v1.ArchiveRequest
-	32, // 52: inbie.v1.MailService.Delete:input_type -> inbie.v1.DeleteRequest
-	36, // 53: inbie.v1.MailService.Move:input_type -> inbie.v1.MoveRequest
-	38, // 54: inbie.v1.MailService.SetJunk:input_type -> inbie.v1.SetJunkRequest
-	40, // 55: inbie.v1.MailService.Undo:input_type -> inbie.v1.UndoRequest
-	44, // 56: inbie.v1.MailService.Send:input_type -> inbie.v1.SendRequest
-	46, // 57: inbie.v1.MailService.CancelSend:input_type -> inbie.v1.CancelSendRequest
-	5,  // 58: inbie.v1.MailService.ListThreads:output_type -> inbie.v1.ListThreadsResponse
-	9,  // 59: inbie.v1.MailService.GetThread:output_type -> inbie.v1.GetThreadResponse
-	14, // 60: inbie.v1.MailService.SuggestSearch:output_type -> inbie.v1.SuggestSearchResponse
-	17, // 61: inbie.v1.MailService.GetUnreadCounts:output_type -> inbie.v1.GetUnreadCountsResponse
-	21, // 62: inbie.v1.MailService.ListReceivedAddresses:output_type -> inbie.v1.ListReceivedAddressesResponse
-	28, // 63: inbie.v1.MailService.ListMailboxes:output_type -> inbie.v1.ListMailboxesResponse
-	43, // 64: inbie.v1.MailService.GetAttachment:output_type -> inbie.v1.GetAttachmentResponse
-	24, // 65: inbie.v1.MailService.SetSeen:output_type -> inbie.v1.SetSeenResponse
-	26, // 66: inbie.v1.MailService.SetFlagged:output_type -> inbie.v1.SetFlaggedResponse
-	31, // 67: inbie.v1.MailService.Archive:output_type -> inbie.v1.ArchiveResponse
-	33, // 68: inbie.v1.MailService.Delete:output_type -> inbie.v1.DeleteResponse
-	37, // 69: inbie.v1.MailService.Move:output_type -> inbie.v1.MoveResponse
-	39, // 70: inbie.v1.MailService.SetJunk:output_type -> inbie.v1.SetJunkResponse
-	41, // 71: inbie.v1.MailService.Undo:output_type -> inbie.v1.UndoResponse
-	45, // 72: inbie.v1.MailService.Send:output_type -> inbie.v1.SendResponse
-	47, // 73: inbie.v1.MailService.CancelSend:output_type -> inbie.v1.CancelSendResponse
-	58, // [58:74] is the sub-list for method output_type
-	42, // [42:58] is the sub-list for method input_type
-	42, // [42:42] is the sub-list for extension type_name
-	42, // [42:42] is the sub-list for extension extendee
-	0,  // [0:42] is the sub-list for field type_name
+	45, // 39: inbie.v1.SendRequest.attachments:type_name -> inbie.v1.OutgoingAttachment
+	56, // 40: inbie.v1.SendResponse.message:type_name -> inbie.v1.OutboxMessage
+	2,  // 41: inbie.v1.SaveDraftRequest.kind:type_name -> inbie.v1.SendRequest.Kind
+	7,  // 42: inbie.v1.SaveDraftRequest.to:type_name -> inbie.v1.Address
+	7,  // 43: inbie.v1.SaveDraftRequest.cc:type_name -> inbie.v1.Address
+	7,  // 44: inbie.v1.SaveDraftRequest.bcc:type_name -> inbie.v1.Address
+	45, // 45: inbie.v1.SaveDraftRequest.attachments:type_name -> inbie.v1.OutgoingAttachment
+	55, // 46: inbie.v1.SaveDraftResponse.draft:type_name -> inbie.v1.Draft
+	55, // 47: inbie.v1.GetDraftResponse.draft:type_name -> inbie.v1.Draft
+	2,  // 48: inbie.v1.Draft.kind:type_name -> inbie.v1.SendRequest.Kind
+	7,  // 49: inbie.v1.Draft.to:type_name -> inbie.v1.Address
+	7,  // 50: inbie.v1.Draft.cc:type_name -> inbie.v1.Address
+	7,  // 51: inbie.v1.Draft.bcc:type_name -> inbie.v1.Address
+	11, // 52: inbie.v1.Draft.attachments:type_name -> inbie.v1.Attachment
+	59, // 53: inbie.v1.Draft.saved_at:type_name -> google.protobuf.Timestamp
+	7,  // 54: inbie.v1.OutboxMessage.to:type_name -> inbie.v1.Address
+	59, // 55: inbie.v1.OutboxMessage.send_at:type_name -> google.protobuf.Timestamp
+	4,  // 56: inbie.v1.MailService.ListThreads:input_type -> inbie.v1.ListThreadsRequest
+	8,  // 57: inbie.v1.MailService.GetThread:input_type -> inbie.v1.GetThreadRequest
+	13, // 58: inbie.v1.MailService.SuggestSearch:input_type -> inbie.v1.SuggestSearchRequest
+	16, // 59: inbie.v1.MailService.GetUnreadCounts:input_type -> inbie.v1.GetUnreadCountsRequest
+	20, // 60: inbie.v1.MailService.ListReceivedAddresses:input_type -> inbie.v1.ListReceivedAddressesRequest
+	27, // 61: inbie.v1.MailService.ListMailboxes:input_type -> inbie.v1.ListMailboxesRequest
+	42, // 62: inbie.v1.MailService.GetAttachment:input_type -> inbie.v1.GetAttachmentRequest
+	23, // 63: inbie.v1.MailService.SetSeen:input_type -> inbie.v1.SetSeenRequest
+	25, // 64: inbie.v1.MailService.SetFlagged:input_type -> inbie.v1.SetFlaggedRequest
+	30, // 65: inbie.v1.MailService.Archive:input_type -> inbie.v1.ArchiveRequest
+	32, // 66: inbie.v1.MailService.Delete:input_type -> inbie.v1.DeleteRequest
+	36, // 67: inbie.v1.MailService.Move:input_type -> inbie.v1.MoveRequest
+	38, // 68: inbie.v1.MailService.SetJunk:input_type -> inbie.v1.SetJunkRequest
+	40, // 69: inbie.v1.MailService.Undo:input_type -> inbie.v1.UndoRequest
+	44, // 70: inbie.v1.MailService.Send:input_type -> inbie.v1.SendRequest
+	47, // 71: inbie.v1.MailService.CancelSend:input_type -> inbie.v1.CancelSendRequest
+	49, // 72: inbie.v1.MailService.SaveDraft:input_type -> inbie.v1.SaveDraftRequest
+	51, // 73: inbie.v1.MailService.GetDraft:input_type -> inbie.v1.GetDraftRequest
+	53, // 74: inbie.v1.MailService.DeleteDraft:input_type -> inbie.v1.DeleteDraftRequest
+	5,  // 75: inbie.v1.MailService.ListThreads:output_type -> inbie.v1.ListThreadsResponse
+	9,  // 76: inbie.v1.MailService.GetThread:output_type -> inbie.v1.GetThreadResponse
+	14, // 77: inbie.v1.MailService.SuggestSearch:output_type -> inbie.v1.SuggestSearchResponse
+	17, // 78: inbie.v1.MailService.GetUnreadCounts:output_type -> inbie.v1.GetUnreadCountsResponse
+	21, // 79: inbie.v1.MailService.ListReceivedAddresses:output_type -> inbie.v1.ListReceivedAddressesResponse
+	28, // 80: inbie.v1.MailService.ListMailboxes:output_type -> inbie.v1.ListMailboxesResponse
+	43, // 81: inbie.v1.MailService.GetAttachment:output_type -> inbie.v1.GetAttachmentResponse
+	24, // 82: inbie.v1.MailService.SetSeen:output_type -> inbie.v1.SetSeenResponse
+	26, // 83: inbie.v1.MailService.SetFlagged:output_type -> inbie.v1.SetFlaggedResponse
+	31, // 84: inbie.v1.MailService.Archive:output_type -> inbie.v1.ArchiveResponse
+	33, // 85: inbie.v1.MailService.Delete:output_type -> inbie.v1.DeleteResponse
+	37, // 86: inbie.v1.MailService.Move:output_type -> inbie.v1.MoveResponse
+	39, // 87: inbie.v1.MailService.SetJunk:output_type -> inbie.v1.SetJunkResponse
+	41, // 88: inbie.v1.MailService.Undo:output_type -> inbie.v1.UndoResponse
+	46, // 89: inbie.v1.MailService.Send:output_type -> inbie.v1.SendResponse
+	48, // 90: inbie.v1.MailService.CancelSend:output_type -> inbie.v1.CancelSendResponse
+	50, // 91: inbie.v1.MailService.SaveDraft:output_type -> inbie.v1.SaveDraftResponse
+	52, // 92: inbie.v1.MailService.GetDraft:output_type -> inbie.v1.GetDraftResponse
+	54, // 93: inbie.v1.MailService.DeleteDraft:output_type -> inbie.v1.DeleteDraftResponse
+	75, // [75:94] is the sub-list for method output_type
+	56, // [56:75] is the sub-list for method input_type
+	56, // [56:56] is the sub-list for extension type_name
+	56, // [56:56] is the sub-list for extension extendee
+	0,  // [0:56] is the sub-list for field type_name
 }
 
 func init() { file_inbie_v1_mail_proto_init() }
@@ -3569,7 +4211,7 @@ func file_inbie_v1_mail_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_inbie_v1_mail_proto_rawDesc), len(file_inbie_v1_mail_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   48,
+			NumMessages:   56,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

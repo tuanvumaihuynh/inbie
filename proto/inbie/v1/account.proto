@@ -20,6 +20,8 @@ service AccountService {
   // works, and connects the account's sync again. A wrong password fails with
   // INVALID_ARGUMENT.
   rpc UpdateAccountPassword(UpdateAccountPasswordRequest) returns (UpdateAccountPasswordResponse);
+  // UpdateAccountSignature replaces the account's signature.
+  rpc UpdateAccountSignature(UpdateAccountSignatureRequest) returns (UpdateAccountSignatureResponse);
 }
 
 enum ImapSecurity {
@@ -65,6 +67,8 @@ message Account {
   AccountStatus status = 11;
   // What went wrong, in words for people; empty while the sync goes well.
   string status_message = 12;
+  // Plain text the app puts below a new message's body; the core never adds it.
+  string signature = 13;
 }
 
 message ListAccountsRequest {}
@@ -144,5 +148,14 @@ message UpdateAccountPasswordRequest {
 }
 
 message UpdateAccountPasswordResponse {
+  Account account = 1;
+}
+
+message UpdateAccountSignatureRequest {
+  string id = 1;
+  string signature = 2;
+}
+
+message UpdateAccountSignatureResponse {
   Account account = 1;
 }

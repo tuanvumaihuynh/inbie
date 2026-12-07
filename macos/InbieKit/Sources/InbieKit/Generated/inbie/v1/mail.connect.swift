@@ -96,6 +96,21 @@ public protocol Inbie_V1_MailServiceClientInterface: Sendable {
     /// FAILED_PRECONDITION once the message is being sent, and with NOT_FOUND after.
     @available(iOS 13, *)
     func `cancelSend`(request: Inbie_V1_CancelSendRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_CancelSendResponse>
+
+    /// SaveDraft keeps a message being written in its account's Drafts mailbox, replacing
+    /// the draft's earlier version. The Drafts view lists it at once; the server gets it
+    /// once saves pause for a few seconds, so it can be called while the person types.
+    @available(iOS 13, *)
+    func `saveDraft`(request: Inbie_V1_SaveDraftRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_SaveDraftResponse>
+
+    /// GetDraft returns what can be edited of a draft, also one another app wrote. A
+    /// message that is not a draft fails with NOT_FOUND.
+    @available(iOS 13, *)
+    func `getDraft`(request: Inbie_V1_GetDraftRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_GetDraftResponse>
+
+    /// DeleteDraft deletes a draft here and on the server.
+    @available(iOS 13, *)
+    func `deleteDraft`(request: Inbie_V1_DeleteDraftRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_DeleteDraftResponse>
 }
 
 /// Concrete implementation of `Inbie_V1_MailServiceClientInterface`.
@@ -186,6 +201,21 @@ public final class Inbie_V1_MailServiceClient: Inbie_V1_MailServiceClientInterfa
         return await self.client.unary(path: "/inbie.v1.MailService/CancelSend", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
+    @available(iOS 13, *)
+    public func `saveDraft`(request: Inbie_V1_SaveDraftRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_SaveDraftResponse> {
+        return await self.client.unary(path: "/inbie.v1.MailService/SaveDraft", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `getDraft`(request: Inbie_V1_GetDraftRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_GetDraftResponse> {
+        return await self.client.unary(path: "/inbie.v1.MailService/GetDraft", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `deleteDraft`(request: Inbie_V1_DeleteDraftRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_DeleteDraftResponse> {
+        return await self.client.unary(path: "/inbie.v1.MailService/DeleteDraft", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
     public enum Metadata {
         public enum Methods {
             public static let listThreads = Connect.MethodSpec(name: "ListThreads", service: "inbie.v1.MailService", type: .unary)
@@ -204,6 +234,9 @@ public final class Inbie_V1_MailServiceClient: Inbie_V1_MailServiceClientInterfa
             public static let undo = Connect.MethodSpec(name: "Undo", service: "inbie.v1.MailService", type: .unary)
             public static let send = Connect.MethodSpec(name: "Send", service: "inbie.v1.MailService", type: .unary)
             public static let cancelSend = Connect.MethodSpec(name: "CancelSend", service: "inbie.v1.MailService", type: .unary)
+            public static let saveDraft = Connect.MethodSpec(name: "SaveDraft", service: "inbie.v1.MailService", type: .unary)
+            public static let getDraft = Connect.MethodSpec(name: "GetDraft", service: "inbie.v1.MailService", type: .unary)
+            public static let deleteDraft = Connect.MethodSpec(name: "DeleteDraft", service: "inbie.v1.MailService", type: .unary)
         }
     }
 }

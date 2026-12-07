@@ -64,6 +64,15 @@ service MailService {
   // CancelSend takes a message out of the outbox before it leaves. It fails with
   // FAILED_PRECONDITION once the message is being sent, and with NOT_FOUND after.
   rpc CancelSend(CancelSendRequest) returns (CancelSendResponse);
+  // SaveDraft keeps a message being written in its account's Drafts mailbox, replacing
+  // the draft's earlier version. The Drafts view lists it at once; the server gets it
+  // once saves pause for a few seconds, so it can be called while the person types.
+  rpc SaveDraft(SaveDraftRequest) returns (SaveDraftResponse);
+  // GetDraft returns what can be edited of a draft, also one another app wrote. A
+  // message that is not a draft fails with NOT_FOUND.
+  rpc GetDraft(GetDraftRequest) returns (GetDraftResponse);
+  // DeleteDraft deletes a draft here and on the server.
+  rpc DeleteDraft(DeleteDraftRequest) returns (DeleteDraftResponse);
 }
 
 enum MailboxRole {
@@ -421,6 +430,24 @@ message SendRequest {
   string subject = 7;
   // Plain text.
   string body = 8;
+  // The files to send. A forward also carries the earlier message's attachments, but
+  // not the images its HTML shows; a reply carries none of them. They can be up to 25
+  // MB in all, or the request fails with INVALID_ARGUMENT.
+  repeated OutgoingAttachment attachments = 9;
+  // The draft the message was written in, deleted once the message is in the outbox.
+  string draft_id = 10;
+}
+
+// OutgoingAttachment is a file to send: a file on disk, read when the request comes, or
+// an attachment of a stored message, such as one a draft carries.
+message OutgoingAttachment {
+  // The file's path; empty for an attachment of a stored message.
+  string path = 1;
+  // The name the recipients see; empty takes the file's or the attachment's name.
+  string name = 2;
+  // The stored message and the ID of its attachment, used when path is empty.
+  string message_id = 3;
+  string attachment_id = 4;
 }
 
 message SendResponse {
@@ -432,6 +459,62 @@ message CancelSendRequest {
 }
 
 message CancelSendResponse {}
+
+// SaveDraftRequest is what SendRequest takes, and the draft it replaces.
+message SaveDraftRequest {
+  // Empty for a new draft.
+  string draft_id = 1;
+  SendRequest.Kind kind = 2;
+  string message_id = 3;
+  string from = 4;
+  repeated Address to = 5;
+  repeated Address cc = 6;
+  repeated Address bcc = 7;
+  string subject = 8;
+  string body = 9;
+  repeated OutgoingAttachment attachments = 10;
+}
+
+message SaveDraftResponse {
+  Draft draft = 1;
+}
+
+message GetDraftRequest {
+  string draft_id = 1;
+}
+
+message GetDraftResponse {
+  Draft draft = 1;
+}
+
+message DeleteDraftRequest {
+  string draft_id = 1;
+}
+
+message DeleteDraftResponse {}
+
+// Draft is a message being written. Its ID is the ID of the message that holds it in
+// the Drafts view; a save keeps it.
+message Draft {
+  string id = 1;
+  string account_id = 2;
+  // A draft another app wrote is a reply when it answers a stored message, and new
+  // otherwise.
+  SendRequest.Kind kind = 3;
+  // The message a reply answers or a forward passes on; empty for a new message.
+  string message_id = 4;
+  string from = 5;
+  repeated Address to = 6;
+  repeated Address cc = 7;
+  repeated Address bcc = 8;
+  string subject = 9;
+  // Plain text, without the earlier mail a reply quotes.
+  string body = 10;
+  // The files it carries. An OutgoingAttachment with the draft's ID as message_id and an
+  // attachment's ID keeps one in the next save or the send.
+  repeated Attachment attachments = 11;
+  google.protobuf.Timestamp saved_at = 12;
+}
 
 // OutboxMessage is a message waiting to leave. Its ID is a decimal integer.
 message OutboxMessage {
