@@ -11,7 +11,7 @@ struct ThreadContextMenu: View {
         Button(target.flagTitle, systemImage: target.isFlagged ? "flag.slash" : "flag") {
             model.toggleFlag(target)
         }
-        if target.canArchive || target.canDelete {
+        if target.canArchive || target.canDelete || target.canChangeSpam || target.canMove {
             Divider()
         }
         if target.canArchive {
@@ -22,6 +22,16 @@ struct ThreadContextMenu: View {
         if target.canDelete {
             Button("Move to Trash", systemImage: "trash", role: .destructive) {
                 model.moveToTrash(target)
+            }
+        }
+        if target.canChangeSpam {
+            Button(target.spamTitle, systemImage: target.spamSymbol) {
+                model.toggleSpam(target)
+            }
+        }
+        if target.canMove {
+            Menu("Move To", systemImage: "folder") {
+                MoveMenuItems(model: model, target: target)
             }
         }
         if !model.capabilities.isDisjoint(with: [.spaceMoves, .labels]) {

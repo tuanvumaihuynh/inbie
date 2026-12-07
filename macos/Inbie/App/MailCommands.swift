@@ -29,8 +29,10 @@ struct MailCommands: Commands {
                 }
                 .keyboardShortcut(shortcut(forSpaceAt: index))
             }
-            Button("Flagged") {
-                model.sidebarSelection = .flagged
+            ForEach(MailScope.mailboxRows, id: \.self) { scope in
+                Button(scope.title(among: content.spaces)) {
+                    model.sidebarSelection = scope
+                }
             }
             Divider()
             Button("New Space…", action: newSpace)
@@ -69,6 +71,20 @@ struct MailCommands: Commands {
                 }
             }
             .disabled(target?.canDelete != true)
+            Button(target?.spamTitle ?? "Report Spam") {
+                if let target = model.selectedTarget {
+                    model.toggleSpam(target)
+                }
+            }
+            .keyboardShortcut("j", modifiers: [.shift, .command])
+            .disabled(target?.canChangeSpam != true)
+            Button("Move to…") {
+                // The popover hangs on the main window's toolbar.
+                openWindow(id: "main")
+                model.showMovePopover()
+            }
+            .keyboardShortcut("m", modifiers: [.shift, .command])
+            .disabled(target?.canMove != true || content.isShowingSheet)
             Divider()
             Button(target?.seenTitle ?? "Mark as Read") {
                 if let target = model.selectedTarget {
@@ -103,10 +119,6 @@ struct MailCommands: Commands {
                 }
                 .disabled(target == nil)
             }
-            Divider()
-            Button("Copy for Agent", action: model.copyForAgent)
-                .keyboardShortcut("c", modifiers: [.shift, .command])
-                .disabled(target == nil)
         }
     }
 

@@ -13,9 +13,17 @@ struct ThreadReader: View {
     var body: some View {
         let dates = MailDateText()
         let ruleColor = space?.color.tint ?? .accentColor
+        let isInSpam = model.target(for: thread.id)?.isInSpam ?? (thread.latestReceived?.mailbox == .junk)
         ScrollViewReader { scroll in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    if isInSpam {
+                        SpamBanner {
+                            if let target = model.target(for: thread.id) {
+                                model.toggleSpam(target)
+                            }
+                        }
+                    }
                     SubjectHeader(
                         model: model,
                         threadID: thread.id,
@@ -28,11 +36,13 @@ struct ThreadReader: View {
                     ForEach(thread.messages) { message in
                         if message.id == thread.messages.last?.id || expandedIDs.contains(message.id) {
                             MessageBlock(
+                                model: model,
                                 message: message,
                                 date: dates.long(message.date),
                                 recipients: RecipientLine(message, identities: identities, space: space),
                                 isSent: message.isWritten(byOneOf: identities),
-                                ruleColor: ruleColor
+                                ruleColor: ruleColor,
+                                opensLinks: !isInSpam
                             )
                         } else {
                             CollapsedMessage(
