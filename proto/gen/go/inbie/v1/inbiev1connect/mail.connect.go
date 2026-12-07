@@ -33,6 +33,9 @@ const (
 	// MailServiceGetUnreadCountsProcedure is the procedure name of the MailService's GetUnreadCounts
 	// RPC.
 	MailServiceGetUnreadCountsProcedure = "/inbie.v1.MailService/GetUnreadCounts"
+	// MailServiceListReceivedAddressesProcedure is the procedure name of the MailService's
+	// ListReceivedAddresses RPC.
+	MailServiceListReceivedAddressesProcedure = "/inbie.v1.MailService/ListReceivedAddresses"
 	// MailServiceSetSeenProcedure is the procedure name of the MailService's SetSeen RPC.
 	MailServiceSetSeenProcedure = "/inbie.v1.MailService/SetSeen"
 	// MailServiceSetFlaggedProcedure is the procedure name of the MailService's SetFlagged RPC.
@@ -76,6 +79,13 @@ var (
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_inbie_v1_mail_proto.Services().ByName("MailService").Methods().ByName("GetUnreadCounts"),
 			Procedure:  MailServiceGetUnreadCountsProcedure,
+		}
+	})
+	mailServiceListReceivedAddressesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_inbie_v1_mail_proto.Services().ByName("MailService").Methods().ByName("ListReceivedAddresses"),
+			Procedure:  MailServiceListReceivedAddressesProcedure,
 		}
 	})
 	mailServiceSetSeenSpec = sync.OnceValue(func() connect.Spec {
@@ -142,6 +152,9 @@ type MailServiceClient interface {
 	// GetUnreadCounts returns how many threads with unread mail each view of the sidebar
 	// holds.
 	GetUnreadCounts(context.Context, *v1.GetUnreadCountsRequest) (*v1.GetUnreadCountsResponse, error)
+	// ListReceivedAddresses returns the addresses mail was received at, the one with the
+	// most mail first, each with the Space that holds its mail. Sent mail does not count.
+	ListReceivedAddresses(context.Context, *v1.ListReceivedAddressesRequest) (*v1.ListReceivedAddressesResponse, error)
 	// SetSeen marks threads read or unread. Read covers every message of a thread; unread
 	// marks its newest received message.
 	SetSeen(context.Context, *v1.SetSeenRequest) (*v1.SetSeenResponse, error)
@@ -155,8 +168,13 @@ type MailServiceClient interface {
 	// Undo puts the messages of an Archive or a Delete back where they were.
 	Undo(context.Context, *v1.UndoRequest) (*v1.UndoResponse, error)
 	// Send puts a message in the outbox, where it waits for the send delay before it
-	// leaves. It fails with FAILED_PRECONDITION when From is not an account's own address,
-	// or when a reply answers mail that came to another address.
+	// leaves. From is an account's own address or an address a Space covers. A reply or
+	// a forward leaves through the account of the message it answers or passes on; a new
+	// message from a Space's address leaves through the account that most recently
+	// received mail at it, or the only account. The From header is that address and the
+	// envelope sender the account's own. It fails with FAILED_PRECONDITION when From is
+	// neither, when a reply or a forward is from another account's own address, or when
+	// no account can be picked for a new message.
 	Send(context.Context, *v1.SendRequest) (*v1.SendResponse, error)
 	// CancelSend takes a message out of the outbox before it leaves. It fails with
 	// FAILED_PRECONDITION once the message is being sent, and with NOT_FOUND after.
@@ -182,6 +200,9 @@ type MailServiceHandler interface {
 	// GetUnreadCounts returns how many threads with unread mail each view of the sidebar
 	// holds.
 	GetUnreadCounts(context.Context, *v1.GetUnreadCountsRequest) (*v1.GetUnreadCountsResponse, error)
+	// ListReceivedAddresses returns the addresses mail was received at, the one with the
+	// most mail first, each with the Space that holds its mail. Sent mail does not count.
+	ListReceivedAddresses(context.Context, *v1.ListReceivedAddressesRequest) (*v1.ListReceivedAddressesResponse, error)
 	// SetSeen marks threads read or unread. Read covers every message of a thread; unread
 	// marks its newest received message.
 	SetSeen(context.Context, *v1.SetSeenRequest) (*v1.SetSeenResponse, error)
@@ -195,8 +216,13 @@ type MailServiceHandler interface {
 	// Undo puts the messages of an Archive or a Delete back where they were.
 	Undo(context.Context, *v1.UndoRequest) (*v1.UndoResponse, error)
 	// Send puts a message in the outbox, where it waits for the send delay before it
-	// leaves. It fails with FAILED_PRECONDITION when From is not an account's own address,
-	// or when a reply answers mail that came to another address.
+	// leaves. From is an account's own address or an address a Space covers. A reply or
+	// a forward leaves through the account of the message it answers or passes on; a new
+	// message from a Space's address leaves through the account that most recently
+	// received mail at it, or the only account. The From header is that address and the
+	// envelope sender the account's own. It fails with FAILED_PRECONDITION when From is
+	// neither, when a reply or a forward is from another account's own address, or when
+	// no account can be picked for a new message.
 	Send(context.Context, *v1.SendRequest) (*v1.SendResponse, error)
 	// CancelSend takes a message out of the outbox before it leaves. It fails with
 	// FAILED_PRECONDITION once the message is being sent, and with NOT_FOUND after.
@@ -211,6 +237,7 @@ func RegisterMailServiceHandler(server *connect.Server, svc MailServiceHandler) 
 		connect.Method{Spec: mailServiceGetThreadSpec(), Handler: adapter.getThread},
 		connect.Method{Spec: mailServiceSuggestSearchSpec(), Handler: adapter.suggestSearch},
 		connect.Method{Spec: mailServiceGetUnreadCountsSpec(), Handler: adapter.getUnreadCounts},
+		connect.Method{Spec: mailServiceListReceivedAddressesSpec(), Handler: adapter.listReceivedAddresses},
 		connect.Method{Spec: mailServiceSetSeenSpec(), Handler: adapter.setSeen},
 		connect.Method{Spec: mailServiceSetFlaggedSpec(), Handler: adapter.setFlagged},
 		connect.Method{Spec: mailServiceArchiveSpec(), Handler: adapter.archive},
@@ -238,6 +265,10 @@ func (UnimplementedMailServiceHandler) SuggestSearch(context.Context, *v1.Sugges
 
 func (UnimplementedMailServiceHandler) GetUnreadCounts(context.Context, *v1.GetUnreadCountsRequest) (*v1.GetUnreadCountsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.GetUnreadCounts is not implemented")
+}
+
+func (UnimplementedMailServiceHandler) ListReceivedAddresses(context.Context, *v1.ListReceivedAddressesRequest) (*v1.ListReceivedAddressesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.ListReceivedAddresses is not implemented")
 }
 
 func (UnimplementedMailServiceHandler) SetSeen(context.Context, *v1.SetSeenRequest) (*v1.SetSeenResponse, error) {
@@ -299,6 +330,14 @@ func (c *mailServiceClient) SuggestSearch(ctx context.Context, req *v1.SuggestSe
 func (c *mailServiceClient) GetUnreadCounts(ctx context.Context, req *v1.GetUnreadCountsRequest) (*v1.GetUnreadCountsResponse, error) {
 	var res v1.GetUnreadCountsResponse
 	if err := c.client.CallUnary(ctx, mailServiceGetUnreadCountsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *mailServiceClient) ListReceivedAddresses(ctx context.Context, req *v1.ListReceivedAddressesRequest) (*v1.ListReceivedAddressesResponse, error) {
+	var res v1.ListReceivedAddressesResponse
+	if err := c.client.CallUnary(ctx, mailServiceListReceivedAddressesSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -404,6 +443,18 @@ func (h mailServiceHandler) getUnreadCounts(ctx context.Context, _ connect.Spec,
 		return err
 	}
 	res, err := h.svc.GetUnreadCounts(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h mailServiceHandler) listReceivedAddresses(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListReceivedAddressesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListReceivedAddresses(ctx, &req)
 	if err != nil {
 		return err
 	}

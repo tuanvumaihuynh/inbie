@@ -50,6 +50,7 @@ type MailService interface {
 	GetThread(ctx context.Context, id domain.ThreadID) ([]domain.ThreadMessage, error)
 	SuggestSearch(ctx context.Context, text string) ([]mail.Suggestion, error)
 	GetUnreadCounts(ctx context.Context) (mail.UnreadCounts, error)
+	ListReceivedAddresses(ctx context.Context, limit int) ([]mail.ReceivedAddress, error)
 	SetSeen(ctx context.Context, params mail.SetSeenParams) error
 	SetFlagged(ctx context.Context, params mail.SetFlaggedParams) error
 	Archive(ctx context.Context, threadIDs []domain.ThreadID) (domain.Move, error)

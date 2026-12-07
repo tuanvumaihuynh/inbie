@@ -104,7 +104,33 @@ func (h mailHandler) GetUnreadCounts(ctx context.Context, _ *inbiev1.GetUnreadCo
 		})
 	}
 
+	for _, id := range slices.Sorted(maps.Keys(res.Spaces)) {
+		counts.Spaces = append(counts.Spaces, &inbiev1.SpaceCount{
+			SpaceId: id,
+			Unread:  countToProto(res.Spaces[id]),
+		})
+	}
+
 	return counts, nil
+}
+
+func (h mailHandler) ListReceivedAddresses(ctx context.Context, req *inbiev1.ListReceivedAddressesRequest) (*inbiev1.ListReceivedAddressesResponse, error) {
+	res, err := h.mailService.ListReceivedAddresses(ctx, int(req.GetLimit()))
+	if err != nil {
+		return nil, serviceError(ctx, h.logger, "list received addresses", err)
+	}
+
+	addresses := make([]*inbiev1.ReceivedAddress, len(res))
+	for i, a := range res {
+		addresses[i] = &inbiev1.ReceivedAddress{
+			Email:          a.Email,
+			MessageCount:   countToProto(a.MessageCount),
+			LastReceivedAt: timestamppb.New(a.LastReceivedAt),
+			SpaceId:        a.SpaceID,
+		}
+	}
+
+	return &inbiev1.ListReceivedAddressesResponse{Addresses: addresses}, nil
 }
 
 func (h mailHandler) SetSeen(ctx context.Context, req *inbiev1.SetSeenRequest) (*inbiev1.SetSeenResponse, error) {
@@ -332,6 +358,12 @@ func viewFromProto(view *inbiev1.View) (mail.View, error) {
 		}
 
 		return mail.View{Role: &role}, nil
+	case *inbiev1.View_SpaceId:
+		if kind.SpaceId == "" {
+			return mail.View{}, connect.NewError(connect.CodeInvalidArgument, "view space id is required")
+		}
+
+		return mail.View{SpaceID: kind.SpaceId}, nil
 	default:
 		return mail.View{}, connect.NewError(connect.CodeInvalidArgument, "view is required")
 	}
