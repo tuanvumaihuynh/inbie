@@ -1186,7 +1186,7 @@ public nonisolated struct Inbie_V1_OutgoingAttachment: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// The file's path; empty for an attachment of a stored message.
+  /// The file's absolute path; empty for an attachment of a stored message.
   public var path: String = String()
 
   /// The name the recipients see; empty takes the file's or the attachment's name.
@@ -1364,8 +1364,7 @@ public nonisolated struct Inbie_V1_Draft: Sendable {
 
   public var accountID: String = String()
 
-  /// A draft another app wrote is a reply when it answers a stored message, and new
-  /// otherwise.
+  /// A draft another app wrote is always new.
   public var kind: Inbie_V1_SendRequest.Kind = .unspecified
 
   /// The message a reply answers or a forward passes on; empty for a new message.

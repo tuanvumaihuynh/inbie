@@ -2865,7 +2865,7 @@ func (x *SendRequest) GetDraftId() string {
 // an attachment of a stored message, such as one a draft carries.
 type OutgoingAttachment struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The file's path; empty for an attachment of a stored message.
+	// The file's absolute path; empty for an attachment of a stored message.
 	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
 	// The name the recipients see; empty takes the file's or the attachment's name.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
@@ -3394,8 +3394,7 @@ type Draft struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	AccountId string                 `protobuf:"bytes,2,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
-	// A draft another app wrote is a reply when it answers a stored message, and new
-	// otherwise.
+	// A draft another app wrote is always new.
 	Kind SendRequest_Kind `protobuf:"varint,3,opt,name=kind,proto3,enum=inbie.v1.SendRequest_Kind" json:"kind,omitempty"`
 	// The message a reply answers or a forward passes on; empty for a new message.
 	MessageId string     `protobuf:"bytes,4,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`

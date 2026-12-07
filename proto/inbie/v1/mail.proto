@@ -441,7 +441,7 @@ message SendRequest {
 // OutgoingAttachment is a file to send: a file on disk, read when the request comes, or
 // an attachment of a stored message, such as one a draft carries.
 message OutgoingAttachment {
-  // The file's path; empty for an attachment of a stored message.
+  // The file's absolute path; empty for an attachment of a stored message.
   string path = 1;
   // The name the recipients see; empty takes the file's or the attachment's name.
   string name = 2;
@@ -498,8 +498,7 @@ message DeleteDraftResponse {}
 message Draft {
   string id = 1;
   string account_id = 2;
-  // A draft another app wrote is a reply when it answers a stored message, and new
-  // otherwise.
+  // A draft another app wrote is always new.
   SendRequest.Kind kind = 3;
   // The message a reply answers or a forward passes on; empty for a new message.
   string message_id = 4;
