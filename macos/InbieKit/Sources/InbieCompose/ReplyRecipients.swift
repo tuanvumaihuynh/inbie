@@ -1,11 +1,11 @@
 import InbieMail
 
 /// Who an answer to a message goes to.
-struct ReplyRecipients {
-    var reply: [Address]
-    var replyAll: [Address]
+public struct ReplyRecipients {
+    public var reply: [Address]
+    public var replyAll: [Address]
 
-    init(_ message: Message, identities: [Identity]) {
+    public init(_ message: Message, identities: [Identity]) {
         func isOwn(_ address: Address) -> Bool {
             address.email.caseInsensitiveCompare(message.deliveredTo) == .orderedSame
                 || (try? Identity.sending(as: address.email, among: identities)) != nil

@@ -1,21 +1,32 @@
+import InbieCompose
 import InbieMail
 import SwiftUI
 
+/// The From of an answer: the address the mail came to, locked until clicked.
 struct ReplyFromPill: View {
-    @Bindable var draft: ReplyDraft
+    @Binding var lock: FromLock
     let identities: [Identity]
     let spaces: [Space]
+    let accountAddresses: Set<String>
 
     private static let height: CGFloat = 22
 
     var body: some View {
-        if draft.isFromUnlocked {
+        if lock.isUnlocked {
             HStack(spacing: 6) {
-                Button("Lock From", systemImage: "lock.open", action: draft.lockFrom)
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.plain)
-                Menu(draft.fromAddress.isEmpty ? "Choose Address" : draft.fromAddress) {
-                    IdentityMenuItems(identities: identities, spaces: spaces, address: $draft.fromAddress)
+                Button("Lock From", systemImage: "lock.open") {
+                    lock.lock()
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.plain)
+                .help("Go back to the address this mail came to.")
+                Menu(lock.chosenAddress.isEmpty ? "Choose Address" : lock.chosenAddress) {
+                    IdentityMenuItems(
+                        identities: identities,
+                        spaces: spaces,
+                        accountAddresses: accountAddresses,
+                        address: $lock.chosenAddress
+                    )
                 }
                 .menuStyle(.button)
                 .buttonStyle(.borderless)
@@ -26,9 +37,11 @@ struct ReplyFromPill: View {
             .frame(height: Self.height)
             .background(.fill.tertiary, in: .capsule)
         } else {
-            Button(action: draft.unlockFrom) {
+            Button {
+                lock.unlock()
+            } label: {
                 Label(
-                    draft.receivingAddress.isEmpty ? "Unknown address" : draft.receivingAddress,
+                    lock.receivingAddress.isEmpty ? "Unknown address" : lock.receivingAddress,
                     systemImage: "lock.fill"
                 )
                 .labelStyle(.titleAndIcon)

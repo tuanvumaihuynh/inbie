@@ -44,6 +44,7 @@ struct ThreadList: View {
             } primaryAction: { ids in
                 if let id = ids.first {
                     model.open(id)
+                    model.editDraft(inThread: id)
                 }
             }
             .onKeyPress(keys: ["e", "j", "k", "r"], phases: [.down, .repeat]) { press in

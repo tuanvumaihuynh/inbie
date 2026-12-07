@@ -13,7 +13,6 @@ struct ThreadReader: View {
     var body: some View {
         let dates = MailDateText()
         let ruleColor = space?.color.tint ?? .accentColor
-        let replyDraft = model.replyDraft.flatMap { $0.threadID == thread.id ? $0 : nil }
         let isInSpam = model.target(for: thread.id)?.isInSpam ?? (thread.latestReceived?.mailbox == .junk)
         ScrollViewReader { scroll in
             ScrollView {
@@ -59,25 +58,12 @@ struct ThreadReader: View {
                             Divider()
                         }
                     }
-
-                    if let replyDraft {
-                        ReplyComposer(model: model, draft: replyDraft)
-                            .id(replyDraft.id)
-                            .padding(.top, 12)
-                    }
                 }
                 .frame(maxWidth: 720, alignment: .leading)
                 .padding(.horizontal, 32)
                 .padding(.vertical, 20)
                 .frame(maxWidth: .infinity)
                 .id(Self.contentID)
-            }
-            .task(id: replyDraft?.focusRequest) {
-                // The composer is at the end, which may be below what shows.
-                if replyDraft != nil {
-                    await Task.yield()
-                    scroll.scrollTo(Self.contentID, anchor: .bottom)
-                }
             }
             // What the person was reading stays open when a reply joins the thread below it.
             .onChange(of: thread.messages.last?.id) { previousID, _ in

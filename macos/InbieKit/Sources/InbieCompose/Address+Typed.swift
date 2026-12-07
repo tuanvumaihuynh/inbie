@@ -3,7 +3,7 @@ import InbieMail
 
 extension Address {
     /// The comma-separated recipients in `text`, or nil unless every one looks like an address.
-    static func list(typed text: String) -> [Address]? {
+    public static func list(typed text: String) -> [Address]? {
         let entries = text.split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
@@ -11,8 +11,15 @@ extension Address {
         return !addresses.isEmpty && addresses.count == entries.count ? addresses : nil
     }
 
+    /// The comma-separated recipients in `text` that look like addresses, skipping the rest.
+    public static func completeList(typed text: String) -> [Address] {
+        text.split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .compactMap { Address(typed: $0) }
+    }
+
     /// The recipients as `list(typed:)` reads them back.
-    static func typedList(_ addresses: [Address]) -> String {
+    public static func typedList(_ addresses: [Address]) -> String {
         addresses.map { address in
             guard let name = address.name, !name.contains(where: { ",<>".contains($0) }) else {
                 return address.email

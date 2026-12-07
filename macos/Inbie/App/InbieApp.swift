@@ -1,3 +1,4 @@
+import InbieCompose
 import SwiftUI
 
 @main
@@ -17,6 +18,12 @@ struct InbieApp: App {
             ToolbarCommands()
             MailCommands(model: delegate.mail, content: menu.content)
         }
+
+        WindowGroup("New Message", id: ComposeWindow.sceneID, for: ComposeSession.ID.self) { $sessionID in
+            ComposeWindow(model: delegate.mail, sessionID: sessionID)
+        }
+        .defaultSize(width: 640, height: 600)
+        .restorationBehavior(.disabled)
 
         Settings {
             SettingsView(

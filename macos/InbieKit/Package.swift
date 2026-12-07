@@ -8,6 +8,7 @@ let package = Package(
         .library(name: "InbieKit", targets: ["InbieKit"]),
         .library(name: "InbieMail", targets: ["InbieMail"]),
         .library(name: "InbieMailMock", targets: ["InbieMailMock"]),
+        .library(name: "InbieCompose", targets: ["InbieCompose"]),
     ],
     dependencies: [
         .package(url: "https://github.com/connectrpc/connect-swift.git", exact: "1.2.3"),
@@ -19,6 +20,8 @@ let package = Package(
         .target(name: "InbieMailMock", dependencies: ["InbieMail"], resources: [.copy("Resources/Fixtures")]),
         .testTarget(name: "InbieMailTests", dependencies: ["InbieMail"]),
         .testTarget(name: "InbieMailMockTests", dependencies: ["InbieMail", "InbieMailMock"]),
+        .target(name: "InbieCompose", dependencies: ["InbieMail"]),
+        .testTarget(name: "InbieComposeTests", dependencies: ["InbieCompose", "InbieMail", "InbieMailMock"]),
         .target(
             name: "InbieKit",
             dependencies: [

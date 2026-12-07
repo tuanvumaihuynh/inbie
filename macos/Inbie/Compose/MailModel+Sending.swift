@@ -73,24 +73,7 @@ extension MailModel {
     }
 
     private func reopen(_ send: UndoableSend) {
-        switch send.draft {
-        case .message(let draft):
-            draft.isSending = false
-            composeDraft = draft
-        case .reply(let draft, let sent):
-            draft.isSending = false
-            // A reply started since then keeps the composer.
-            if selectedThreadID == draft.threadID, replyDraft?.isUntouched != false {
-                draft.resume(as: draft.mode)
-                replyDraft = draft
-            } else {
-                composeDraft = ComposeDraft(
-                    fromAddress: send.queued.from,
-                    to: sent.to,
-                    subject: send.queued.subject,
-                    body: sent.body
-                )
-            }
-        }
+        send.session.reopenAfterUndo()
+        showCompose(send.session)
     }
 }
