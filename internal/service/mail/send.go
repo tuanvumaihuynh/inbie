@@ -241,7 +241,7 @@ func (s *Service) fromAccount(ctx context.Context, from string, earlier *domain.
 // spaceCovers reports whether from is a whole address that a Space covers.
 func (s *Service) spaceCovers(from string) bool {
 	parsed, err := mail.ParseAddress(from)
-	if err != nil || parsed.Address != from {
+	if err != nil || parsed.Address != from || strings.HasPrefix(from, "*@") {
 		return false
 	}
 

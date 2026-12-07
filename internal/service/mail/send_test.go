@@ -388,6 +388,13 @@ func TestSendPicksTheSendingAccount(t *testing.T) {
 			err:      mail.ErrSendFromAlias,
 		},
 		{
+			name: "a reply from a Space's pattern",
+			params: func(id domain.MessageID) mail.SendParams {
+				return mail.SendParams{Kind: mail.SendKindReply, MessageID: &id, From: "*@app2.com", To: to}
+			},
+			err: mail.ErrSendFromAlias,
+		},
+		{
 			name: "a reply from an address no Space covers",
 			params: func(id domain.MessageID) mail.SendParams {
 				return mail.SendParams{Kind: mail.SendKindReply, MessageID: &id, From: "hello@app3.com", To: to}
