@@ -13,6 +13,21 @@ public enum MailStoreError: Error, Sendable, Hashable, LocalizedError {
     case unnamableSpace
     case spaceExists(name: String)
     case moveNotFound
+    case accountNotFound(Account.ID)
+    case mailboxNotFound(Mailbox.ID)
+    case draftNotFound(Draft.ID)
+    case attachmentNotFound
+    /// The attachment cannot be read now, such as before it reached the server. The core's words.
+    case attachmentUnavailable(String)
+    /// No servers were found for the address; the person types them in. The core's words.
+    case serversNotFound(String)
+    /// The servers only take a sign-in Inbie cannot do, such as Sign in with Microsoft. The core's words.
+    case signInNotSupported(String)
+    /// A server refused the login, such as a wrong password. The core's words.
+    case loginRefused(String)
+    /// The core refused what it was given, such as attachments over 25 MB or a broken Space. The
+    /// core's words.
+    case rejected(String)
 
     public var errorDescription: String? {
         switch self {
@@ -40,6 +55,17 @@ public enum MailStoreError: Error, Sendable, Hashable, LocalizedError {
             "A Space named \(name) already exists."
         case .moveNotFound:
             "This change can no longer be undone."
+        case .accountNotFound:
+            "The account no longer exists."
+        case .mailboxNotFound:
+            "The mailbox no longer exists."
+        case .draftNotFound:
+            "The draft no longer exists."
+        case .attachmentNotFound:
+            "The attachment no longer exists."
+        case .attachmentUnavailable(let message), .serversNotFound(let message), .signInNotSupported(let message),
+            .loginRefused(let message), .rejected(let message):
+            message
         }
     }
 }

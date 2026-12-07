@@ -11,6 +11,8 @@ extension UnreadCounts {
             flagged
         case .mailbox(let role):
             mailboxes[role] ?? 0
+        case .mailboxID:
+            0
         }
     }
 }

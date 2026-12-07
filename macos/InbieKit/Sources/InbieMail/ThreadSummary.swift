@@ -14,6 +14,8 @@ public struct ThreadSummary: Sendable, Hashable, Identifiable {
     public var isAnswered: Bool
     public var labelIDs: [MailLabel.ID]
     public var deliveredTo: String
+    /// Nil when the store does not say.
+    public var accountID: Account.ID?
 
     public init(
         id: MailThread.ID,
@@ -27,7 +29,8 @@ public struct ThreadSummary: Sendable, Hashable, Identifiable {
         isFlagged: Bool,
         isAnswered: Bool = false,
         labelIDs: [MailLabel.ID],
-        deliveredTo: String
+        deliveredTo: String,
+        accountID: Account.ID? = nil
     ) {
         self.id = id
         self.spaceID = spaceID
@@ -41,5 +44,6 @@ public struct ThreadSummary: Sendable, Hashable, Identifiable {
         self.isAnswered = isAnswered
         self.labelIDs = labelIDs
         self.deliveredTo = deliveredTo
+        self.accountID = accountID
     }
 }

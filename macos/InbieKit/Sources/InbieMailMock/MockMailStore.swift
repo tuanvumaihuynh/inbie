@@ -4,19 +4,30 @@ import InbieMail
 public actor MockMailStore: MailStore {
     public nonisolated let capabilities: MailStoreCapabilities = [.labels, .spaceMoves]
 
-    private var storedSpaces: [Space]
+    var storedSpaces: [Space]
     private let storedLabels: [MailLabel]
-    private let storedIdentities: [Identity]
-    private var storedThreads: [MailThread.ID: MailThread]
+    var storedIdentities: [Identity]
+    var storedAccounts: [Account]
+    var storedMailboxes: [Mailbox]
+    /// The messages each label or folder holds.
+    var folderMessages: [Mailbox.ID: Set<Message.ID>]
+    var storedDrafts: [Draft.ID: Draft] = [:]
+    /// The files that attachments added to drafts and sent mail came from, by `messageID/attachmentID`.
+    var attachmentSources: [String: URL] = [:]
+    var storedThreads: [MailThread.ID: MailThread]
     private let now: Date
     private let createdAt = Date.now
     private let sendDelay: Duration
     private var pendingSends: [PendingSend] = []
-    private let changeBroadcaster = Broadcaster<Void>()
+    let changeBroadcaster = Broadcaster<Void>()
     private let outboxBroadcaster = Broadcaster<[OutboxMessage]>(replaying: [])
+    let statusBroadcaster = Broadcaster<AccountStatusChange>()
+    let attachmentsDirectory = FileManager.default.temporaryDirectory
+        .appending(path: "InbieMock-\(UUID().uuidString)/Attachments", directoryHint: .isDirectory)
 
-    private var matcher: ThreadMatcher {
-        ThreadMatcher(spaces: storedSpaces, labels: storedLabels)
+    var matcher: ThreadMatcher {
+        ThreadMatcher(
+            spaces: storedSpaces, labels: storedLabels, mailboxes: storedMailboxes, folderMessages: folderMessages)
     }
 
     /// A sent message waits `sendDelay` in the outbox. One to an address at a `.invalid` domain is
@@ -27,7 +38,35 @@ public actor MockMailStore: MailStore {
         storedSpaces = MailFixtures.spaces
         storedLabels = MailFixtures.labels
         storedIdentities = MailFixtures.identities
-        storedThreads = Dictionary(uniqueKeysWithValues: MailFixtures.threads(now: now).map { ($0.id, $0) })
+        storedAccounts = MailFixtures.accounts
+        storedMailboxes = MailFixtures.mailboxes
+        let threads = MailFixtures.threads(now: now).map { thread in
+            var thread = thread
+            for index in thread.messages.indices {
+                thread.messages[index].accountID = MailFixtures.accountID(
+                    receivingAt: thread.messages[index].deliveredTo)
+            }
+            return thread
+        }
+        storedThreads = Dictionary(uniqueKeysWithValues: threads.map { ($0.id, $0) })
+        folderMessages = MailFixtures.folderThreads.mapValues { threadIDs in
+            Set(
+                threads.filter { threadIDs.contains($0.id) }.flatMap(\.messages)
+                    .filter { $0.mailbox != .sent && $0.mailbox != .drafts }.map(\.id))
+        }
+        for message in threads.flatMap(\.messages) where message.mailbox == .drafts {
+            storedDrafts[message.id] = Draft(
+                id: message.id,
+                accountID: message.accountID ?? MailFixtures.gmailAccountID,
+                from: message.from.email,
+                to: message.to,
+                cc: message.cc,
+                subject: message.subject,
+                body: message.body.plainText,
+                attachments: message.attachments,
+                savedAt: message.date
+            )
+        }
     }
 
     public func spaces() -> [Space] {
@@ -55,6 +94,33 @@ public actor MockMailStore: MailStore {
                 let identity = try? Identity.sending(as: address, among: storedIdentities)
                 return RouteCandidate(address: address, provider: identity?.provider)
             }
+    }
+
+    public func receivedAddresses() -> [ReceivedAddress] {
+        let received = storedThreads.values.flatMap(\.messages)
+            .filter { $0.mailbox != .sent && $0.mailbox != .drafts && !$0.deliveredTo.isEmpty }
+        let byAddress = Dictionary(grouping: received) { $0.deliveredTo.lowercased() }
+        return byAddress.map { address, messages in
+            ReceivedAddress(
+                email: address,
+                messageCount: messages.count,
+                lastReceivedAt: messages.map(\.date).max(),
+                spaceID: Space.receiving(address, among: storedSpaces)?.id
+            )
+        }
+        .sorted { ($0.messageCount, $1.email) > ($1.messageCount, $0.email) }
+    }
+
+    public func mailboxes() -> [Mailbox] {
+        let matcher = matcher
+        let threads = storedThreads.values
+        return storedMailboxes.map { mailbox in
+            var mailbox = mailbox
+            let scope = MailScope.mailboxID(mailbox.id)
+            mailbox.totalCount = threads.count { !matcher.messages(of: $0, in: scope).isEmpty }
+            mailbox.unreadCount = threads.count { matcher.hasUnread($0, in: scope) }
+            return mailbox
+        }
     }
 
     public func unreadCounts() -> UnreadCounts {
@@ -119,21 +185,85 @@ public actor MockMailStore: MailStore {
     }
 
     public func archive(_ ids: [MailThread.ID]) throws -> MailboxMove {
-        try moveMessages(of: ids, to: .archive) { $0 == .inbox }
+        try relocate(ids, to: .archive) { $0.mailbox == .inbox }
     }
 
     public func delete(_ ids: [MailThread.ID]) throws -> MailboxMove {
-        try moveMessages(of: ids, to: .trash) { $0 != .trash }
+        try relocate(ids, to: .trash) { $0.mailbox != .trash }
+    }
+
+    public func move(_ ids: [MailThread.ID], toMailbox mailboxID: Mailbox.ID) throws -> MailboxMove {
+        guard let target = storedMailboxes.first(where: { $0.id == mailboxID }) else {
+            throw MailStoreError.mailboxNotFound(mailboxID)
+        }
+        for id in ids where try thread(id: id).messages.last?.accountID != target.accountID {
+            throw MailStoreError.rejected("Mail can only move to a mailbox of its own account.")
+        }
+        let isReceived: (Message) -> Bool = { $0.mailbox != .sent && $0.mailbox != .drafts }
+        if let role = target.role {
+            return try relocate(ids, to: role) { isReceived($0) && $0.mailbox != role }
+        }
+        guard isLabel(target) else {
+            let move = try relocate(ids, to: .archive) {
+                isReceived($0) && !self.folderMessages[target.id, default: []].contains($0.id)
+            }
+            folderMessages[target.id, default: []].formUnion(move.messages.map(\.messageID))
+            return move
+        }
+        // On Gmail, moving to a label adds it and takes the messages out of the inbox.
+        var moved: [MailboxMove.MovedMessage] = []
+        try updateThreads(ids) { thread in
+            for index in thread.messages.indices
+            where isReceived(thread.messages[index]) && thread.messages[index].mailbox != .trash {
+                let message = thread.messages[index]
+                guard !folderMessages[target.id, default: []].contains(message.id) else {
+                    continue
+                }
+                moved.append(
+                    MailboxMove.MovedMessage(
+                        messageID: message.id,
+                        role: message.mailbox,
+                        mailboxID: message.mailbox == .inbox ? roleMailboxID(.inbox, of: message.accountID) : nil,
+                        labelID: target.id
+                    )
+                )
+                folderMessages[target.id, default: []].insert(message.id)
+                if message.mailbox == .inbox {
+                    thread.messages[index].mailbox = .archive
+                }
+            }
+        }
+        return MailboxMove(messages: moved)
+    }
+
+    public func setJunk(_ isJunk: Bool, for ids: [MailThread.ID]) throws -> MailboxMove {
+        if isJunk {
+            return try relocate(ids, to: .junk) { ![.sent, .drafts, .junk, .trash].contains($0.mailbox) }
+        }
+        return try relocate(ids, to: .inbox) { $0.mailbox == .junk }
     }
 
     public func undo(_ move: MailboxMove) throws {
-        var pending = move.previousMailboxes
+        var pending = Dictionary(move.messages.map { ($0.messageID, $0) }, uniquingKeysWith: { first, _ in first })
         var restored: [MailThread] = []
         for var thread in storedThreads.values where thread.messages.contains(where: { pending[$0.id] != nil }) {
             for index in thread.messages.indices {
-                if let mailbox = pending.removeValue(forKey: thread.messages[index].id) {
-                    thread.messages[index].mailbox = mailbox
+                guard let moved = pending.removeValue(forKey: thread.messages[index].id) else {
+                    continue
                 }
+                if let labelID = moved.labelID {
+                    folderMessages[labelID]?.remove(moved.messageID)
+                } else {
+                    for folder in folderMessages.keys where !isLabel(id: folder) {
+                        folderMessages[folder]?.remove(moved.messageID)
+                    }
+                }
+                if let mailboxID = moved.mailboxID,
+                    storedMailboxes.contains(where: { $0.id == mailboxID && $0.role == nil })
+                {
+                    folderMessages[mailboxID, default: []].insert(moved.messageID)
+                }
+                thread.messages[index].mailbox = moved.role ?? .archive
             }
             restored.append(thread)
         }
@@ -202,15 +332,58 @@ public actor MockMailStore: MailStore {
         return created
     }
 
+    public func updateSpace(_ space: Space) throws -> Space {
+        guard let index = storedSpaces.firstIndex(where: { $0.id == space.id }) else {
+            throw MailStoreError.spaceNotFound(space.id)
+        }
+        let name = space.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else {
+            throw MailStoreError.emptySpaceName
+        }
+        for route in space.routes {
+            let pattern = route.pattern.lowercased()
+            if let owner = storedSpaces.first(where: { other in
+                other.id != space.id && other.routes.contains { $0.pattern.lowercased() == pattern }
+            }) {
+                throw MailStoreError.routeTaken(pattern: route.pattern, spaceName: owner.name)
+            }
+        }
+        var updated = space
+        updated.name = name
+        storedSpaces[index] = updated
+        changeBroadcaster.send(())
+        return updated
+    }
+
+    public func deleteSpace(id: Space.ID) throws {
+        guard storedSpaces.contains(where: { $0.id == id }) else {
+            throw MailStoreError.spaceNotFound(id)
+        }
+        storedSpaces.removeAll { $0.id == id }
+        for var thread in storedThreads.values where thread.spaceOverride == id {
+            thread.spaceOverride = nil
+            storedThreads[thread.id] = thread
+        }
+        changeBroadcaster.send(())
+    }
+
     public func send(_ message: OutgoingMessage) throws -> OutboxMessage {
+        let id = UUID().uuidString
         let sent = try sentMessage(
+            id: id,
             threadID: UUID().uuidString,
             from: message.from,
             to: message.to,
+            cc: message.cc,
             subject: message.subject,
-            body: message.body
+            body: message.body,
+            attachments: try attachments(message.attachments, of: id)
         )
-        return hold(sent, answering: nil)
+        let queued = hold(sent, answering: nil)
+        if let draftID = message.draftID {
+            try? deleteDraft(id: draftID)
+        }
+        return queued
     }
 
     public func reply(_ reply: Reply) throws -> OutboxMessage {
@@ -219,14 +392,28 @@ public actor MockMailStore: MailStore {
             throw MailStoreError.messageNotFound(reply.messageID)
         }
         let prefix = reply.mode == .forward ? "Fwd: " : "Re: "
+        let id = UUID().uuidString
+        // A forward carries the earlier message's files, but not the images its HTML shows.
+        let forwarded =
+            reply.mode == .forward
+            ? original.attachments.filter { !$0.isInline }.map {
+                OutgoingAttachment.stored(messageID: original.id, attachmentID: $0.id)
+            } : []
         let sent = try sentMessage(
+            id: id,
             threadID: thread.id,
             from: reply.fromOverride ?? original.deliveredTo,
             to: reply.to,
+            cc: reply.cc,
             subject: original.subject.hasPrefix(prefix) ? original.subject : prefix + original.subject,
-            body: reply.body
+            body: reply.body,
+            attachments: try attachments(forwarded + reply.attachments, of: id)
         )
-        return hold(sent, answering: reply.mode == .forward ? nil : original.id)
+        let queued = hold(sent, answering: reply.mode == .forward ? nil : original.id)
+        if let draftID = reply.draftID {
+            try? deleteDraft(id: draftID)
+        }
+        return queued
     }
 
     public func cancelSend(_ id: OutboxMessage.ID) throws {
@@ -297,29 +484,35 @@ public actor MockMailStore: MailStore {
     }
 
     // Counting from `now` keeps new mail newer than the fixtures when a test pins the date.
-    private var currentDate: Date {
+    var currentDate: Date {
         now.addingTimeInterval(Date.now.timeIntervalSince(createdAt))
     }
 
     private func sentMessage(
+        id: Message.ID,
         threadID: MailThread.ID,
         from address: String,
         to: [Address],
+        cc: [Address],
         subject: String,
-        body: String
+        body: String,
+        attachments: [Attachment]
     ) throws -> Message {
         let identity = try Identity.sending(as: address, among: storedIdentities)
         return Message(
-            id: UUID().uuidString,
+            id: id,
             threadID: threadID,
             from: Address(name: identity.name, email: address),
             to: to,
+            cc: cc,
             deliveredTo: address,
             subject: subject,
             date: currentDate,
             isSeen: true,
             mailbox: .sent,
-            body: .plain(body)
+            body: .plain(body),
+            attachments: attachments,
+            accountID: MailFixtures.accountID(receivingAt: address)
         )
     }
 
@@ -334,7 +527,7 @@ public actor MockMailStore: MailStore {
         }
     }
 
-    private func updateThreads(_ ids: [MailThread.ID], _ change: (inout MailThread) -> Void) throws {
+    func updateThreads(_ ids: [MailThread.ID], _ change: (inout MailThread) -> Void) throws {
         let found = try ids.map { try thread(id: $0) }
         for var thread in found {
             change(&thread)
@@ -343,18 +536,44 @@ public actor MockMailStore: MailStore {
         changeBroadcaster.send(())
     }
 
-    private func moveMessages(
-        of ids: [MailThread.ID],
+    /// Moves the messages `moves` picks to `destination`, out of any folder of an IMAP account. Gmail
+    /// labels stay.
+    private func relocate(
+        _ ids: [MailThread.ID],
         to destination: MailboxRole,
-        where moves: (MailboxRole) -> Bool
+        where moves: (Message) -> Bool
     ) throws -> MailboxMove {
-        var previous: [Message.ID: MailboxRole] = [:]
+        var moved: [MailboxMove.MovedMessage] = []
         try updateThreads(ids) { thread in
-            for index in thread.messages.indices where moves(thread.messages[index].mailbox) {
-                previous[thread.messages[index].id] = thread.messages[index].mailbox
+            for index in thread.messages.indices where moves(thread.messages[index]) {
+                let message = thread.messages[index]
+                let folder = folderMessages.first { !isLabel(id: $0.key) && $0.value.contains(message.id) }?.key
+                moved.append(
+                    MailboxMove.MovedMessage(
+                        messageID: message.id,
+                        role: folder == nil ? message.mailbox : nil,
+                        mailboxID: folder ?? roleMailboxID(message.mailbox, of: message.accountID)
+                    )
+                )
+                if let folder {
+                    folderMessages[folder]?.remove(message.id)
+                }
                 thread.messages[index].mailbox = destination
             }
         }
-        return MailboxMove(previousMailboxes: previous)
+        return MailboxMove(messages: moved)
+    }
+
+    private func roleMailboxID(_ role: MailboxRole, of accountID: Account.ID?) -> Mailbox.ID? {
+        storedMailboxes.first { $0.accountID == accountID && $0.role == role }?.id
+    }
+
+    private func isLabel(id: Mailbox.ID) -> Bool {
+        storedMailboxes.first { $0.id == id }.map(isLabel) ?? false
+    }
+
+    /// A Gmail mailbox without a role is a label, which a message carries besides its other mailboxes.
+    private func isLabel(_ mailbox: Mailbox) -> Bool {
+        mailbox.role == nil && storedAccounts.first { $0.id == mailbox.accountID }?.provider == .gmail
     }
 }

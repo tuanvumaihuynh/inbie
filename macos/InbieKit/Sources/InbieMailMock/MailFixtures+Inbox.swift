@@ -127,7 +127,9 @@ extension MailFixtures {
                             """
                         ),
                         attachments: [
-                            Attachment(id: "lumen-payout-1-file", fileName: "payout-statement.pdf", byteCount: 151552)
+                            Attachment(
+                                id: "lumen-payout-1-file", fileName: "payout-statement.pdf", byteCount: 151552,
+                                mimeType: "application/pdf")
                         ]
                     )
                 ]
@@ -377,12 +379,14 @@ extension MailFixtures {
                             Attachment(
                                 id: "personal-receipt-1-invoice",
                                 fileName: "Invoice-QX7D2M4P-0007.pdf",
-                                byteCount: 48128
+                                byteCount: 48128,
+                                mimeType: "application/pdf"
                             ),
                             Attachment(
                                 id: "personal-receipt-1-receipt",
                                 fileName: "Receipt-3816-0542.pdf",
-                                byteCount: 52224
+                                byteCount: 52224,
+                                mimeType: "application/pdf"
                             ),
                         ]
                     )
@@ -412,7 +416,9 @@ extension MailFixtures {
                             """
                         ),
                         attachments: [
-                            Attachment(id: "kite-feedback-1-file", fileName: "kite-sidebar.png", byteCount: 339968)
+                            Attachment(
+                                id: "kite-feedback-1-file", fileName: "kite-sidebar.png", byteCount: 339968,
+                                mimeType: "image/png")
                         ]
                     )
                 ]

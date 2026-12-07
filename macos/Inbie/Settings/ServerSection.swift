@@ -1,4 +1,5 @@
 import InbieKit
+import InbieMail
 import SwiftUI
 
 struct ServerSection: View {

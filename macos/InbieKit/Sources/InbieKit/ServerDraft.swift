@@ -1,4 +1,5 @@
 import Foundation
+import InbieMail
 
 /// One mail server as it is typed into a form.
 public struct ServerDraft: Sendable, Hashable {

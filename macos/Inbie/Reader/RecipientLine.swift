@@ -16,6 +16,6 @@ struct RecipientLine {
             let identity = try? Identity.sending(as: message.deliveredTo, among: identities)
             parts = [identity?.provider, space?.name]
         }
-        details = parts.compactMap(\.self).map { " · \($0)" }.joined()
+        details = parts.compactMap(\.self).filter { !$0.isEmpty }.map { " · \($0)" }.joined()
     }
 }
