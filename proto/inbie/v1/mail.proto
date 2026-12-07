@@ -19,6 +19,13 @@ service MailService {
   // ListReceivedAddresses returns the addresses mail was received at, the one with the
   // most mail first, each with the Space that holds its mail. Sent mail does not count.
   rpc ListReceivedAddresses(ListReceivedAddressesRequest) returns (ListReceivedAddressesResponse);
+  // ListMailboxes returns every account's mailboxes in sidebar order: by account, the
+  // mailboxes with a role first, then the folders by path.
+  rpc ListMailboxes(ListMailboxesRequest) returns (ListMailboxesResponse);
+  // GetAttachment streams an attachment's decoded bytes: the first response carries the
+  // attachment, the ones after it the data. A part not downloaded yet is fetched from
+  // the server first. An unknown message or attachment fails with NOT_FOUND.
+  rpc GetAttachment(GetAttachmentRequest) returns (stream GetAttachmentResponse);
 
   // The writes below change the local mail at once and reach the server in the
   // background. Threads they change come through ThreadsChanged. An unknown thread fails
@@ -34,7 +41,16 @@ service MailService {
   rpc Archive(ArchiveRequest) returns (ArchiveResponse);
   // Delete moves the threads' messages outside the trash to the trash.
   rpc Delete(DeleteRequest) returns (DeleteResponse);
-  // Undo puts the messages of an Archive or a Delete back where they were.
+  // Move moves the threads' messages that their list shows to a mailbox of their
+  // account; mail you sent or drafted stays. On Gmail, moving to a label adds the label
+  // and takes the messages out of the inbox. A mailbox of another account fails with
+  // INVALID_ARGUMENT, an unknown one with NOT_FOUND.
+  rpc Move(MoveRequest) returns (MoveResponse);
+  // SetJunk moves the threads' messages to the junk mailbox, or, with junk unset, their
+  // messages in the junk mailbox back to the inbox.
+  rpc SetJunk(SetJunkRequest) returns (SetJunkResponse);
+  // Undo puts the messages of an Archive, a Delete, a Move or a SetJunk back where they
+  // were.
   rpc Undo(UndoRequest) returns (UndoResponse);
   // Send puts a message in the outbox, where it waits for the send delay before it
   // leaves. From is an account's own address or an address a Space covers. A reply or
@@ -58,10 +74,11 @@ enum MailboxRole {
   MAILBOX_ROLE_ARCHIVE = 4;
   MAILBOX_ROLE_TRASH = 5;
   MAILBOX_ROLE_ALL = 6;
+  MAILBOX_ROLE_JUNK = 7;
 }
 
-// View is a list of the sidebar. Mail in the trash is left out, except in the trash's
-// own view.
+// View is a list of the sidebar. Mail in the trash or the junk mailbox is left out,
+// except in their own views.
 message View {
   // AllInboxes is the inbox mail of every account.
   message AllInboxes {}
@@ -76,6 +93,8 @@ message View {
     Flagged flagged = 3;
     // The inbox mail of the Space with this ID. An unknown ID fails with NOT_FOUND.
     string space_id = 4;
+    // The mail of one mailbox, a decimal integer from ListMailboxes.
+    string mailbox_id = 5;
   }
 }
 
@@ -164,6 +183,28 @@ message Message {
   MailboxRole mailbox_role = 17;
   // The message is in the trash.
   bool trashed = 18;
+  // The message is in the junk mailbox.
+  bool junk = 19;
+  // The attachments and the inline parts of the HTML; empty until the body is
+  // downloaded.
+  repeated Attachment attachments = 20;
+}
+
+// Attachment is a file a message carries, or a part its HTML shows inline, such as an
+// image a cid: URL names.
+message Attachment {
+  // The IMAP part number, such as 2 or 1.2, which names the attachment in its message.
+  string id = 1;
+  // The file name; empty when the part names none.
+  string name = 2;
+  // Lowercased, such as application/pdf.
+  string mime_type = 3;
+  // About how many bytes the file has, from the size of its encoded part.
+  int64 size = 4;
+  // The Content-ID without angle brackets; empty when the part has none.
+  string content_id = 5;
+  // The part shows inside the HTML rather than as a file.
+  bool inline = 6;
 }
 
 message MessageBody {
@@ -261,6 +302,29 @@ message SetFlaggedRequest {
 
 message SetFlaggedResponse {}
 
+message ListMailboxesRequest {}
+
+message ListMailboxesResponse {
+  repeated Mailbox mailboxes = 1;
+}
+
+// Mailbox is a mailbox of an account: a folder, a Gmail label, or one with a role. The
+// counts are of threads, as the mailbox's view lists them. IDs are decimal integers.
+message Mailbox {
+  string id = 1;
+  string account_id = 2;
+  // The last part of the path.
+  string name = 3;
+  // The whole path on the server.
+  string path = 4;
+  // The closest mailbox above it in the path, for nesting; empty at the top.
+  string parent_id = 5;
+  // Unspecified for a folder or a label.
+  MailboxRole role = 6;
+  int32 unread_count = 7;
+  int32 total_count = 8;
+}
+
 message ArchiveRequest {
   repeated string thread_ids = 1;
 }
@@ -277,7 +341,8 @@ message DeleteResponse {
   Move move = 1;
 }
 
-// Move is what an Archive or a Delete changed. Undo takes it back as it came.
+// Move is what an Archive, a Delete, a Move or a SetJunk changed. Undo takes it back as
+// it came.
 message Move {
   repeated MovedMessage messages = 1;
 }
@@ -290,6 +355,26 @@ message MovedMessage {
   // The mailbox the message left, a decimal integer; empty when only a Gmail label
   // changed.
   string mailbox_id = 3;
+  // The Gmail label the move added, a mailbox ID; empty when it added none.
+  string label_id = 4;
+}
+
+message MoveRequest {
+  repeated string thread_ids = 1;
+  string mailbox_id = 2;
+}
+
+message MoveResponse {
+  Move move = 1;
+}
+
+message SetJunkRequest {
+  repeated string thread_ids = 1;
+  bool junk = 2;
+}
+
+message SetJunkResponse {
+  Move move = 1;
 }
 
 message UndoRequest {
@@ -297,6 +382,22 @@ message UndoRequest {
 }
 
 message UndoResponse {}
+
+message GetAttachmentRequest {
+  string message_id = 1;
+  oneof part {
+    // The attachment's ID.
+    string attachment_id = 2;
+    // The Content-ID a cid: URL names, without angle brackets.
+    string content_id = 3;
+  }
+}
+
+message GetAttachmentResponse {
+  // Set in the first response only, with size the exact number of bytes that follow.
+  Attachment attachment = 1;
+  bytes data = 2;
+}
 
 message SendRequest {
   enum Kind {

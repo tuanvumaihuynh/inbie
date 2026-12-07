@@ -8,6 +8,11 @@
 // For information on using the generated types, please see the documentation:
 //   https://github.com/apple/swift-protobuf/
 
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
+import Foundation
+#endif
 import SwiftProtobuf
 
 // If the compiler emits an error on this type, it is because this file
@@ -29,6 +34,7 @@ public nonisolated enum Inbie_V1_MailboxRole: SwiftProtobuf.Enum, Swift.CaseIter
   case archive // = 4
   case trash // = 5
   case all // = 6
+  case junk // = 7
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -44,6 +50,7 @@ public nonisolated enum Inbie_V1_MailboxRole: SwiftProtobuf.Enum, Swift.CaseIter
     case 4: self = .archive
     case 5: self = .trash
     case 6: self = .all
+    case 7: self = .junk
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -57,6 +64,7 @@ public nonisolated enum Inbie_V1_MailboxRole: SwiftProtobuf.Enum, Swift.CaseIter
     case .archive: return 4
     case .trash: return 5
     case .all: return 6
+    case .junk: return 7
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -70,12 +78,13 @@ public nonisolated enum Inbie_V1_MailboxRole: SwiftProtobuf.Enum, Swift.CaseIter
     .archive,
     .trash,
     .all,
+    .junk,
   ]
 
 }
 
-/// View is a list of the sidebar. Mail in the trash is left out, except in the trash's
-/// own view.
+/// View is a list of the sidebar. Mail in the trash or the junk mailbox is left out,
+/// except in their own views.
 public nonisolated struct Inbie_V1_View: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -117,6 +126,15 @@ public nonisolated struct Inbie_V1_View: Sendable {
     set {kind = .spaceID(newValue)}
   }
 
+  /// The mail of one mailbox, a decimal integer from ListMailboxes.
+  public var mailboxID: String {
+    get {
+      if case .mailboxID(let v)? = kind {return v}
+      return String()
+    }
+    set {kind = .mailboxID(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Kind: Equatable, Sendable {
@@ -126,6 +144,8 @@ public nonisolated struct Inbie_V1_View: Sendable {
     case flagged(Inbie_V1_View.Flagged)
     /// The inbox mail of the Space with this ID. An unknown ID fails with NOT_FOUND.
     case spaceID(String)
+    /// The mail of one mailbox, a decimal integer from ListMailboxes.
+    case mailboxID(String)
 
   }
 
@@ -416,11 +436,54 @@ public nonisolated struct Inbie_V1_Message: @unchecked Sendable {
     set {_uniqueStorage()._trashed = newValue}
   }
 
+  /// The message is in the junk mailbox.
+  public var junk: Bool {
+    get {_storage._junk}
+    set {_uniqueStorage()._junk = newValue}
+  }
+
+  /// The attachments and the inline parts of the HTML; empty until the body is
+  /// downloaded.
+  public var attachments: [Inbie_V1_Attachment] {
+    get {_storage._attachments}
+    set {_uniqueStorage()._attachments = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// Attachment is a file a message carries, or a part its HTML shows inline, such as an
+/// image a cid: URL names.
+public nonisolated struct Inbie_V1_Attachment: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// The IMAP part number, such as 2 or 1.2, which names the attachment in its message.
+  public var id: String = String()
+
+  /// The file name; empty when the part names none.
+  public var name: String = String()
+
+  /// Lowercased, such as application/pdf.
+  public var mimeType: String = String()
+
+  /// About how many bytes the file has, from the size of its encoded part.
+  public var size: Int64 = 0
+
+  /// The Content-ID without angle brackets; empty when the part has none.
+  public var contentID: String = String()
+
+  /// The part shows inside the HTML rather than as a file.
+  public var inline: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 public nonisolated struct Inbie_V1_MessageBody: Sendable {
@@ -710,6 +773,60 @@ public nonisolated struct Inbie_V1_SetFlaggedResponse: Sendable {
   public init() {}
 }
 
+public nonisolated struct Inbie_V1_ListMailboxesRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Inbie_V1_ListMailboxesResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var mailboxes: [Inbie_V1_Mailbox] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// Mailbox is a mailbox of an account: a folder, a Gmail label, or one with a role. The
+/// counts are of threads, as the mailbox's view lists them. IDs are decimal integers.
+public nonisolated struct Inbie_V1_Mailbox: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var id: String = String()
+
+  public var accountID: String = String()
+
+  /// The last part of the path.
+  public var name: String = String()
+
+  /// The whole path on the server.
+  public var path: String = String()
+
+  /// The closest mailbox above it in the path, for nesting; empty at the top.
+  public var parentID: String = String()
+
+  /// Unspecified for a folder or a label.
+  public var role: Inbie_V1_MailboxRole = .unspecified
+
+  public var unreadCount: Int32 = 0
+
+  public var totalCount: Int32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 public nonisolated struct Inbie_V1_ArchiveRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -776,7 +893,8 @@ public nonisolated struct Inbie_V1_DeleteResponse: Sendable {
   fileprivate var _move: Inbie_V1_Move? = nil
 }
 
-/// Move is what an Archive or a Delete changed. Undo takes it back as it came.
+/// Move is what an Archive, a Delete, a Move or a SetJunk changed. Undo takes it back as
+/// it came.
 public nonisolated struct Inbie_V1_Move: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -804,9 +922,82 @@ public nonisolated struct Inbie_V1_MovedMessage: Sendable {
   /// changed.
   public var mailboxID: String = String()
 
+  /// The Gmail label the move added, a mailbox ID; empty when it added none.
+  public var labelID: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+}
+
+public nonisolated struct Inbie_V1_MoveRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var threadIds: [String] = []
+
+  public var mailboxID: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Inbie_V1_MoveResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var move: Inbie_V1_Move {
+    get {_move ?? Inbie_V1_Move()}
+    set {_move = newValue}
+  }
+  /// Returns true if `move` has been explicitly set.
+  public var hasMove: Bool {self._move != nil}
+  /// Clears the value of `move`. Subsequent reads from it will return its default value.
+  public mutating func clearMove() {self._move = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _move: Inbie_V1_Move? = nil
+}
+
+public nonisolated struct Inbie_V1_SetJunkRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var threadIds: [String] = []
+
+  public var junk: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Inbie_V1_SetJunkResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var move: Inbie_V1_Move {
+    get {_move ?? Inbie_V1_Move()}
+    set {_move = newValue}
+  }
+  /// Returns true if `move` has been explicitly set.
+  public var hasMove: Bool {self._move != nil}
+  /// Clears the value of `move`. Subsequent reads from it will return its default value.
+  public mutating func clearMove() {self._move = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _move: Inbie_V1_Move? = nil
 }
 
 public nonisolated struct Inbie_V1_UndoRequest: Sendable {
@@ -838,6 +1029,70 @@ public nonisolated struct Inbie_V1_UndoResponse: Sendable {
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+}
+
+public nonisolated struct Inbie_V1_GetAttachmentRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var messageID: String = String()
+
+  public var part: Inbie_V1_GetAttachmentRequest.OneOf_Part? = nil
+
+  /// The attachment's ID.
+  public var attachmentID: String {
+    get {
+      if case .attachmentID(let v)? = part {return v}
+      return String()
+    }
+    set {part = .attachmentID(newValue)}
+  }
+
+  /// The Content-ID a cid: URL names, without angle brackets.
+  public var contentID: String {
+    get {
+      if case .contentID(let v)? = part {return v}
+      return String()
+    }
+    set {part = .contentID(newValue)}
+  }
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public nonisolated enum OneOf_Part: Equatable, Sendable {
+    /// The attachment's ID.
+    case attachmentID(String)
+    /// The Content-ID a cid: URL names, without angle brackets.
+    case contentID(String)
+
+  }
+
+  public init() {}
+}
+
+public nonisolated struct Inbie_V1_GetAttachmentResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// Set in the first response only, with size the exact number of bytes that follow.
+  public var attachment: Inbie_V1_Attachment {
+    get {_attachment ?? Inbie_V1_Attachment()}
+    set {_attachment = newValue}
+  }
+  /// Returns true if `attachment` has been explicitly set.
+  public var hasAttachment: Bool {self._attachment != nil}
+  /// Clears the value of `attachment`. Subsequent reads from it will return its default value.
+  public mutating func clearAttachment() {self._attachment = nil}
+
+  public var data: Data = Data()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _attachment: Inbie_V1_Attachment? = nil
 }
 
 public nonisolated struct Inbie_V1_SendRequest: Sendable {
@@ -1002,12 +1257,12 @@ public nonisolated struct Inbie_V1_OutboxMessage: Sendable {
 fileprivate nonisolated let _protobuf_package = "inbie.v1"
 
 nonisolated extension Inbie_V1_MailboxRole: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0MAILBOX_ROLE_UNSPECIFIED\0\u{1}MAILBOX_ROLE_INBOX\0\u{1}MAILBOX_ROLE_SENT\0\u{1}MAILBOX_ROLE_DRAFTS\0\u{1}MAILBOX_ROLE_ARCHIVE\0\u{1}MAILBOX_ROLE_TRASH\0\u{1}MAILBOX_ROLE_ALL\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0MAILBOX_ROLE_UNSPECIFIED\0\u{1}MAILBOX_ROLE_INBOX\0\u{1}MAILBOX_ROLE_SENT\0\u{1}MAILBOX_ROLE_DRAFTS\0\u{1}MAILBOX_ROLE_ARCHIVE\0\u{1}MAILBOX_ROLE_TRASH\0\u{1}MAILBOX_ROLE_ALL\0\u{1}MAILBOX_ROLE_JUNK\0")
 }
 
 nonisolated extension Inbie_V1_View: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".View"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}all_inboxes\0\u{3}mailbox_role\0\u{1}flagged\0\u{3}space_id\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}all_inboxes\0\u{3}mailbox_role\0\u{1}flagged\0\u{3}space_id\0\u{3}mailbox_id\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1057,6 +1312,14 @@ nonisolated extension Inbie_V1_View: SwiftProtobuf.Message, SwiftProtobuf._Messa
           self.kind = .spaceID(v)
         }
       }()
+      case 5: try {
+        var v: String?
+        try decoder.decodeSingularStringField(value: &v)
+        if let v = v {
+          if self.kind != nil {try decoder.handleConflictingOneOf()}
+          self.kind = .mailboxID(v)
+        }
+      }()
       default: break
       }
     }
@@ -1083,6 +1346,10 @@ nonisolated extension Inbie_V1_View: SwiftProtobuf.Message, SwiftProtobuf._Messa
     case .spaceID?: try {
       guard case .spaceID(let v)? = self.kind else { preconditionFailure() }
       try visitor.visitSingularStringField(value: v, fieldNumber: 4)
+    }()
+    case .mailboxID?: try {
+      guard case .mailboxID(let v)? = self.kind else { preconditionFailure() }
+      try visitor.visitSingularStringField(value: v, fieldNumber: 5)
     }()
     case nil: break
     }
@@ -1419,7 +1686,7 @@ nonisolated extension Inbie_V1_GetThreadResponse: SwiftProtobuf.Message, SwiftPr
 
 nonisolated extension Inbie_V1_Message: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Message"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}thread_id\0\u{3}account_id\0\u{1}subject\0\u{1}from\0\u{1}to\0\u{1}cc\0\u{1}bcc\0\u{3}delivered_to\0\u{3}sent_at\0\u{3}received_at\0\u{1}unread\0\u{1}flagged\0\u{3}has_attachments\0\u{1}body\0\u{1}answered\0\u{3}mailbox_role\0\u{1}trashed\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}thread_id\0\u{3}account_id\0\u{1}subject\0\u{1}from\0\u{1}to\0\u{1}cc\0\u{1}bcc\0\u{3}delivered_to\0\u{3}sent_at\0\u{3}received_at\0\u{1}unread\0\u{1}flagged\0\u{3}has_attachments\0\u{1}body\0\u{1}answered\0\u{3}mailbox_role\0\u{1}trashed\0\u{1}junk\0\u{1}attachments\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -1440,6 +1707,8 @@ nonisolated extension Inbie_V1_Message: SwiftProtobuf.Message, SwiftProtobuf._Me
     var _answered: Bool = false
     var _mailboxRole: Inbie_V1_MailboxRole = .unspecified
     var _trashed: Bool = false
+    var _junk: Bool = false
+    var _attachments: [Inbie_V1_Attachment] = []
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -1468,6 +1737,8 @@ nonisolated extension Inbie_V1_Message: SwiftProtobuf.Message, SwiftProtobuf._Me
       _answered = source._answered
       _mailboxRole = source._mailboxRole
       _trashed = source._trashed
+      _junk = source._junk
+      _attachments = source._attachments
     }
   }
 
@@ -1504,6 +1775,8 @@ nonisolated extension Inbie_V1_Message: SwiftProtobuf.Message, SwiftProtobuf._Me
         case 16: try { try decoder.decodeSingularBoolField(value: &_storage._answered) }()
         case 17: try { try decoder.decodeSingularEnumField(value: &_storage._mailboxRole) }()
         case 18: try { try decoder.decodeSingularBoolField(value: &_storage._trashed) }()
+        case 19: try { try decoder.decodeSingularBoolField(value: &_storage._junk) }()
+        case 20: try { try decoder.decodeRepeatedMessageField(value: &_storage._attachments) }()
         default: break
         }
       }
@@ -1570,6 +1843,12 @@ nonisolated extension Inbie_V1_Message: SwiftProtobuf.Message, SwiftProtobuf._Me
       if _storage._trashed != false {
         try visitor.visitSingularBoolField(value: _storage._trashed, fieldNumber: 18)
       }
+      if _storage._junk != false {
+        try visitor.visitSingularBoolField(value: _storage._junk, fieldNumber: 19)
+      }
+      if !_storage._attachments.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._attachments, fieldNumber: 20)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -1597,10 +1876,67 @@ nonisolated extension Inbie_V1_Message: SwiftProtobuf.Message, SwiftProtobuf._Me
         if _storage._answered != rhs_storage._answered {return false}
         if _storage._mailboxRole != rhs_storage._mailboxRole {return false}
         if _storage._trashed != rhs_storage._trashed {return false}
+        if _storage._junk != rhs_storage._junk {return false}
+        if _storage._attachments != rhs_storage._attachments {return false}
         return true
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_Attachment: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".Attachment"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{3}mime_type\0\u{1}size\0\u{3}content_id\0\u{1}inline\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.mimeType) }()
+      case 4: try { try decoder.decodeSingularInt64Field(value: &self.size) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.contentID) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.inline) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    }
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 2)
+    }
+    if !self.mimeType.isEmpty {
+      try visitor.visitSingularStringField(value: self.mimeType, fieldNumber: 3)
+    }
+    if self.size != 0 {
+      try visitor.visitSingularInt64Field(value: self.size, fieldNumber: 4)
+    }
+    if !self.contentID.isEmpty {
+      try visitor.visitSingularStringField(value: self.contentID, fieldNumber: 5)
+    }
+    if self.inline != false {
+      try visitor.visitSingularBoolField(value: self.inline, fieldNumber: 6)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_Attachment, rhs: Inbie_V1_Attachment) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.name != rhs.name {return false}
+    if lhs.mimeType != rhs.mimeType {return false}
+    if lhs.size != rhs.size {return false}
+    if lhs.contentID != rhs.contentID {return false}
+    if lhs.inline != rhs.inline {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -2115,6 +2451,120 @@ nonisolated extension Inbie_V1_SetFlaggedResponse: SwiftProtobuf.Message, SwiftP
   }
 }
 
+nonisolated extension Inbie_V1_ListMailboxesRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ListMailboxesRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap()
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    // Load everything into unknown fields
+    while try decoder.nextFieldNumber() != nil {}
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_ListMailboxesRequest, rhs: Inbie_V1_ListMailboxesRequest) -> Bool {
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_ListMailboxesResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ListMailboxesResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}mailboxes\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.mailboxes) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.mailboxes.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.mailboxes, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_ListMailboxesResponse, rhs: Inbie_V1_ListMailboxesResponse) -> Bool {
+    if lhs.mailboxes != rhs.mailboxes {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_Mailbox: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".Mailbox"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}account_id\0\u{1}name\0\u{1}path\0\u{3}parent_id\0\u{1}role\0\u{3}unread_count\0\u{3}total_count\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.accountID) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.path) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.parentID) }()
+      case 6: try { try decoder.decodeSingularEnumField(value: &self.role) }()
+      case 7: try { try decoder.decodeSingularInt32Field(value: &self.unreadCount) }()
+      case 8: try { try decoder.decodeSingularInt32Field(value: &self.totalCount) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    }
+    if !self.accountID.isEmpty {
+      try visitor.visitSingularStringField(value: self.accountID, fieldNumber: 2)
+    }
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 3)
+    }
+    if !self.path.isEmpty {
+      try visitor.visitSingularStringField(value: self.path, fieldNumber: 4)
+    }
+    if !self.parentID.isEmpty {
+      try visitor.visitSingularStringField(value: self.parentID, fieldNumber: 5)
+    }
+    if self.role != .unspecified {
+      try visitor.visitSingularEnumField(value: self.role, fieldNumber: 6)
+    }
+    if self.unreadCount != 0 {
+      try visitor.visitSingularInt32Field(value: self.unreadCount, fieldNumber: 7)
+    }
+    if self.totalCount != 0 {
+      try visitor.visitSingularInt32Field(value: self.totalCount, fieldNumber: 8)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_Mailbox, rhs: Inbie_V1_Mailbox) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.accountID != rhs.accountID {return false}
+    if lhs.name != rhs.name {return false}
+    if lhs.path != rhs.path {return false}
+    if lhs.parentID != rhs.parentID {return false}
+    if lhs.role != rhs.role {return false}
+    if lhs.unreadCount != rhs.unreadCount {return false}
+    if lhs.totalCount != rhs.totalCount {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension Inbie_V1_ArchiveRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ArchiveRequest"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}thread_ids\0")
@@ -2275,7 +2725,7 @@ nonisolated extension Inbie_V1_Move: SwiftProtobuf.Message, SwiftProtobuf._Messa
 
 nonisolated extension Inbie_V1_MovedMessage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MovedMessage"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}message_id\0\u{1}role\0\u{3}mailbox_id\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}message_id\0\u{1}role\0\u{3}mailbox_id\0\u{3}label_id\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -2286,6 +2736,7 @@ nonisolated extension Inbie_V1_MovedMessage: SwiftProtobuf.Message, SwiftProtobu
       case 1: try { try decoder.decodeSingularStringField(value: &self.messageID) }()
       case 2: try { try decoder.decodeSingularEnumField(value: &self.role) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.mailboxID) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.labelID) }()
       default: break
       }
     }
@@ -2301,6 +2752,9 @@ nonisolated extension Inbie_V1_MovedMessage: SwiftProtobuf.Message, SwiftProtobu
     if !self.mailboxID.isEmpty {
       try visitor.visitSingularStringField(value: self.mailboxID, fieldNumber: 3)
     }
+    if !self.labelID.isEmpty {
+      try visitor.visitSingularStringField(value: self.labelID, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -2308,6 +2762,145 @@ nonisolated extension Inbie_V1_MovedMessage: SwiftProtobuf.Message, SwiftProtobu
     if lhs.messageID != rhs.messageID {return false}
     if lhs.role != rhs.role {return false}
     if lhs.mailboxID != rhs.mailboxID {return false}
+    if lhs.labelID != rhs.labelID {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_MoveRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".MoveRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}thread_ids\0\u{3}mailbox_id\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedStringField(value: &self.threadIds) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.mailboxID) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.threadIds.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.threadIds, fieldNumber: 1)
+    }
+    if !self.mailboxID.isEmpty {
+      try visitor.visitSingularStringField(value: self.mailboxID, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_MoveRequest, rhs: Inbie_V1_MoveRequest) -> Bool {
+    if lhs.threadIds != rhs.threadIds {return false}
+    if lhs.mailboxID != rhs.mailboxID {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_MoveResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".MoveResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}move\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._move) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._move {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_MoveResponse, rhs: Inbie_V1_MoveResponse) -> Bool {
+    if lhs._move != rhs._move {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_SetJunkRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SetJunkRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}thread_ids\0\u{1}junk\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedStringField(value: &self.threadIds) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.junk) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.threadIds.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.threadIds, fieldNumber: 1)
+    }
+    if self.junk != false {
+      try visitor.visitSingularBoolField(value: self.junk, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_SetJunkRequest, rhs: Inbie_V1_SetJunkRequest) -> Bool {
+    if lhs.threadIds != rhs.threadIds {return false}
+    if lhs.junk != rhs.junk {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_SetJunkResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SetJunkResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}move\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._move) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._move {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_SetJunkResponse, rhs: Inbie_V1_SetJunkResponse) -> Bool {
+    if lhs._move != rhs._move {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -2361,6 +2954,107 @@ nonisolated extension Inbie_V1_UndoResponse: SwiftProtobuf.Message, SwiftProtobu
   }
 
   public static func ==(lhs: Inbie_V1_UndoResponse, rhs: Inbie_V1_UndoResponse) -> Bool {
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_GetAttachmentRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".GetAttachmentRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}message_id\0\u{3}attachment_id\0\u{3}content_id\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.messageID) }()
+      case 2: try {
+        var v: String?
+        try decoder.decodeSingularStringField(value: &v)
+        if let v = v {
+          if self.part != nil {try decoder.handleConflictingOneOf()}
+          self.part = .attachmentID(v)
+        }
+      }()
+      case 3: try {
+        var v: String?
+        try decoder.decodeSingularStringField(value: &v)
+        if let v = v {
+          if self.part != nil {try decoder.handleConflictingOneOf()}
+          self.part = .contentID(v)
+        }
+      }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.messageID.isEmpty {
+      try visitor.visitSingularStringField(value: self.messageID, fieldNumber: 1)
+    }
+    switch self.part {
+    case .attachmentID?: try {
+      guard case .attachmentID(let v)? = self.part else { preconditionFailure() }
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    }()
+    case .contentID?: try {
+      guard case .contentID(let v)? = self.part else { preconditionFailure() }
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    }()
+    case nil: break
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_GetAttachmentRequest, rhs: Inbie_V1_GetAttachmentRequest) -> Bool {
+    if lhs.messageID != rhs.messageID {return false}
+    if lhs.part != rhs.part {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_GetAttachmentResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".GetAttachmentResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}attachment\0\u{1}data\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._attachment) }()
+      case 2: try { try decoder.decodeSingularBytesField(value: &self.data) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._attachment {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+    } }()
+    if !self.data.isEmpty {
+      try visitor.visitSingularBytesField(value: self.data, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_GetAttachmentResponse, rhs: Inbie_V1_GetAttachmentResponse) -> Bool {
+    if lhs._attachment != rhs._attachment {return false}
+    if lhs.data != rhs.data {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

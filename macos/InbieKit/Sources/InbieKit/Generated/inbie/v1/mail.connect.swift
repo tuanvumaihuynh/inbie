@@ -35,6 +35,17 @@ public protocol Inbie_V1_MailServiceClientInterface: Sendable {
     @available(iOS 13, *)
     func `listReceivedAddresses`(request: Inbie_V1_ListReceivedAddressesRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_ListReceivedAddressesResponse>
 
+    /// ListMailboxes returns every account's mailboxes in sidebar order: by account, the
+    /// mailboxes with a role first, then the folders by path.
+    @available(iOS 13, *)
+    func `listMailboxes`(request: Inbie_V1_ListMailboxesRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_ListMailboxesResponse>
+
+    /// GetAttachment streams an attachment's decoded bytes: the first response carries the
+    /// attachment, the ones after it the data. A part not downloaded yet is fetched from
+    /// the server first. An unknown message or attachment fails with NOT_FOUND.
+    @available(iOS 13, *)
+    func `getAttachment`(headers: Connect.Headers) -> any Connect.ServerOnlyAsyncStreamInterface<Inbie_V1_GetAttachmentRequest, Inbie_V1_GetAttachmentResponse>
+
     /// SetSeen marks threads read or unread. Read covers every message of a thread; unread
     /// marks its newest received message.
     @available(iOS 13, *)
@@ -53,7 +64,20 @@ public protocol Inbie_V1_MailServiceClientInterface: Sendable {
     @available(iOS 13, *)
     func `delete`(request: Inbie_V1_DeleteRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_DeleteResponse>
 
-    /// Undo puts the messages of an Archive or a Delete back where they were.
+    /// Move moves the threads' messages that their list shows to a mailbox of their
+    /// account; mail you sent or drafted stays. On Gmail, moving to a label adds the label
+    /// and takes the messages out of the inbox. A mailbox of another account fails with
+    /// INVALID_ARGUMENT, an unknown one with NOT_FOUND.
+    @available(iOS 13, *)
+    func `move`(request: Inbie_V1_MoveRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_MoveResponse>
+
+    /// SetJunk moves the threads' messages to the junk mailbox, or, with junk unset, their
+    /// messages in the junk mailbox back to the inbox.
+    @available(iOS 13, *)
+    func `setJunk`(request: Inbie_V1_SetJunkRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_SetJunkResponse>
+
+    /// Undo puts the messages of an Archive, a Delete, a Move or a SetJunk back where they
+    /// were.
     @available(iOS 13, *)
     func `undo`(request: Inbie_V1_UndoRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_UndoResponse>
 
@@ -108,6 +132,16 @@ public final class Inbie_V1_MailServiceClient: Inbie_V1_MailServiceClientInterfa
     }
 
     @available(iOS 13, *)
+    public func `listMailboxes`(request: Inbie_V1_ListMailboxesRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_ListMailboxesResponse> {
+        return await self.client.unary(path: "/inbie.v1.MailService/ListMailboxes", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `getAttachment`(headers: Connect.Headers = [:]) -> any Connect.ServerOnlyAsyncStreamInterface<Inbie_V1_GetAttachmentRequest, Inbie_V1_GetAttachmentResponse> {
+        return self.client.serverOnlyStream(path: "/inbie.v1.MailService/GetAttachment", headers: headers)
+    }
+
+    @available(iOS 13, *)
     public func `setSeen`(request: Inbie_V1_SetSeenRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_SetSeenResponse> {
         return await self.client.unary(path: "/inbie.v1.MailService/SetSeen", idempotencyLevel: .unknown, request: request, headers: headers)
     }
@@ -125,6 +159,16 @@ public final class Inbie_V1_MailServiceClient: Inbie_V1_MailServiceClientInterfa
     @available(iOS 13, *)
     public func `delete`(request: Inbie_V1_DeleteRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_DeleteResponse> {
         return await self.client.unary(path: "/inbie.v1.MailService/Delete", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `move`(request: Inbie_V1_MoveRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_MoveResponse> {
+        return await self.client.unary(path: "/inbie.v1.MailService/Move", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `setJunk`(request: Inbie_V1_SetJunkRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_SetJunkResponse> {
+        return await self.client.unary(path: "/inbie.v1.MailService/SetJunk", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
     @available(iOS 13, *)
@@ -149,10 +193,14 @@ public final class Inbie_V1_MailServiceClient: Inbie_V1_MailServiceClientInterfa
             public static let suggestSearch = Connect.MethodSpec(name: "SuggestSearch", service: "inbie.v1.MailService", type: .unary)
             public static let getUnreadCounts = Connect.MethodSpec(name: "GetUnreadCounts", service: "inbie.v1.MailService", type: .unary)
             public static let listReceivedAddresses = Connect.MethodSpec(name: "ListReceivedAddresses", service: "inbie.v1.MailService", type: .unary)
+            public static let listMailboxes = Connect.MethodSpec(name: "ListMailboxes", service: "inbie.v1.MailService", type: .unary)
+            public static let getAttachment = Connect.MethodSpec(name: "GetAttachment", service: "inbie.v1.MailService", type: .serverStream)
             public static let setSeen = Connect.MethodSpec(name: "SetSeen", service: "inbie.v1.MailService", type: .unary)
             public static let setFlagged = Connect.MethodSpec(name: "SetFlagged", service: "inbie.v1.MailService", type: .unary)
             public static let archive = Connect.MethodSpec(name: "Archive", service: "inbie.v1.MailService", type: .unary)
             public static let delete = Connect.MethodSpec(name: "Delete", service: "inbie.v1.MailService", type: .unary)
+            public static let move = Connect.MethodSpec(name: "Move", service: "inbie.v1.MailService", type: .unary)
+            public static let setJunk = Connect.MethodSpec(name: "SetJunk", service: "inbie.v1.MailService", type: .unary)
             public static let undo = Connect.MethodSpec(name: "Undo", service: "inbie.v1.MailService", type: .unary)
             public static let send = Connect.MethodSpec(name: "Send", service: "inbie.v1.MailService", type: .unary)
             public static let cancelSend = Connect.MethodSpec(name: "CancelSend", service: "inbie.v1.MailService", type: .unary)
