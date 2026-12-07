@@ -46,6 +46,9 @@ final class MailModel {
     private(set) var spaces: [Space] = []
     private(set) var labels: [MailLabel] = []
     private(set) var identities: [Identity] = []
+    private(set) var accounts: [Account] = []
+    /// Every account's mailboxes, in the order the store gives them.
+    private(set) var mailboxes: [Mailbox] = []
     private(set) var unreadCounts = UnreadCounts()
     private(set) var toast: Toast?
     var undoableSends: [UndoableSend] = []
@@ -57,6 +60,12 @@ final class MailModel {
     var newSpaceDraft: NewSpaceDraft?
     /// Grows when the list should take the keyboard back.
     var listFocusRequests = 0
+    /// The Move to… popover of the reader's toolbar is open.
+    var isShowingMovePopover = false
+    /// The thread being dragged from the list, so a sidebar folder knows whether it takes the drop.
+    @ObservationIgnored var draggedThread: ThreadSummary?
+    /// The attachments being read or that failed, by reference.
+    var attachmentLoads: [AttachmentReference: AttachmentLoad] = [:]
 
     /// The main window's, so Edit > Undo takes back mail actions.
     @ObservationIgnored weak var undoManager: UndoManager?
@@ -203,6 +212,8 @@ final class MailModel {
             let spaces = try await store.spaces()
             let labels = try await store.labels()
             let identities = try await store.identities()
+            let accounts = try await store.accounts()
+            let mailboxes = try await store.mailboxes()
             let unreadCounts = try await store.unreadCounts()
             let page = try await listedPage(matching: query)
             guard current == latestReload else {
@@ -211,6 +222,8 @@ final class MailModel {
             self.spaces = spaces
             self.labels = labels
             self.identities = identities
+            self.accounts = accounts
+            self.mailboxes = mailboxes
             self.unreadCounts = unreadCounts
             let previousRows = isListing(query) ? rows : []
             rows = page.threads

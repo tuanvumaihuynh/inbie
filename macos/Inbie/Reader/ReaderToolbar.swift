@@ -27,6 +27,32 @@ struct ReaderToolbar: ToolbarContent {
             Button("Delete", systemImage: "trash", action: moveToTrash)
                 .help("Move to Trash (⌫)")
                 .disabled(target?.canDelete != true)
+            if target?.isInSpam == true {
+                Button("Not Spam", systemImage: "tray.and.arrow.down", action: toggleSpam)
+                    .labelStyle(.titleAndIcon)
+                    .help("Not Spam (⇧⌘J)")
+                    .disabled(target?.canChangeSpam != true)
+            } else {
+                Button("Report Spam", systemImage: "xmark.bin", action: toggleSpam)
+                    .help("Report Spam (⇧⌘J)")
+                    .disabled(target?.canChangeSpam != true)
+            }
+            Button("Move to…", systemImage: "folder") {
+                model.isShowingMovePopover.toggle()
+            }
+            .help("Move to… (⇧⌘M)")
+            .disabled(target?.canMove != true)
+            .popover(isPresented: Bindable(model).isShowingMovePopover, arrowEdge: .bottom) {
+                if let target {
+                    MovePopover(
+                        account: model.account(id: target.accountID),
+                        targets: model.moveTargets(forAccount: target.accountID),
+                        currentID: target.currentMailboxID
+                    ) { mailbox in
+                        model.move(target, to: mailbox)
+                    }
+                }
+            }
         }
         ToolbarSpacer(.fixed)
         ToolbarItemGroup {
@@ -53,9 +79,6 @@ struct ReaderToolbar: ToolbarContent {
             }
             .help("Flag (⇧⌘L)")
             .disabled(target == nil)
-            Button("Copy for Agent", systemImage: "doc.on.doc", action: model.copyForAgent)
-                .help("Copy for Agent (⇧⌘C)")
-                .disabled(target == nil)
         }
     }
 
@@ -80,6 +103,12 @@ struct ReaderToolbar: ToolbarContent {
     private func moveToTrash() {
         if let target {
             model.moveToTrash(target)
+        }
+    }
+
+    private func toggleSpam() {
+        if let target {
+            model.toggleSpam(target)
         }
     }
 

@@ -9,18 +9,18 @@ struct MainView: View {
         NavigationSplitView {
             Sidebar(model: model)
                 .focused($isSidebarFocused)
-                .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
+                .navigationSplitViewColumnWidth(min: 170, ideal: 220, max: 300)
         } content: {
             MessageList(model: model)
-                .navigationSplitViewColumnWidth(min: 300, ideal: 364, max: 480)
+                .navigationSplitViewColumnWidth(min: 230, ideal: 320, max: 460)
         } detail: {
             Reader(model: model)
-                .navigationSplitViewColumnWidth(min: 400, ideal: 696)
+                .navigationSplitViewColumnWidth(min: 380, ideal: 696)
         }
         .searchable(text: $model.searchText, placement: .toolbar, prompt: "Search")
         .onSubmit(of: .search, model.searchServers)
         .defaultFocus($isSidebarFocused, true)
-        .frame(minWidth: 900, minHeight: 520)
+        .frame(minWidth: 780, minHeight: 520)
         .overlay(alignment: .bottom) {
             ToastView(model: model)
         }

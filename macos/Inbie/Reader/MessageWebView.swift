@@ -19,9 +19,11 @@ final class MessageWebView: WKWebView {
         "WKMenuItemIdentifierReload",
     ]
 
-    static func sandboxed() -> MessageWebView {
+    static func sandboxed(inlineParts: InlinePartSchemeHandler) -> MessageWebView {
         // Mail is untrusted, and opening it must run no script, keep nothing, and tell its sender nothing.
         let configuration = WKWebViewConfiguration()
+        // Inline parts come from the message itself, never from the network.
+        configuration.setURLSchemeHandler(inlineParts, forURLScheme: InlinePartSchemeHandler.scheme)
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
         configuration.websiteDataStore = .nonPersistent()
         let webView = MessageWebView(frame: .zero, configuration: configuration)

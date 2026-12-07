@@ -1,4 +1,5 @@
 import InbieMail
+import InbieMailMock
 import SwiftUI
 
 struct Sidebar: View {
@@ -43,11 +44,29 @@ struct Sidebar: View {
                         title: scope.title(among: model.spaces),
                         symbol: scope.symbolName,
                         tint: scope == .flagged ? .orange : nil,
-                        count: model.unreadCounts.count(in: scope)
+                        count: model.sidebarCount(of: scope)
                     )
                     .tag(scope)
                 }
             }
+
+            ForEach(model.accountFolders) { section in
+                AccountSection(model: model, section: section)
+            }
         }
+    }
+}
+
+#Preview("Sidebar, Gmail and IMAP accounts") {
+    let model = MailModel(store: MockMailStore())
+    NavigationSplitView {
+        Sidebar(model: model)
+            .navigationSplitViewColumnWidth(220)
+    } detail: {
+        Text(verbatim: "")
+    }
+    .frame(width: 520, height: 760)
+    .task {
+        await model.reload()
     }
 }
