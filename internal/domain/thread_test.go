@@ -25,3 +25,21 @@ func TestBaseSubject(t *testing.T) {
 		assert.Equal(t, want, domain.BaseSubject(subject), subject)
 	}
 }
+
+func TestTrashScopeIncludes(t *testing.T) {
+	tests := []struct {
+		scope                      domain.TrashScope
+		plain, trashed, junk, both bool
+	}{
+		{scope: domain.TrashScopeOutside, plain: true},
+		{scope: domain.TrashScopeOnly, trashed: true, both: true},
+		{scope: domain.TrashScopeJunk, junk: true, both: true},
+		{scope: domain.TrashScopeAll, plain: true, trashed: true, junk: true, both: true},
+	}
+	for _, tt := range tests {
+		assert.Equal(t, tt.plain, tt.scope.Includes(false, false), tt.scope)
+		assert.Equal(t, tt.trashed, tt.scope.Includes(true, false), tt.scope)
+		assert.Equal(t, tt.junk, tt.scope.Includes(false, true), tt.scope)
+		assert.Equal(t, tt.both, tt.scope.Includes(true, true), tt.scope)
+	}
+}

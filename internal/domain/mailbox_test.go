@@ -36,3 +36,21 @@ func TestNewestReceived(t *testing.T) {
 	assert.Equal(t, 1, domain.NewestReceived([]domain.MessageRoles{received, received, sent}))
 	assert.Equal(t, 1, domain.NewestReceived([]domain.MessageRoles{sent, sent}), "all sent: the newest")
 }
+
+func TestMailboxNameAndTree(t *testing.T) {
+	parent := domain.Mailbox{AccountID: 1, Path: "Clients", Delimiter: "/"}
+	child := domain.Mailbox{AccountID: 1, Path: "Clients/Nordic", Delimiter: "/"}
+	sibling := domain.Mailbox{AccountID: 1, Path: "ClientsOld", Delimiter: "/"}
+	dotted := domain.Mailbox{AccountID: 1, Path: "INBOX.Receipts", Delimiter: "."}
+	flat := domain.Mailbox{AccountID: 1, Path: "Clients/Nordic"}
+
+	assert.Equal(t, "Nordic", child.Name())
+	assert.Equal(t, "Receipts", dotted.Name())
+	assert.Equal(t, "Clients/Nordic", flat.Name(), "a server with no hierarchy keeps the whole path")
+
+	assert.True(t, parent.IsAbove(child))
+	assert.False(t, child.IsAbove(parent))
+	assert.False(t, parent.IsAbove(sibling))
+	assert.False(t, parent.IsAbove(domain.Mailbox{AccountID: 2, Path: "Clients/Nordic", Delimiter: "/"}), "another account's tree")
+	assert.False(t, domain.Mailbox{AccountID: 1, Path: "Clients"}.IsAbove(child))
+}

@@ -134,3 +134,93 @@ func TestIMAPArchiveCreatesFolder(t *testing.T) {
 	assert.Equal(t, 2, h.count(t, `SELECT count(*) FROM messages`))
 	assert.Equal(t, 2, h.count(t, `SELECT count(*) FROM locations WHERE mailbox_id = ?`, h.mailbox(t, "INBOX").ID))
 }
+
+func TestGmailLabelsMoveAndJunk(t *testing.T) {
+	h := newHarness(t, nil)
+	g := newFakeGmail()
+	g.mailboxes = append(g.mailboxes,
+		&fakeMailbox{path: "[Gmail]/Spam", role: role(domain.MailboxRoleJunk), uidValidity: 1, uidNext: 1},
+		&fakeMailbox{path: "Café", uidValidity: 1, uidNext: 1},
+		&fakeMailbox{path: "Work", uidValidity: 1, uidNext: 1},
+	)
+	h.dialer = g
+
+	g.add("[Gmail]/All Mail", 1, 10, `\Inbox`, "Work")
+	g.add("[Gmail]/Spam", 2, 20)
+
+	service, _ := h.start(t, t.Context(), testConfig(t), h.messages)
+	sub := service.Subscribe(t.Context())
+	waitForPhase(t, sub, sync.PhaseIdle)
+
+	summaries, err := h.mailboxes.ListMailboxSummaries(t.Context())
+	require.NoError(t, err)
+
+	var paths []string
+	for _, s := range summaries {
+		paths = append(paths, s.Mailbox.Path)
+	}
+
+	assert.Equal(t, []string{"[Gmail]/All Mail", "[Gmail]/Spam", "[Gmail]/Trash", "Café", "Work"}, paths, "labels that repeat a role are left out")
+
+	work, cafe := h.mailbox(t, "Work"), h.mailbox(t, "Café")
+	inLabel := func(id domain.MailboxID) []domain.MessageMatch {
+		t.Helper()
+
+		matches, err := h.search.SearchMessages(t.Context(), domain.SearchFilter{MailboxID: &id, Limit: 10})
+		require.NoError(t, err)
+
+		return matches
+	}
+
+	m, ok := h.messageAt(t, "[Gmail]/All Mail", 1)
+	require.True(t, ok)
+	assert.Equal(t, []domain.MessageMatch{{ID: m.ID, ThreadID: m.ThreadID}}, inLabel(work.ID))
+	assert.Empty(t, inLabel(cafe.ID))
+
+	junk, err := h.search.SearchMessages(t.Context(), domain.SearchFilter{Role: new(domain.MailboxRoleJunk), Limit: 10})
+	require.NoError(t, err)
+	assert.Len(t, junk, 1, "spam is synced")
+
+	queued := func(change domain.LocalChange, err error) domain.LocalChange {
+		t.Helper()
+		require.NoError(t, err)
+		service.ChangesQueued(change.Accounts)
+
+		return change
+	}
+
+	moved := queued(h.messages.MoveThreads(t.Context(), []domain.ThreadID{m.ThreadID}, cafe.ID))
+	assert.Len(t, inLabel(cafe.ID), 1, "the label shows at once")
+	require.Eventually(t, func() bool {
+		labels := g.find("[Gmail]/All Mail", 1).labels
+		return slices.Contains(labels, "Café") && !slices.Contains(labels, `\Inbox`) && h.pendingChanges(t) == 0
+	}, waitFor, 10*time.Millisecond)
+
+	queued(h.messages.UndoMove(t.Context(), moved.Move))
+	require.Eventually(t, func() bool {
+		labels := g.find("[Gmail]/All Mail", 1).labels
+		return !slices.Contains(labels, "Café") && slices.Contains(labels, `\Inbox`) && h.pendingChanges(t) == 0
+	}, waitFor, 10*time.Millisecond)
+	assert.Empty(t, inLabel(cafe.ID))
+
+	queued(h.messages.SetThreadsJunk(t.Context(), []domain.ThreadID{m.ThreadID}, true))
+	require.Eventually(t, func() bool {
+		return g.find("[Gmail]/Spam", 1) != nil && h.pendingChanges(t) == 0
+	}, waitFor, 10*time.Millisecond)
+
+	queued(h.messages.SetThreadsJunk(t.Context(), []domain.ThreadID{m.ThreadID}, false))
+	require.Eventually(t, func() bool {
+		back := g.find("[Gmail]/All Mail", 1)
+		return back != nil && slices.Contains(back.labels, `\Inbox`) && g.find("[Gmail]/Spam", 1) == nil && h.pendingChanges(t) == 0
+	}, waitFor, 10*time.Millisecond)
+
+	assert.Equal(t, []string{
+		`[Gmail]/All Mail [1] Café=true`,
+		`[Gmail]/All Mail [1] \Inbox=false`,
+		`[Gmail]/All Mail [1] Café=false`,
+		`[Gmail]/All Mail [1] \Inbox=true`,
+		`[Gmail]/All Mail [1] -> [Gmail]/Spam`,
+		`[Gmail]/Spam [2] -> [Gmail]/All Mail`,
+		`[Gmail]/All Mail [2] \Inbox=true`,
+	}, g.changes())
+}

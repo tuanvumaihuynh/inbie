@@ -208,3 +208,18 @@ func TestGmailSearchSendsTheRawQuery(t *testing.T) {
 	assert.Equal(t, `UID SEARCH X-GM-RAW "from:lena invoice"`, commands[2])
 	assert.Equal(t, `UID SEARCH CHARSET UTF-8 X-GM-RAW "hóa đơn"`, commands[3], "a query beyond ASCII names its charset")
 }
+
+func TestGmailUserLabels(t *testing.T) {
+	labels := imap.GmailUserLabels([]string{`\Inbox`, `\Important`, "Receipts", "Caf&AOk-", "Q&-A", "Receipts", "&Jjo-"})
+	assert.Equal(t, []string{"Receipts", "Café", "Q&A", "☺"}, labels)
+	assert.Equal(t, []string{}, imap.GmailUserLabels(nil), "a Gmail message without labels has none, not unknown ones")
+	assert.Equal(t, []string{"Bad&"}, imap.GmailUserLabels([]string{"Bad&"}), "a name that is not UTF-7 stays")
+
+	for _, name := range []string{"Receipts", "Café", "Q&A", "☺ Family/Trips", "日本語"} {
+		encoded := imap.EncodeGmailLabel(name)
+		assert.Equal(t, []string{name}, imap.GmailUserLabels([]string{encoded}), encoded)
+	}
+
+	assert.Equal(t, "Caf&AOk-", imap.EncodeGmailLabel("Café"))
+	assert.Equal(t, `\Inbox`, imap.EncodeGmailLabel(`\Inbox`))
+}
