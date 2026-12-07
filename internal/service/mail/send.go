@@ -17,7 +17,9 @@ import (
 
 // The errors Send and CancelSend return to clients.
 var (
-	ErrSendFromAlias         = apperr.FailedPrecondition("Sending from aliases comes with Spaces")
+	ErrSendFromAlias         = apperr.FailedPrecondition("mail can go only from your accounts' addresses and the addresses your Spaces cover")
+	ErrSendFromOtherAccount  = apperr.FailedPrecondition("a reply or a forward goes from the account that received the message")
+	ErrNoAccountForAlias     = apperr.FailedPrecondition("no account has received mail at this address yet, so it is not clear which account sends from it")
 	ErrNoRecipients          = apperr.Invalid("a message needs at least one recipient")
 	ErrNoAnsweredMessage     = apperr.Invalid("a reply or a forward needs the message it answers or passes on")
 	ErrUnknownSendKind       = apperr.Invalid("send kind is required")
@@ -42,7 +44,7 @@ const (
 type SendParams struct {
 	Kind      SendKind
 	MessageID *domain.MessageID
-	// From is an account's own address.
+	// From is an account's own address or an address a Space covers.
 	From    string
 	To      []domain.Address
 	Cc      []domain.Address
@@ -53,15 +55,25 @@ type SendParams struct {
 
 // Send puts a message in the outbox, where it waits for the send delay before the
 // account's sync sends it. A reply quotes the message it answers below the body and a
-// forward passes it on. It sends only from an account's own address: a From that is
-// not one, or a reply to mail that came to another address, fails with
-// ErrSendFromAlias.
+// forward passes it on. From is an account's own address or an address a Space covers;
+// sendingAccount picks the account it leaves through. The From header is that address,
+// and the account's own address is the envelope sender.
 func (s *Service) Send(ctx context.Context, params SendParams) (domain.OutboxMessage, error) {
 	if params.Kind < SendKindNew || params.Kind > SendKindForward {
 		return domain.OutboxMessage{}, ErrUnknownSendKind
 	}
 
-	account, err := s.sendingAccount(ctx, params.From)
+	var earlier *domain.Message
+	if params.Kind != SendKindNew {
+		m, err := s.earlierMessage(ctx, params.MessageID)
+		if err != nil {
+			return domain.OutboxMessage{}, err
+		}
+
+		earlier = &m
+	}
+
+	account, from, err := s.sendingAccount(ctx, params.From, earlier)
 	if err != nil {
 		return domain.OutboxMessage{}, err
 	}
@@ -72,7 +84,7 @@ func (s *Service) Send(ctx context.Context, params SendParams) (domain.OutboxMes
 	}
 
 	compose := mime.ComposeParams{
-		From:    domain.Address{Email: account.Email},
+		From:    domain.Address{Email: from},
 		To:      params.To,
 		Cc:      params.Cc,
 		Subject: strings.TrimSpace(params.Subject),
@@ -81,11 +93,8 @@ func (s *Service) Send(ctx context.Context, params SendParams) (domain.OutboxMes
 	}
 
 	var answers *domain.MessageID
-	if params.Kind != SendKindNew {
-		if err := s.answer(ctx, account, params, &compose); err != nil {
-			return domain.OutboxMessage{}, err
-		}
-
+	if earlier != nil {
+		s.answer(ctx, *earlier, params, &compose)
 		if params.Kind == SendKindReply {
 			answers = params.MessageID
 		}
@@ -123,23 +132,107 @@ func (s *Service) Send(ctx context.Context, params SendParams) (domain.OutboxMes
 	return message, nil
 }
 
-// sendingAccount returns the account whose own address from is.
-func (s *Service) sendingAccount(ctx context.Context, from string) (domain.Account, error) {
-	accounts, err := s.accountStore.ListAccounts(ctx)
-	if err != nil {
-		return domain.Account{}, fmt.Errorf("list accounts: %w", err)
+// earlierMessage returns the message a reply answers or a forward passes on.
+func (s *Service) earlierMessage(ctx context.Context, id *domain.MessageID) (domain.Message, error) {
+	if id == nil {
+		return domain.Message{}, ErrNoAnsweredMessage
 	}
 
-	i := slices.IndexFunc(accounts, func(a domain.Account) bool { return strings.EqualFold(a.Email, strings.TrimSpace(from)) })
-	if i < 0 {
-		return domain.Account{}, ErrSendFromAlias
+	m, err := s.messageStore.GetMessageByID(ctx, *id)
+	if err != nil {
+		if errors.Is(err, domain.ErrMessageNotFound) {
+			return domain.Message{}, ErrMessageNotFound
+		}
+
+		return domain.Message{}, fmt.Errorf("get message: %w", err)
+	}
+
+	return m, nil
+}
+
+// sendingAccount returns the account a message from the address leaves through, and the
+// address as the From header writes it. An account's own address leaves through that
+// account. An address a Space covers leaves through the account of the earlier message
+// of a reply or a forward; for a new message, through the account that most recently
+// received mail at it, else the only account.
+func (s *Service) sendingAccount(ctx context.Context, from string, earlier *domain.Message) (domain.Account, string, error) {
+	accounts, err := s.accountStore.ListAccounts(ctx)
+	if err != nil {
+		return domain.Account{}, "", fmt.Errorf("list accounts: %w", err)
+	}
+
+	from = strings.TrimSpace(from)
+	own := slices.IndexFunc(accounts, func(a domain.Account) bool { return strings.EqualFold(a.Email, from) })
+	if own < 0 && !s.spaceCovers(from) {
+		return domain.Account{}, "", ErrSendFromAlias
+	}
+
+	var i int
+	switch {
+	case earlier != nil:
+		i = slices.IndexFunc(accounts, func(a domain.Account) bool { return a.ID == earlier.AccountID })
+		if i < 0 {
+			return domain.Account{}, "", ErrMessageNotFound
+		}
+
+		if own >= 0 && own != i {
+			return domain.Account{}, "", ErrSendFromOtherAccount
+		}
+	case own >= 0:
+		i = own
+	default:
+		i, err = s.latestReceivingAccount(ctx, accounts, from)
+		if err != nil {
+			return domain.Account{}, "", err
+		}
 	}
 
 	if accounts[i].SMTPHost == "" {
-		return domain.Account{}, ErrNoSMTPServer
+		return domain.Account{}, "", ErrNoSMTPServer
 	}
 
-	return accounts[i], nil
+	if own >= 0 {
+		return accounts[i], accounts[own].Email, nil
+	}
+
+	return accounts[i], strings.ToLower(from), nil
+}
+
+// spaceCovers reports whether from is a whole address that a Space covers.
+func (s *Service) spaceCovers(from string) bool {
+	parsed, err := mail.ParseAddress(from)
+	if err != nil || parsed.Address != from {
+		return false
+	}
+
+	cfg, _ := s.configService.Current()
+	_, ok := cfg.SpaceOf(from)
+
+	return ok
+}
+
+// latestReceivingAccount returns the index in accounts of the account that most recently
+// received mail at from, or of the only account when none did.
+func (s *Service) latestReceivingAccount(ctx context.Context, accounts []domain.Account, from string) (int, error) {
+	id, err := s.messageStore.GetLatestReceivingAccountID(ctx, from)
+	if err != nil {
+		if errors.Is(err, domain.ErrNoMailReceivedAt) {
+			if len(accounts) == 1 {
+				return 0, nil
+			}
+
+			return 0, ErrNoAccountForAlias
+		}
+
+		return 0, fmt.Errorf("get latest receiving account: %w", err)
+	}
+
+	i := slices.IndexFunc(accounts, func(a domain.Account) bool { return a.ID == id })
+	if i < 0 {
+		return 0, ErrNoAccountForAlias
+	}
+
+	return i, nil
 }
 
 // recipientsOf checks the addresses and returns each once, Bcc included.
@@ -169,30 +262,7 @@ const quoteBodyTimeout = 15 * time.Second
 
 // answer fills in what a reply or a forward takes from the earlier message: the
 // threading headers, the subject when none is given, and the quoted or forwarded text.
-func (s *Service) answer(ctx context.Context, account domain.Account, params SendParams, compose *mime.ComposeParams) error {
-	if params.MessageID == nil {
-		return ErrNoAnsweredMessage
-	}
-
-	earlier, err := s.messageStore.GetMessageByID(ctx, *params.MessageID)
-	if err != nil {
-		if errors.Is(err, domain.ErrMessageNotFound) {
-			return ErrMessageNotFound
-		}
-
-		return fmt.Errorf("get message: %w", err)
-	}
-
-	if earlier.AccountID != account.ID {
-		return ErrSendFromAlias
-	}
-
-	// A reply goes from the address the mail came to; until Spaces, that must be the
-	// account's own.
-	if to := addressesOf(earlier, domain.AddressKindDeliveredTo); params.Kind == SendKindReply && len(to) > 0 && !sameMailbox(to[0].Email, account.Email) {
-		return ErrSendFromAlias
-	}
-
+func (s *Service) answer(ctx context.Context, earlier domain.Message, params SendParams, compose *mime.ComposeParams) {
 	if earlier.MessageIDHeader != nil {
 		compose.InReplyTo = earlier.MessageIDHeader
 		compose.References = append(slices.Clone(earlier.References), *earlier.MessageIDHeader)
@@ -213,8 +283,6 @@ func (s *Service) answer(ctx context.Context, account domain.Account, params Sen
 	} else {
 		compose.Body = strings.TrimRight(params.Body, "\n") + "\n\n" + s.quoted(earlier, body)
 	}
-
-	return nil
 }
 
 // earlierBody returns the text of the earlier message, fetching it when it is not
@@ -322,23 +390,6 @@ func joinAddresses(addresses []domain.Address) string {
 	}
 
 	return strings.Join(parts, ", ")
-}
-
-// sameMailbox reports whether two addresses reach the same mailbox, ignoring case and a
-// +tag after the local part.
-func sameMailbox(a, b string) bool {
-	return strings.EqualFold(baseAddress(a), baseAddress(b))
-}
-
-func baseAddress(email string) string {
-	local, domainPart, ok := strings.Cut(email, "@")
-	if !ok {
-		return email
-	}
-
-	local, _, _ = strings.Cut(local, "+")
-
-	return local + "@" + domainPart
 }
 
 // CancelSend takes a message out of the outbox before it leaves.
