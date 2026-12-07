@@ -610,9 +610,10 @@ func (s *MessageStore) GetThreadByID(ctx context.Context, id domain.ThreadID) (d
 
 // SaveMailboxMessages stores messages fetched from mailbox, each at its UID, and saves
 // mailbox's sync state, in one transaction, so a sync that stops carries on after the
-// last batch it saved. A UID the mailbox already holds is skipped. A message whose Gmail
-// message ID the account already has gains a location, and its flags and label roles,
-// instead of a second row. A new message joins the thread of its Gmail thread ID, or
+// last batch it saved. A UID the mailbox already holds is skipped, and so is one a
+// pending move takes out of it, which a local move made after the sync listed it. A
+// message whose Gmail message ID the account already has gains a location, and its
+// flags and label roles, instead of a second row. A new message joins the thread of its Gmail thread ID, or
 // else the thread of a message it references, that has its Message-ID, or that replies
 // to it; when it links several threads, they merge into the oldest. A message with the
 // Message-ID of a draft the mailbox lists at its placeholder is that draft's server
@@ -622,7 +623,16 @@ func (s *MessageStore) SaveMailboxMessages(ctx context.Context, mailbox domain.M
 	changed := threadSet{}
 	labels := gmailLabelIndex{}
 	err := s.db.WithTx(ctx, func(tx *sql.Tx) error {
+		moving, err := s.queries.PendingChangeListFromUIDsByMailbox(ctx, tx, new(int64(mailbox.ID)))
+		if err != nil {
+			return fmt.Errorf("list pending move uids: %w", err)
+		}
+
 		for _, m := range messages {
+			if slices.ContainsFunc(moving, func(uid *int64) bool { return uid != nil && *uid == m.UID }) {
+				continue
+			}
+
 			if err := s.saveMailboxMessage(ctx, tx, mailbox, m, changed, labels); err != nil {
 				return err
 			}
