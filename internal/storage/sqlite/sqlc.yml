@@ -44,3 +44,5 @@ sql:
             go_type: *timeptr
           - column: "outbox.failed"
             go_type: "bool"
+          - column: "drafts.saved_at"
+            go_type: *time

@@ -408,3 +408,37 @@ WHERE message_rowid = @message_rowid
   AND content_id = @content_id
 ORDER BY position
 LIMIT 1;
+
+-- name: MessageUpdateDraft :execrows
+UPDATE messages
+SET message_id = @message_id,
+    in_reply_to = @in_reply_to,
+    reference_ids = @reference_ids,
+    subject = @subject,
+    from_text = @from_text,
+    to_text = @to_text,
+    sent_at = @sent_at,
+    received_at = @received_at,
+    size = @size,
+    has_attachments = @has_attachments
+WHERE rowid = @rowid;
+
+-- name: MessageAddressDeleteByMessage :exec
+DELETE FROM message_addresses
+WHERE message_rowid = @message_rowid;
+
+-- name: MessageSetGmailID :exec
+UPDATE messages
+SET gmail_message_id = @gmail_message_id
+WHERE rowid = @rowid;
+
+-- name: MessageIsDraft :one
+SELECT EXISTS (SELECT 1 FROM drafts d WHERE d.message_rowid = @rowid)
+    OR EXISTS (SELECT 1 FROM message_label_roles r WHERE r.message_rowid = @rowid AND r.role = 'drafts')
+    OR EXISTS (
+        SELECT 1
+        FROM locations l
+        JOIN mailboxes mb ON mb.id = l.mailbox_id
+        WHERE l.message_rowid = @rowid
+          AND mb.role = 'drafts'
+    ) AS draft;

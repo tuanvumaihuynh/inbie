@@ -57,6 +57,17 @@ func (f *fakeStore) ListAccounts(context.Context) ([]domain.Account, error) {
 	return f.accounts, nil
 }
 
+func (f *fakeStore) UpdateAccountSignature(_ context.Context, id domain.AccountID, signature string) error {
+	for i, a := range f.accounts {
+		if a.ID == id {
+			f.accounts[i].Signature = signature
+			return nil
+		}
+	}
+
+	return domain.ErrAccountNotFound
+}
+
 func (f *fakeStore) DeleteAccount(_ context.Context, id domain.AccountID) error {
 	if f.deleteErr != nil {
 		return f.deleteErr

@@ -63,3 +63,21 @@ func TestDeleteAccountDeletesItsMail(t *testing.T) {
 	require.Empty(t, ftsMatches(t, f.db, `"license"`))
 	require.Empty(t, ftsMatches(t, f.db, `"macbook"`))
 }
+
+func TestUpdateAccountSignature(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+
+	require.NoError(t, f.accounts.UpdateAccountSignature(ctx, f.account.ID, "Ana\nstint.dev"))
+
+	accounts, err := f.accounts.ListAccounts(ctx)
+	require.NoError(t, err)
+	require.Len(t, accounts, 1)
+	require.Equal(t, "Ana\nstint.dev", accounts[0].Signature)
+
+	got, err := f.accounts.GetAccountByID(ctx, f.account.ID)
+	require.NoError(t, err)
+	require.Equal(t, "Ana\nstint.dev", got.Signature)
+
+	require.ErrorIs(t, f.accounts.UpdateAccountSignature(ctx, f.account.ID+1, "x"), domain.ErrAccountNotFound)
+}

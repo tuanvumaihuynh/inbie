@@ -499,3 +499,43 @@ func TestSearchMessages(t *testing.T) {
 	assert.Equal(t, []uint32{1, 2}, search(domain.SearchFilter{Before: day(2)}))
 	assert.Empty(t, search(domain.SearchFilter{Words: []string{"nowhere"}}))
 }
+
+func TestAppendFindAndExpunge(t *testing.T) {
+	server := imaptest.Start(t, imaptest.Options{})
+	require.NoError(t, server.User.Create("Drafts", nil))
+	client := dialAndLogin(t, server.Server, server.TLSConfig)
+	ctx := t.Context()
+
+	draft := func(id string) []byte {
+		return []byte("From: ana@stint.dev\r\nSubject: Plan\r\nMessage-ID: <" + id + ">\r\n\r\nWords\r\n")
+	}
+
+	var uids []uint32
+	for _, id := range []string{"v1@stint.dev", "v2@stint.dev"} {
+		res, err := client.AppendMessage(ctx, imap.AppendParams{
+			Path:  "Drafts",
+			Raw:   draft(id),
+			Flags: []goimap.Flag{goimap.FlagDraft},
+			Date:  time.Now(),
+		})
+		require.NoError(t, err)
+		assert.NotZero(t, res.UIDValidity, "the server names the UID")
+		uids = append(uids, res.UID)
+	}
+	assert.Equal(t, []uint32{1, 2}, uids)
+
+	require.NoError(t, client.SelectMailbox(ctx, "Drafts"))
+	found, err := client.SearchMessageID(ctx, "v1@stint.dev")
+	require.NoError(t, err)
+	assert.Equal(t, []uint32{1}, found)
+
+	require.NoError(t, client.ExpungeMessages(ctx, found))
+
+	found, err = client.SearchMessageID(ctx, "v1@stint.dev")
+	require.NoError(t, err)
+	assert.Empty(t, found)
+
+	all, err := client.SearchUIDs(ctx, 1)
+	require.NoError(t, err)
+	assert.Equal(t, []uint32{2}, all, "only the expunged draft is gone")
+}

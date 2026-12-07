@@ -65,6 +65,10 @@ type accountSync struct {
 	saved bool
 	// mailboxes are the mailboxes the connection syncs.
 	mailboxes []*domain.Mailbox
+	// draftsPath is the mailbox the server keeps drafts in, and draftsHome the synced
+	// mailbox that lists them; empty and nil when the account has none.
+	draftsPath string
+	draftsHome *domain.Mailbox
 	// examined is the path of the mailbox the last sync of a mailbox left open, empty
 	// when another command opened one since.
 	examined string
@@ -229,6 +233,10 @@ func (a *accountSync) syncHeaders(ctx context.Context) (bool, error) {
 			case <-a.restartWanted:
 			default:
 			}
+		}
+
+		if err := a.syncDrafts(ctx, client); err != nil {
+			return worked, fmt.Errorf("sync drafts: %w", err)
 		}
 
 		more, err := a.syncMailboxes(ctx, client, mailboxes, targets)
@@ -427,14 +435,17 @@ func (a *accountSync) syncMailboxList(ctx context.Context, client IMAPClient) ([
 		}
 
 		// A folder named Archive is the archive of a server that marks none, as the
-		// one Archive creates.
-		if !hasArchive {
-			for i, mb := range wanted {
-				if mb.Role == nil && strings.EqualFold(mb.Path, archiveMailboxName) {
-					wanted[i].Role = new(domain.MailboxRoleArchive)
-
-					break
-				}
+		// one Archive creates, and one named Drafts keeps the drafts.
+		hasDrafts := slices.ContainsFunc(wanted, func(mb imap.Mailbox) bool { return mb.Role != nil && *mb.Role == domain.MailboxRoleDrafts })
+		for i, mb := range wanted {
+			switch {
+			case mb.Role != nil:
+			case !hasArchive && strings.EqualFold(mb.Path, archiveMailboxName):
+				wanted[i].Role = new(domain.MailboxRoleArchive)
+				hasArchive = true
+			case !hasDrafts && strings.EqualFold(mb.Path, draftsMailboxName):
+				wanted[i].Role = new(domain.MailboxRoleDrafts)
+				hasDrafts = true
 			}
 		}
 	}
@@ -506,6 +517,8 @@ func (a *accountSync) syncMailboxList(ctx context.Context, client IMAPClient) ([
 	if err := a.cleanOrphans(ctx, mailboxes); err != nil {
 		return nil, err
 	}
+
+	a.setDraftsMailboxes(listed, mailboxes)
 
 	return mailboxes, nil
 }

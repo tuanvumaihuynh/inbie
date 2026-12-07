@@ -43,3 +43,8 @@ var (
 	ErrOutboxMessageNotFound = errors.New("outbox message not found")
 	ErrOutboxMessageSending  = errors.New("outbox message is being sent")
 )
+
+// The outcomes the draft store reports.
+var (
+	ErrDraftNotFound = errors.New("draft not found")
+)

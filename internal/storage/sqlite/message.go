@@ -388,43 +388,47 @@ func (s *MessageStore) DeleteMessage(ctx context.Context, id domain.MessageID) e
 // body. It returns domain.ErrMessageNotFound when the message is gone.
 func (s *MessageStore) PutMessageBody(ctx context.Context, body domain.MessageBody) error {
 	return s.db.WithTx(ctx, func(tx *sql.Tx) error {
-		err := s.queries.MessageBodyUpsert(ctx, tx, gen.MessageBodyUpsertParams{
+		return s.putMessageBody(ctx, tx, body)
+	})
+}
+
+func (s *MessageStore) putMessageBody(ctx context.Context, tx *sql.Tx, body domain.MessageBody) error {
+	err := s.queries.MessageBodyUpsert(ctx, tx, gen.MessageBodyUpsertParams{
+		MessageRowid: int64(body.MessageID),
+		Text:         body.Text,
+		Quoted:       body.Quoted,
+		Attachments:  strings.Join(body.AttachmentNames(), "\n"),
+		Html:         body.HTML,
+	})
+	if err != nil {
+		if isForeignKeyError(err) {
+			return domain.ErrMessageNotFound
+		}
+
+		return fmt.Errorf("put message body: %w", err)
+	}
+
+	if err := s.queries.MessageAttachmentDeleteByMessage(ctx, tx, int64(body.MessageID)); err != nil {
+		return fmt.Errorf("delete message attachments: %w", err)
+	}
+
+	for i, a := range body.Attachments {
+		err := s.queries.MessageAttachmentCreate(ctx, tx, gen.MessageAttachmentCreateParams{
 			MessageRowid: int64(body.MessageID),
-			Text:         body.Text,
-			Quoted:       body.Quoted,
-			Attachments:  strings.Join(body.AttachmentNames(), "\n"),
-			Html:         body.HTML,
+			Position:     int64(i),
+			Part:         a.Part,
+			Name:         a.Name,
+			MimeType:     a.MIMEType,
+			Size:         a.Size,
+			ContentID:    a.ContentID,
+			Inline:       a.Inline,
 		})
 		if err != nil {
-			if isForeignKeyError(err) {
-				return domain.ErrMessageNotFound
-			}
-
-			return fmt.Errorf("put message body: %w", err)
+			return fmt.Errorf("create message attachment: %w", err)
 		}
+	}
 
-		if err := s.queries.MessageAttachmentDeleteByMessage(ctx, tx, int64(body.MessageID)); err != nil {
-			return fmt.Errorf("delete message attachments: %w", err)
-		}
-
-		for i, a := range body.Attachments {
-			err := s.queries.MessageAttachmentCreate(ctx, tx, gen.MessageAttachmentCreateParams{
-				MessageRowid: int64(body.MessageID),
-				Position:     int64(i),
-				Part:         a.Part,
-				Name:         a.Name,
-				MimeType:     a.MIMEType,
-				Size:         a.Size,
-				ContentID:    a.ContentID,
-				Inline:       a.Inline,
-			})
-			if err != nil {
-				return fmt.Errorf("create message attachment: %w", err)
-			}
-		}
-
-		return nil
-	})
+	return nil
 }
 
 // GetMessageBody returns the body of the message with id. It returns

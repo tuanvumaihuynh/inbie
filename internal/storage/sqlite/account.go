@@ -74,6 +74,24 @@ func (s *AccountStore) ListAccounts(ctx context.Context) ([]domain.Account, erro
 	return accounts, nil
 }
 
+// UpdateAccountSignature replaces the signature of the account with id, or returns
+// domain.ErrAccountNotFound.
+func (s *AccountStore) UpdateAccountSignature(ctx context.Context, id domain.AccountID, signature string) error {
+	n, err := s.queries.AccountUpdateSignature(ctx, s.db.writer, gen.AccountUpdateSignatureParams{
+		ID:        int64(id),
+		Signature: signature,
+	})
+	if err != nil {
+		return fmt.Errorf("update account signature: %w", err)
+	}
+
+	if n == 0 {
+		return domain.ErrAccountNotFound
+	}
+
+	return nil
+}
+
 // DeleteAccount deletes the account with id and all of its mail, or returns
 // domain.ErrAccountNotFound.
 func (s *AccountStore) DeleteAccount(ctx context.Context, id domain.AccountID) error {

@@ -27,6 +27,9 @@ var (
 	ErrNoSMTPServer          = apperr.FailedPrecondition("this account has no SMTP server; remove it and add it again to send from it")
 	ErrOutboxMessageNotFound = apperr.NotFound("the message is no longer in the outbox")
 	ErrSendStarted           = apperr.FailedPrecondition("the message is being sent and can no longer be taken back")
+	ErrAttachmentsTooLarge   = apperr.Invalid("Attachments can be up to 25 MB in all.")
+	ErrNoAttachmentSource    = apperr.Invalid("an attachment needs a path, or a message id and an attachment id")
+	ErrForwardedNotFetched   = apperr.Unavailable("the attachments of the forwarded message are not downloaded yet; try again once it syncs")
 )
 
 // SendKind is what a message to send is.
@@ -40,24 +43,27 @@ const (
 )
 
 // SendParams is a plain-text message to send. A reply or a forward names the message
-// it answers or passes on.
+// it answers or passes on. DraftID is the draft it was written in, nil for none.
 type SendParams struct {
 	Kind      SendKind
 	MessageID *domain.MessageID
 	// From is an account's own address or an address a Space covers.
-	From    string
-	To      []domain.Address
-	Cc      []domain.Address
-	Bcc     []domain.Address
-	Subject string
-	Body    string
+	From        string
+	To          []domain.Address
+	Cc          []domain.Address
+	Bcc         []domain.Address
+	Subject     string
+	Body        string
+	Attachments []OutgoingAttachment
+	DraftID     *domain.MessageID
 }
 
 // Send puts a message in the outbox, where it waits for the send delay before the
 // account's sync sends it. A reply quotes the message it answers below the body and a
-// forward passes it on. From is an account's own address or an address a Space covers;
-// sendingAccount picks the account it leaves through. The From header is that address,
-// and the account's own address is the envelope sender.
+// forward passes it on with its attachments. From is an account's own address or an
+// address a Space covers; sendingAccount picks the account it leaves through. The From
+// header is that address, and the account's own address is the envelope sender. The
+// draft the message was written in is deleted once the message is in the outbox.
 func (s *Service) Send(ctx context.Context, params SendParams) (domain.OutboxMessage, error) {
 	if params.Kind < SendKindNew || params.Kind > SendKindForward {
 		return domain.OutboxMessage{}, ErrUnknownSendKind
@@ -100,6 +106,21 @@ func (s *Service) Send(ctx context.Context, params SendParams) (domain.OutboxMes
 		}
 	}
 
+	attachments := params.Attachments
+	if params.Kind == SendKindForward {
+		forwarded, err := s.forwardedAttachments(ctx, *params.MessageID)
+		if err != nil {
+			return domain.OutboxMessage{}, err
+		}
+
+		attachments = slices.Concat(attachments, forwarded)
+	}
+
+	compose.Attachments, err = s.readAttachments(ctx, attachments)
+	if err != nil {
+		return domain.OutboxMessage{}, err
+	}
+
 	compose.MessageID, err = mime.NewMessageID(account.Email)
 	if err != nil {
 		return domain.OutboxMessage{}, fmt.Errorf("new message id: %w", err)
@@ -129,6 +150,15 @@ func (s *Service) Send(ctx context.Context, params SendParams) (domain.OutboxMes
 
 	s.syncService.OutboxChanged(account.ID)
 
+	if params.DraftID != nil {
+		if err := s.DeleteDraft(ctx, *params.DraftID); err != nil && !errors.Is(err, ErrDraftNotFound) {
+			s.logger.WarnContext(ctx, "draft of a sent message not deleted",
+				slog.Int64("draft_id", int64(*params.DraftID)),
+				slog.Any("error", err),
+			)
+		}
+	}
+
 	return message, nil
 }
 
@@ -150,12 +180,26 @@ func (s *Service) earlierMessage(ctx context.Context, id *domain.MessageID) (dom
 	return m, nil
 }
 
-// sendingAccount returns the account a message from the address leaves through, and the
+// sendingAccount returns fromAccount's account and From header when the account can send.
+func (s *Service) sendingAccount(ctx context.Context, from string, earlier *domain.Message) (domain.Account, string, error) {
+	account, header, err := s.fromAccount(ctx, from, earlier)
+	if err != nil {
+		return domain.Account{}, "", err
+	}
+
+	if account.SMTPHost == "" {
+		return domain.Account{}, "", ErrNoSMTPServer
+	}
+
+	return account, header, nil
+}
+
+// fromAccount returns the account a message from the address leaves through, and the
 // address as the From header writes it. An account's own address leaves through that
 // account. An address a Space covers leaves through the account of the earlier message
 // of a reply or a forward; for a new message, through the account that most recently
 // received mail at it, else the only account.
-func (s *Service) sendingAccount(ctx context.Context, from string, earlier *domain.Message) (domain.Account, string, error) {
+func (s *Service) fromAccount(ctx context.Context, from string, earlier *domain.Message) (domain.Account, string, error) {
 	accounts, err := s.accountStore.ListAccounts(ctx)
 	if err != nil {
 		return domain.Account{}, "", fmt.Errorf("list accounts: %w", err)
@@ -185,10 +229,6 @@ func (s *Service) sendingAccount(ctx context.Context, from string, earlier *doma
 		if err != nil {
 			return domain.Account{}, "", err
 		}
-	}
-
-	if accounts[i].SMTPHost == "" {
-		return domain.Account{}, "", ErrNoSMTPServer
 	}
 
 	if own >= 0 {

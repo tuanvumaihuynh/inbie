@@ -21,6 +21,7 @@ func accountFromRow(row gen.Account) domain.Account {
 		SMTPHost:     row.SmtpHost,
 		SMTPPort:     int(row.SmtpPort),
 		SMTPSecurity: domain.SMTPSecurity(row.SmtpSecurity),
+		Signature:    row.Signature,
 	}
 }
 

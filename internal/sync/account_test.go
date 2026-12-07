@@ -428,12 +428,20 @@ func (c *fakeClient) CreateMailbox(_ context.Context, path string) error {
 	return nil
 }
 
-func (c *fakeClient) AppendMessage(_ context.Context, params imap.AppendParams) error {
+func (c *fakeClient) AppendMessage(_ context.Context, params imap.AppendParams) (imap.AppendResult, error) {
 	c.g.mu.Lock()
 	defer c.g.mu.Unlock()
 
 	c.g.stores = append(c.g.stores, "append "+params.Path)
 
+	return imap.AppendResult{}, nil
+}
+
+func (c *fakeClient) SearchMessageID(context.Context, string) ([]uint32, error) {
+	return nil, nil
+}
+
+func (c *fakeClient) ExpungeMessages(context.Context, []uint32) error {
 	return nil
 }
 

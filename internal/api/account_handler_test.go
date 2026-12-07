@@ -30,6 +30,7 @@ type fakeAccountService struct {
 	removed    []domain.AccountID
 	discovered []string
 	updated    []account.UpdateAccountPasswordParams
+	signatures []account.UpdateAccountSignatureParams
 }
 
 func (f *fakeAccountService) ListAccounts(context.Context) ([]account.AccountWithStatus, error) {
@@ -72,6 +73,18 @@ func (f *fakeAccountService) AddAccount(_ context.Context, params account.AddAcc
 func (f *fakeAccountService) RemoveAccount(_ context.Context, id domain.AccountID) error {
 	f.removed = append(f.removed, id)
 	return f.err
+}
+
+func (f *fakeAccountService) UpdateAccountSignature(_ context.Context, params account.UpdateAccountSignatureParams) (account.AccountWithStatus, error) {
+	f.signatures = append(f.signatures, params)
+	if f.err != nil {
+		return account.AccountWithStatus{}, f.err
+	}
+
+	a := f.accounts[0]
+	a.Signature = params.Signature
+
+	return account.AccountWithStatus{Account: a, Status: f.statuses[0]}, nil
 }
 
 var testAccount = domain.Account{
@@ -375,4 +388,25 @@ func TestAccountHandlerMapsErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestUpdateAccountSignature(t *testing.T) {
+	service := &fakeAccountService{
+		accounts: []domain.Account{testAccount},
+		statuses: []domain.AccountStatus{{AccountID: 42, State: domain.SyncStateOK}},
+	}
+	handler, _ := newAccountHandler(service)
+
+	res, err := handler.UpdateAccountSignature(t.Context(), &inbiev1.UpdateAccountSignatureRequest{Id: "42", Signature: "Ana"})
+	require.NoError(t, err)
+	assert.Equal(t, "Ana", res.GetAccount().GetSignature())
+	assert.Equal(t, inbiev1.AccountStatus_ACCOUNT_STATUS_OK, res.GetAccount().GetStatus())
+	assert.Equal(t, []account.UpdateAccountSignatureParams{{ID: 42, Signature: "Ana"}}, service.signatures)
+
+	_, err = handler.UpdateAccountSignature(t.Context(), &inbiev1.UpdateAccountSignatureRequest{Id: "ana"})
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+	service.err = account.ErrAccountNotFound
+	_, err = handler.UpdateAccountSignature(t.Context(), &inbiev1.UpdateAccountSignatureRequest{Id: "42"})
+	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
 }

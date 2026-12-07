@@ -74,11 +74,15 @@ type MessageStore interface {
 	GetLatestReceivingAccountID(ctx context.Context, email string) (domain.AccountID, error)
 	GetAttachment(ctx context.Context, messageID domain.MessageID, part string) (domain.Attachment, error)
 	GetAttachmentByContentID(ctx context.Context, messageID domain.MessageID, contentID string) (domain.Attachment, error)
+	SaveDraft(ctx context.Context, version domain.DraftVersion) (domain.SavedDraft, error)
+	GetDraft(ctx context.Context, id domain.MessageID) (domain.Draft, error)
+	DeleteDraft(ctx context.Context, id domain.MessageID) (domain.LocalChange, error)
 }
 
 // MailboxStore reads the mailboxes of the accounts.
 type MailboxStore interface {
 	GetMailboxByID(ctx context.Context, id domain.MailboxID) (domain.Mailbox, error)
+	ListMailboxesByAccount(ctx context.Context, accountID domain.AccountID) ([]domain.Mailbox, error)
 	ListMailboxSummaries(ctx context.Context) ([]domain.MailboxSummary, error)
 }
 
@@ -101,7 +105,7 @@ type ConfigService interface {
 }
 
 // SyncService fetches bodies, searches the servers, tells the app which threads
-// changed, and sends local writes to the servers.
+// changed, sends local writes to the servers, and keeps the attachments.
 type SyncService interface {
 	FetchThreadBodies(ctx context.Context, threadID domain.ThreadID) error
 	SearchServer(params inbiesync.SearchServerParams)
@@ -110,6 +114,9 @@ type SyncService interface {
 	OutboxChanged(accountID domain.AccountID)
 	PublishOutbox()
 	OpenAttachment(ctx context.Context, attachment domain.Attachment) (*os.File, error)
+	DraftSaved(accountID domain.AccountID)
+	PutAttachments(params inbiesync.PutAttachmentsParams) error
+	DeleteAttachments(accountID domain.AccountID, ids []domain.MessageID)
 }
 
 // Service lists, opens, searches, changes and sends the mail.

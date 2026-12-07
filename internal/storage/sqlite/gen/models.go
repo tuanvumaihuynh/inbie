@@ -19,6 +19,23 @@ type Account struct {
 	SmtpHost     string
 	SmtpPort     int64
 	SmtpSecurity string
+	Signature    string
+}
+
+type Draft struct {
+	MessageRowid        int64
+	AccountID           int64
+	Kind                string
+	AnswersMessageRowid *int64
+	Raw                 []byte
+	Version             int64
+	SavedAt             sqltype.Time
+}
+
+type DraftRemoval struct {
+	ID        int64
+	AccountID int64
+	MessageID string
 }
 
 type Location struct {

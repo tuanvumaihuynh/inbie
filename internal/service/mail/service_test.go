@@ -145,6 +145,40 @@ type fakeSyncService struct {
 	attachmentDir string
 	opened        []domain.Attachment
 	openErr       error
+
+	draftsSaved []domain.AccountID
+	putFiles    []inbiesync.PutAttachmentsParams
+	discarded   []domain.MessageID
+}
+
+func (f *fakeSyncService) DraftSaved(accountID domain.AccountID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.draftsSaved = append(f.draftsSaved, accountID)
+}
+
+// PutAttachments records the files and writes them in attachmentDir, where
+// OpenAttachment finds them.
+func (f *fakeSyncService) PutAttachments(params inbiesync.PutAttachmentsParams) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.putFiles = append(f.putFiles, params)
+	for part, data := range params.Files {
+		if err := os.WriteFile(filepath.Join(f.attachmentDir, part), data, 0o600); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (f *fakeSyncService) DeleteAttachments(_ domain.AccountID, ids []domain.MessageID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.discarded = append(f.discarded, ids...)
 }
 
 // OpenAttachment opens the file named for the attachment's part in attachmentDir.

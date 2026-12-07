@@ -33,6 +33,7 @@ type AccountStore interface {
 	CreateAccount(ctx context.Context, account domain.Account) (domain.AccountID, error)
 	GetAccountByID(ctx context.Context, id domain.AccountID) (domain.Account, error)
 	ListAccounts(ctx context.Context) ([]domain.Account, error)
+	UpdateAccountSignature(ctx context.Context, id domain.AccountID, signature string) error
 	DeleteAccount(ctx context.Context, id domain.AccountID) error
 }
 
