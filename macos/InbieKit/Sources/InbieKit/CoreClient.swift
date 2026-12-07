@@ -207,7 +207,7 @@ public struct CoreClient: Sendable {
                         receive(.threadsChanged(changed.threadIds))
                     case .outboxChanged(let changed):
                         receive(.outboxChanged(changed.messages))
-                    case nil:
+                    case .accountStatusChanged, nil:
                         break
                     }
                 case .complete(_, let error, _):
