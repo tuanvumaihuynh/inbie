@@ -87,4 +87,19 @@ struct SettingsHistoryTests {
         #expect(history.current == .pane(.reading))
         #expect(!history.canGoBack)
     }
+
+    @Test
+    func deletingTheShownSpaceReturnsToTheList() {
+        var history = SettingsHistory(.spaces)
+        history.visit(.space(id: "acme"))
+        history.visit(.account(id: "acme"))
+        history.goBack()
+
+        history.forgetSpaces { $0 == "acme" }
+
+        #expect(history.current == .pane(.spaces))
+        #expect(!history.canGoBack)
+        history.goForward()
+        #expect(history.current == .account(id: "acme"))
+    }
 }

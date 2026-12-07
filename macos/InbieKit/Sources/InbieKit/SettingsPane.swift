@@ -4,10 +4,11 @@ import Foundation
 public enum SettingsPane: String, Sendable, CaseIterable, Identifiable {
     case core
     case accounts
+    case spaces
     case reading
 
     /// The panes listed under the core's status, with a gap between groups.
-    public static let groups: [[SettingsPane]] = [[.accounts], [.reading]]
+    public static let groups: [[SettingsPane]] = [[.accounts, .spaces], [.reading]]
 
     public var id: Self { self }
 
@@ -15,6 +16,7 @@ public enum SettingsPane: String, Sendable, CaseIterable, Identifiable {
         switch self {
         case .core: "Core"
         case .accounts: "Accounts"
+        case .spaces: "Spaces"
         case .reading: "Reading"
         }
     }
@@ -26,6 +28,8 @@ public enum SettingsPane: String, Sendable, CaseIterable, Identifiable {
             case .core: ["Inbie Core", "Status", "Version", "Socket", "Config", "Config Problems"]
             case .accounts:
                 ["Add Account", "Remove Account", "Status", "Incoming Mail", "Outgoing Mail", "User Name", "Password"]
+            case .spaces:
+                ["New Space", "Delete Space", "Color", "Symbol", "Addresses & Wildcards", "Alias", "Wildcard"]
             case .reading: ["Message font", "Size", "Fixed-width font", "Use fixed-width font for plain-text mail"]
             }
         return [title] + rows

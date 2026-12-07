@@ -44,25 +44,30 @@ public struct SettingsHistory: Sendable, Hashable {
 
     /// Drops the pages of accounts that are gone. When one of them shows, the account list takes its place.
     public mutating func forgetAccounts(where isGone: (String) -> Bool) {
-        func remains(_ page: SettingsPage) -> Bool {
-            if case .account(let id) = page {
-                !isGone(id)
-            } else {
-                true
-            }
+        forget { page in
+            if case .account(let id) = page { isGone(id) } else { false }
         }
+    }
 
+    /// Drops the pages of Spaces that are gone. When one of them shows, the Space list takes its place.
+    public mutating func forgetSpaces(where isGone: (String) -> Bool) {
+        forget { page in
+            if case .space(let id) = page { isGone(id) } else { false }
+        }
+    }
+
+    private mutating func forget(where isGone: (SettingsPage) -> Bool) {
         // Dropping pages can leave the same page twice in a row, which would be a step that changes nothing.
         func pruned(_ pages: [SettingsPage]) -> [SettingsPage] {
             var kept: [SettingsPage] = []
-            for page in pages.reversed() where remains(page) && page != (kept.last ?? current) {
+            for page in pages.reversed() where !isGone(page) && page != (kept.last ?? current) {
                 kept.append(page)
             }
             return kept.reversed()
         }
 
-        if !remains(current) {
-            current = .pane(.accounts)
+        if isGone(current) {
+            current = .pane(current.pane)
         }
         earlier = pruned(earlier)
         later = pruned(later)
