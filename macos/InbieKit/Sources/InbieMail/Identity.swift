@@ -24,8 +24,12 @@ public struct Identity: Sendable, Hashable, Identifiable {
                 return candidate.isWildcard == wildcard && candidate.matches(address)
             }
         }
-        guard !route.isWildcard, let identity = first(wildcard: false) ?? first(wildcard: true) else {
+        guard !route.isWildcard, var identity = first(wildcard: false) ?? first(wildcard: true) else {
             throw MailStoreError.noIdentity(for: address)
+        }
+        // A `*@domain` Space sends from the address the mail came to, never from the pattern.
+        if Route(pattern: identity.address).isWildcard {
+            identity.address = address
         }
         return identity
     }

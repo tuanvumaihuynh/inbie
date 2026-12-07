@@ -20,6 +20,8 @@ public actor ConnectMailStore: MailStore {
     public init(client: CoreClient, attachmentsDirectory: URL = ConnectMailStore.defaultAttachmentsDirectory) {
         self.client = client
         self.attachmentsDirectory = attachmentsDirectory
+        // Files from an earlier run may belong to messages whose IDs the core gave again.
+        try? FileManager.default.removeItem(at: attachmentsDirectory)
     }
 
     // MARK: Accounts
@@ -143,11 +145,9 @@ public actor ConnectMailStore: MailStore {
         _ reference: AttachmentReference,
         progress: (@Sendable (AttachmentProgress) -> Void)?
     ) async throws -> URL {
-        let folder = attachmentsDirectory.appending(path: reference.messageID, directoryHint: .isDirectory)
-            .appending(path: Self.folderName(of: reference.part), directoryHint: .isDirectory)
-        if let kept = Self.keptFile(in: folder) {
-            return kept
-        }
+        // The core caches the part; each read gets its own folder, because a draft keeps its
+        // message ID when its files change.
+        let folder = attachmentsDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         do {
             return try await download(reference, into: folder, progress: progress)
         } catch let error as ConnectError where error.code == .notFound {
@@ -245,6 +245,8 @@ public actor ConnectMailStore: MailStore {
             try await client.deleteSpace(id: id)
         } catch let error as ConnectError where error.code == .notFound {
             throw MailStoreError.spaceNotFound(id)
+        } catch let error as ConnectError where error.code == .failedPrecondition || error.code == .aborted {
+            throw MailStoreError.rejected(error.localizedDescription)
         }
     }
 
@@ -282,7 +284,11 @@ public actor ConnectMailStore: MailStore {
         } catch let error as ConnectError where error.code == .invalidArgument || error.code == .failedPrecondition {
             throw MailStoreError.rejected(error.localizedDescription)
         } catch let error as ConnectError where error.code == .notFound {
-            throw MailStoreError.draftNotFound(content.draftID ?? "")
+            // A new draft can't be missing: the answered message or a stored file is.
+            guard let draftID = content.draftID else {
+                throw MailStoreError.rejected(error.localizedDescription)
+            }
+            throw MailStoreError.draftNotFound(draftID)
         }
     }
 
@@ -343,7 +349,9 @@ public actor ConnectMailStore: MailStore {
     private func putSpace(_ space: Inbie_V1_Space) async throws {
         do {
             try await client.putSpace(space)
-        } catch let error as ConnectError where error.code == .invalidArgument {
+        } catch let error as ConnectError
+            where [.invalidArgument, .failedPrecondition, .aborted].contains(error.code)
+        {
             throw MailStoreError.rejected(error.localizedDescription)
         }
     }
@@ -352,7 +360,7 @@ public actor ConnectMailStore: MailStore {
     private func sending(_ request: Inbie_V1_SendRequest) async throws -> Inbie_V1_OutboxMessage {
         do {
             return try await client.send(request)
-        } catch let error as ConnectError where error.code == .invalidArgument {
+        } catch let error as ConnectError where error.code == .invalidArgument || error.code == .failedPrecondition {
             throw MailStoreError.rejected(error.localizedDescription)
         }
     }
@@ -427,32 +435,8 @@ public actor ConnectMailStore: MailStore {
 
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appending(path: Self.fileName(of: attachment))
-        do {
-            try files.moveItem(at: partial, to: file)
-        } catch {
-            // Another read of the same attachment finished first.
-            guard let kept = Self.keptFile(in: folder) else {
-                throw error
-            }
-            return kept
-        }
+        try files.moveItem(at: partial, to: file)
         return file
-    }
-
-    private static func folderName(of part: AttachmentReference.Part) -> String {
-        switch part {
-        case .id(let id):
-            "id-" + safeName(id)
-        case .contentID(let contentID):
-            "cid-" + safeName(contentID)
-        }
-    }
-
-    private static func keptFile(in folder: URL) -> URL? {
-        let contents = try? FileManager.default.contentsOfDirectory(
-            at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
-        // The same form of the path as a file just written.
-        return contents?.first.map { folder.appending(path: $0.lastPathComponent) }
     }
 
     /// The attachment's own name, so Quick Look and Finder show it, or one from its type.

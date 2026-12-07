@@ -84,7 +84,7 @@ struct ConnectMailStoreComposeTests {
     }
 
     @Test
-    func readsAnAttachmentIntoAFileAndKeepsIt() async throws {
+    func readsAnAttachmentIntoAFreshFileEachTime() async throws {
         let bytes = Data("%PDF-1.4 a small file".utf8)
         let responses = [
             Inbie_V1_GetAttachmentResponse.with {
@@ -109,8 +109,8 @@ struct ConnectMailStoreComposeTests {
             #expect(file.lastPathComponent == "Invoice.pdf")
             #expect(file.path().hasPrefix(folder.path()))
             #expect(try Data(contentsOf: file) == bytes)
-            #expect(again == file)
-            #expect(server.requests.count == 1)
+            #expect(again != file, "a draft keeps its message ID when its files change")
+            #expect(try Data(contentsOf: again) == bytes)
             let request: Inbie_V1_GetAttachmentRequest = try streamed(to: mail + "GetAttachment", of: server)
             #expect(request.messageID == "3")
             #expect(request.part == .attachmentID("2"))

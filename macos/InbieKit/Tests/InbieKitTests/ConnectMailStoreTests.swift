@@ -205,11 +205,9 @@ struct ConnectMailStoreTests {
         let refusal = failure("failed_precondition", "Sending from aliases comes with Spaces")
 
         try await withStore([mail + "Send": refusal]) { _, store in
-            let error = await #expect(throws: ConnectError.self) {
+            await #expect(throws: MailStoreError.rejected("Sending from aliases comes with Spaces")) {
                 try await store.reply(reply(from: "alias@example.com"))
             }
-
-            #expect(error?.localizedDescription == "Sending from aliases comes with Spaces")
         }
     }
 
