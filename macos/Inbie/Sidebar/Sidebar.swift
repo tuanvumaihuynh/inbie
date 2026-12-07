@@ -27,6 +27,9 @@ struct Sidebar: View {
             } header: {
                 SpacesHeader(model: model)
             }
+            // The outline can't expand a section with no rows, so it would keep the first Space hidden
+            // until relaunch. A new identity when the section fills or empties builds it afresh.
+            .id(model.spaces.isEmpty)
 
             Section("Mailboxes") {
                 ForEach(MailScope.mailboxRows, id: \.self) { scope in

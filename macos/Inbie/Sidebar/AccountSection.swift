@@ -16,6 +16,9 @@ struct AccountSection: View {
         } header: {
             AccountHeader(account: section.account, count: collapsed.headerCount(of: section))
         }
+        // A new account has no folders until its first sync, and the outline can't expand an empty
+        // section, so the folders would stay hidden. A new identity when it fills rebuilds the section.
+        .id(section.folders.isEmpty)
     }
 
     private var isExpanded: Binding<Bool> {
