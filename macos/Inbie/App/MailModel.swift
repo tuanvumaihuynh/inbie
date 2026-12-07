@@ -46,7 +46,6 @@ final class MailModel {
     private(set) var spaces: [Space] = []
     private(set) var labels: [MailLabel] = []
     private(set) var identities: [Identity] = []
-    private(set) var routeCandidates: [RouteCandidate] = []
     private(set) var unreadCounts = UnreadCounts()
     private(set) var toast: Toast?
     var undoableSends: [UndoableSend] = []
@@ -204,7 +203,6 @@ final class MailModel {
             let spaces = try await store.spaces()
             let labels = try await store.labels()
             let identities = try await store.identities()
-            let routeCandidates = try await store.routeCandidates()
             let unreadCounts = try await store.unreadCounts()
             let page = try await listedPage(matching: query)
             guard current == latestReload else {
@@ -213,7 +211,6 @@ final class MailModel {
             self.spaces = spaces
             self.labels = labels
             self.identities = identities
-            self.routeCandidates = routeCandidates
             self.unreadCounts = unreadCounts
             let previousRows = isListing(query) ? rows : []
             rows = page.threads

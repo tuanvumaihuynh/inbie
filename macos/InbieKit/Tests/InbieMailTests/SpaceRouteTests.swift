@@ -36,7 +36,9 @@ struct SpaceRouteTests {
     }
 
     private let spaces = [
-        Space(id: "acme", name: "Acme", color: .blue, symbol: "briefcase", routes: [Route(pattern: "Support@acme.test")]),
+        Space(
+            id: "acme", name: "Acme", color: .blue, symbol: "briefcase", routes: [Route(pattern: "Support@acme.test")]
+        ),
         Space(id: "all", name: "All", color: .gray, symbol: "globe", routes: [Route(pattern: "*@northwind.test")]),
     ]
 
