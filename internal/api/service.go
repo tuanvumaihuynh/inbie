@@ -37,11 +37,13 @@ type ConfigService interface {
 	DeleteGrant(ctx context.Context, id string) error
 }
 
-// AccountService adds, lists and removes the IMAP accounts.
+// AccountService adds, lists and removes the IMAP accounts, and finds their servers.
 type AccountService interface {
-	ListAccounts(ctx context.Context) ([]domain.Account, error)
+	ListAccounts(ctx context.Context) ([]account.AccountWithStatus, error)
 	AddAccount(ctx context.Context, params account.AddAccountParams) (domain.Account, error)
 	RemoveAccount(ctx context.Context, id domain.AccountID) error
+	DiscoverServers(ctx context.Context, email string) (domain.MailServers, error)
+	UpdateAccountPassword(ctx context.Context, params account.UpdateAccountPasswordParams) (account.AccountWithStatus, error)
 }
 
 // MailService lists, opens, searches and changes the mail.

@@ -32,6 +32,12 @@ const (
 	// AccountServiceRemoveAccountProcedure is the procedure name of the AccountService's RemoveAccount
 	// RPC.
 	AccountServiceRemoveAccountProcedure = "/inbie.v1.AccountService/RemoveAccount"
+	// AccountServiceDiscoverServersProcedure is the procedure name of the AccountService's
+	// DiscoverServers RPC.
+	AccountServiceDiscoverServersProcedure = "/inbie.v1.AccountService/DiscoverServers"
+	// AccountServiceUpdateAccountPasswordProcedure is the procedure name of the AccountService's
+	// UpdateAccountPassword RPC.
+	AccountServiceUpdateAccountPasswordProcedure = "/inbie.v1.AccountService/UpdateAccountPassword"
 )
 
 var (
@@ -56,17 +62,39 @@ var (
 			Procedure:  AccountServiceRemoveAccountProcedure,
 		}
 	})
+	accountServiceDiscoverServersSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_inbie_v1_account_proto.Services().ByName("AccountService").Methods().ByName("DiscoverServers"),
+			Procedure:  AccountServiceDiscoverServersProcedure,
+		}
+	})
+	accountServiceUpdateAccountPasswordSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_inbie_v1_account_proto.Services().ByName("AccountService").Methods().ByName("UpdateAccountPassword"),
+			Procedure:  AccountServiceUpdateAccountPasswordProcedure,
+		}
+	})
 )
 
 // AccountServiceClient is a client for the inbie.v1.AccountService service.
 type AccountServiceClient interface {
 	ListAccounts(context.Context, *v1.ListAccountsRequest) (*v1.ListAccountsResponse, error)
 	// AddAccount logs in to IMAP and SMTP before it saves anything, so a wrong password
-	// fails with INVALID_ARGUMENT. A Gmail address with no IMAP or SMTP host gets Gmail's
-	// servers.
+	// fails with INVALID_ARGUMENT. With no IMAP host it finds the servers first, as
+	// DiscoverServers does, and fails as it does when none are found.
 	AddAccount(context.Context, *v1.AddAccountRequest) (*v1.AddAccountResponse, error)
 	// RemoveAccount deletes the account, its mail, and its password.
 	RemoveAccount(context.Context, *v1.RemoveAccountRequest) (*v1.RemoveAccountResponse, error)
+	// DiscoverServers finds the IMAP and SMTP servers of an email address. It fails with
+	// NOT_FOUND when it finds none, and FAILED_PRECONDITION when the servers only take Sign
+	// in with Microsoft.
+	DiscoverServers(context.Context, *v1.DiscoverServersRequest) (*v1.DiscoverServersResponse, error)
+	// UpdateAccountPassword logs in with the new password, saves it only when the login
+	// works, and connects the account's sync again. A wrong password fails with
+	// INVALID_ARGUMENT.
+	UpdateAccountPassword(context.Context, *v1.UpdateAccountPasswordRequest) (*v1.UpdateAccountPasswordResponse, error)
 }
 
 // NewAccountServiceClient constructs a client for the inbie.v1.AccountService service. Multiple
@@ -79,11 +107,19 @@ func NewAccountServiceClient(client *connect.Client) AccountServiceClient {
 type AccountServiceHandler interface {
 	ListAccounts(context.Context, *v1.ListAccountsRequest) (*v1.ListAccountsResponse, error)
 	// AddAccount logs in to IMAP and SMTP before it saves anything, so a wrong password
-	// fails with INVALID_ARGUMENT. A Gmail address with no IMAP or SMTP host gets Gmail's
-	// servers.
+	// fails with INVALID_ARGUMENT. With no IMAP host it finds the servers first, as
+	// DiscoverServers does, and fails as it does when none are found.
 	AddAccount(context.Context, *v1.AddAccountRequest) (*v1.AddAccountResponse, error)
 	// RemoveAccount deletes the account, its mail, and its password.
 	RemoveAccount(context.Context, *v1.RemoveAccountRequest) (*v1.RemoveAccountResponse, error)
+	// DiscoverServers finds the IMAP and SMTP servers of an email address. It fails with
+	// NOT_FOUND when it finds none, and FAILED_PRECONDITION when the servers only take Sign
+	// in with Microsoft.
+	DiscoverServers(context.Context, *v1.DiscoverServersRequest) (*v1.DiscoverServersResponse, error)
+	// UpdateAccountPassword logs in with the new password, saves it only when the login
+	// works, and connects the account's sync again. A wrong password fails with
+	// INVALID_ARGUMENT.
+	UpdateAccountPassword(context.Context, *v1.UpdateAccountPasswordRequest) (*v1.UpdateAccountPasswordResponse, error)
 }
 
 // RegisterAccountServiceHandler registers svc as the inbie.v1.AccountService implementation on
@@ -94,6 +130,8 @@ func RegisterAccountServiceHandler(server *connect.Server, svc AccountServiceHan
 		connect.Method{Spec: accountServiceListAccountsSpec(), Handler: adapter.listAccounts},
 		connect.Method{Spec: accountServiceAddAccountSpec(), Handler: adapter.addAccount},
 		connect.Method{Spec: accountServiceRemoveAccountSpec(), Handler: adapter.removeAccount},
+		connect.Method{Spec: accountServiceDiscoverServersSpec(), Handler: adapter.discoverServers},
+		connect.Method{Spec: accountServiceUpdateAccountPasswordSpec(), Handler: adapter.updateAccountPassword},
 	)
 }
 
@@ -110,6 +148,14 @@ func (UnimplementedAccountServiceHandler) AddAccount(context.Context, *v1.AddAcc
 
 func (UnimplementedAccountServiceHandler) RemoveAccount(context.Context, *v1.RemoveAccountRequest) (*v1.RemoveAccountResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.AccountService.RemoveAccount is not implemented")
+}
+
+func (UnimplementedAccountServiceHandler) DiscoverServers(context.Context, *v1.DiscoverServersRequest) (*v1.DiscoverServersResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.AccountService.DiscoverServers is not implemented")
+}
+
+func (UnimplementedAccountServiceHandler) UpdateAccountPassword(context.Context, *v1.UpdateAccountPasswordRequest) (*v1.UpdateAccountPasswordResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.AccountService.UpdateAccountPassword is not implemented")
 }
 
 type accountServiceClient struct {
@@ -135,6 +181,22 @@ func (c *accountServiceClient) AddAccount(ctx context.Context, req *v1.AddAccoun
 func (c *accountServiceClient) RemoveAccount(ctx context.Context, req *v1.RemoveAccountRequest) (*v1.RemoveAccountResponse, error) {
 	var res v1.RemoveAccountResponse
 	if err := c.client.CallUnary(ctx, accountServiceRemoveAccountSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *accountServiceClient) DiscoverServers(ctx context.Context, req *v1.DiscoverServersRequest) (*v1.DiscoverServersResponse, error) {
+	var res v1.DiscoverServersResponse
+	if err := c.client.CallUnary(ctx, accountServiceDiscoverServersSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *accountServiceClient) UpdateAccountPassword(ctx context.Context, req *v1.UpdateAccountPasswordRequest) (*v1.UpdateAccountPasswordResponse, error) {
+	var res v1.UpdateAccountPasswordResponse
+	if err := c.client.CallUnary(ctx, accountServiceUpdateAccountPasswordSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -172,6 +234,30 @@ func (h accountServiceHandler) removeAccount(ctx context.Context, _ connect.Spec
 		return err
 	}
 	res, err := h.svc.RemoveAccount(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h accountServiceHandler) discoverServers(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DiscoverServersRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DiscoverServers(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h accountServiceHandler) updateAccountPassword(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateAccountPasswordRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateAccountPassword(ctx, &req)
 	if err != nil {
 		return err
 	}

@@ -28,7 +28,7 @@ func (h accountHandler) ListAccounts(ctx context.Context, _ *inbiev1.ListAccount
 
 	res := &inbiev1.ListAccountsResponse{Accounts: make([]*inbiev1.Account, 0, len(accounts))}
 	for _, a := range accounts {
-		res.Accounts = append(res.Accounts, accountToProto(a))
+		res.Accounts = append(res.Accounts, accountToProto(a.Account, a.Status))
 	}
 
 	return res, nil
@@ -50,7 +50,10 @@ func (h accountHandler) AddAccount(ctx context.Context, req *inbiev1.AddAccountR
 		return nil, serviceError(ctx, h.logger, "add account", err)
 	}
 
-	return &inbiev1.AddAccountResponse{Account: accountToProto(res)}, nil
+	// The sync of a new account starts after it is saved.
+	status := domain.AccountStatus{AccountID: res.ID, State: domain.SyncStateSyncing}
+
+	return &inbiev1.AddAccountResponse{Account: accountToProto(res, status)}, nil
 }
 
 func (h accountHandler) RemoveAccount(ctx context.Context, req *inbiev1.RemoveAccountRequest) (*inbiev1.RemoveAccountResponse, error) {
@@ -64,6 +67,32 @@ func (h accountHandler) RemoveAccount(ctx context.Context, req *inbiev1.RemoveAc
 	}
 
 	return &inbiev1.RemoveAccountResponse{}, nil
+}
+
+func (h accountHandler) DiscoverServers(ctx context.Context, req *inbiev1.DiscoverServersRequest) (*inbiev1.DiscoverServersResponse, error) {
+	res, err := h.accountService.DiscoverServers(ctx, req.GetEmail())
+	if err != nil {
+		return nil, serviceError(ctx, h.logger, "discover servers", err)
+	}
+
+	return serversToProto(res), nil
+}
+
+func (h accountHandler) UpdateAccountPassword(ctx context.Context, req *inbiev1.UpdateAccountPasswordRequest) (*inbiev1.UpdateAccountPasswordResponse, error) {
+	id, err := accountIDFromProto(req.GetId())
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := h.accountService.UpdateAccountPassword(ctx, account.UpdateAccountPasswordParams{
+		ID:       id,
+		Password: req.GetPassword(),
+	})
+	if err != nil {
+		return nil, serviceError(ctx, h.logger, "update account password", err)
+	}
+
+	return &inbiev1.UpdateAccountPasswordResponse{Account: accountToProto(res.Account, res.Status)}, nil
 }
 
 func accountIDFromProto(id string) (domain.AccountID, error) {
@@ -82,18 +111,56 @@ func idFromProto(kind, id string) (int64, error) {
 	return n, nil
 }
 
-func accountToProto(a domain.Account) *inbiev1.Account {
+func accountToProto(a domain.Account, status domain.AccountStatus) *inbiev1.Account {
 	return &inbiev1.Account{
-		Id:           strconv.FormatInt(int64(a.ID), 10),
-		Email:        a.Email,
-		ImapHost:     a.IMAPHost,
-		ImapPort:     portToProto(a.IMAPPort),
-		ImapSecurity: imapSecurityToProto(a.IMAPSecurity),
-		Username:     a.Username,
-		CreatedAt:    timestamppb.New(a.CreatedAt),
-		SmtpHost:     a.SMTPHost,
-		SmtpPort:     portToProto(a.SMTPPort),
-		SmtpSecurity: smtpSecurityToProto(a.SMTPSecurity),
+		Id:            strconv.FormatInt(int64(a.ID), 10),
+		Email:         a.Email,
+		ImapHost:      a.IMAPHost,
+		ImapPort:      portToProto(a.IMAPPort),
+		ImapSecurity:  imapSecurityToProto(a.IMAPSecurity),
+		Username:      a.Username,
+		CreatedAt:     timestamppb.New(a.CreatedAt),
+		SmtpHost:      a.SMTPHost,
+		SmtpPort:      portToProto(a.SMTPPort),
+		SmtpSecurity:  smtpSecurityToProto(a.SMTPSecurity),
+		Status:        syncStates[status.State],
+		StatusMessage: status.Message,
+	}
+}
+
+var syncStates = map[domain.SyncState]inbiev1.AccountStatus{
+	domain.SyncStateSyncing:         inbiev1.AccountStatus_ACCOUNT_STATUS_SYNCING,
+	domain.SyncStateOK:              inbiev1.AccountStatus_ACCOUNT_STATUS_OK,
+	domain.SyncStateAuthFailed:      inbiev1.AccountStatus_ACCOUNT_STATUS_AUTH_FAILED,
+	domain.SyncStateConnectionError: inbiev1.AccountStatus_ACCOUNT_STATUS_CONNECTION_ERROR,
+	domain.SyncStatePaused:          inbiev1.AccountStatus_ACCOUNT_STATUS_PAUSED,
+}
+
+var providers = map[domain.Provider]inbiev1.DiscoverServersResponse_Provider{
+	domain.ProviderGmail:  inbiev1.DiscoverServersResponse_PROVIDER_GMAIL,
+	domain.ProviderICloud: inbiev1.DiscoverServersResponse_PROVIDER_ICLOUD,
+	domain.ProviderOther:  inbiev1.DiscoverServersResponse_PROVIDER_OTHER,
+}
+
+var serverSources = map[domain.ServerSource]inbiev1.DiscoverServersResponse_Source{
+	domain.ServerSourcePreset:     inbiev1.DiscoverServersResponse_SOURCE_PRESET,
+	domain.ServerSourceAutoconfig: inbiev1.DiscoverServersResponse_SOURCE_AUTOCONFIG,
+	domain.ServerSourceISPDB:      inbiev1.DiscoverServersResponse_SOURCE_ISPDB,
+	domain.ServerSourceSRV:        inbiev1.DiscoverServersResponse_SOURCE_SRV,
+	domain.ServerSourceMX:         inbiev1.DiscoverServersResponse_SOURCE_MX,
+}
+
+func serversToProto(s domain.MailServers) *inbiev1.DiscoverServersResponse {
+	return &inbiev1.DiscoverServersResponse{
+		ImapHost:     s.IMAPHost,
+		ImapPort:     portToProto(s.IMAPPort),
+		ImapSecurity: imapSecurityToProto(s.IMAPSecurity),
+		SmtpHost:     s.SMTPHost,
+		SmtpPort:     portToProto(s.SMTPPort),
+		SmtpSecurity: smtpSecurityToProto(s.SMTPSecurity),
+		Username:     s.Username,
+		Provider:     providers[s.Provider],
+		Source:       serverSources[s.Source],
 	}
 }
 

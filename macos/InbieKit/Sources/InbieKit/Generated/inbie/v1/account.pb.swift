@@ -96,6 +96,67 @@ public nonisolated enum Inbie_V1_SmtpSecurity: SwiftProtobuf.Enum, Swift.CaseIte
 
 }
 
+/// AccountStatus is how an account's sync goes.
+public nonisolated enum Inbie_V1_AccountStatus: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unspecified // = 0
+
+  /// The sync connects or catches up with the server.
+  case syncing // = 1
+
+  /// The sync is up to date and waits for new mail.
+  case ok // = 2
+
+  /// The server refused the password. The sync waits for UpdateAccountPassword.
+  case authFailed // = 3
+
+  /// The sync cannot reach or talk to the server, and tries again.
+  case connectionError // = 4
+
+  /// The sync stopped until the person changes a setting on the server.
+  case paused // = 5
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .syncing
+    case 2: self = .ok
+    case 3: self = .authFailed
+    case 4: self = .connectionError
+    case 5: self = .paused
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .syncing: return 1
+    case .ok: return 2
+    case .authFailed: return 3
+    case .connectionError: return 4
+    case .paused: return 5
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Inbie_V1_AccountStatus] = [
+    .unspecified,
+    .syncing,
+    .ok,
+    .authFailed,
+    .connectionError,
+    .paused,
+  ]
+
+}
+
 /// Account is one IMAP login, and the SMTP server that sends its mail with the same
 /// username and password. Its ID is a decimal integer.
 public nonisolated struct Inbie_V1_Account: Sendable {
@@ -129,6 +190,11 @@ public nonisolated struct Inbie_V1_Account: Sendable {
   public var smtpPort: Int32 = 0
 
   public var smtpSecurity: Inbie_V1_SmtpSecurity = .unspecified
+
+  public var status: Inbie_V1_AccountStatus = .unspecified
+
+  /// What went wrong, in words for people; empty while the sync goes well.
+  public var statusMessage: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -232,6 +298,187 @@ public nonisolated struct Inbie_V1_RemoveAccountResponse: Sendable {
   public init() {}
 }
 
+public nonisolated struct Inbie_V1_DiscoverServersRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var email: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// DiscoverServersResponse is the servers of an address, and the username that signs in
+/// to both.
+public nonisolated struct Inbie_V1_DiscoverServersResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var imapHost: String = String()
+
+  public var imapPort: Int32 = 0
+
+  public var imapSecurity: Inbie_V1_ImapSecurity = .unspecified
+
+  public var smtpHost: String = String()
+
+  public var smtpPort: Int32 = 0
+
+  public var smtpSecurity: Inbie_V1_SmtpSecurity = .unspecified
+
+  public var username: String = String()
+
+  public var provider: Inbie_V1_DiscoverServersResponse.Provider = .unspecified
+
+  public var source: Inbie_V1_DiscoverServersResponse.Source = .unspecified
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  /// Provider is who runs the servers, so the app can say how to make an app password.
+  public nonisolated enum Provider: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+    case unspecified // = 0
+    case gmail // = 1
+    case icloud // = 2
+    case other // = 3
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .unspecified
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .unspecified
+      case 1: self = .gmail
+      case 2: self = .icloud
+      case 3: self = .other
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .unspecified: return 0
+      case .gmail: return 1
+      case .icloud: return 2
+      case .other: return 3
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [Inbie_V1_DiscoverServersResponse.Provider] = [
+      .unspecified,
+      .gmail,
+      .icloud,
+      .other,
+    ]
+
+  }
+
+  /// Source is where the servers were found.
+  public nonisolated enum Source: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+    case unspecified // = 0
+
+    /// The core's own table of providers.
+    case preset // = 1
+
+    /// The config file the domain serves.
+    case autoconfig // = 2
+
+    /// The shared database of providers.
+    case ispdb // = 3
+
+    /// The domain's SRV records.
+    case srv // = 4
+
+    /// The provider the domain's MX record names.
+    case mx // = 5
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .unspecified
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .unspecified
+      case 1: self = .preset
+      case 2: self = .autoconfig
+      case 3: self = .ispdb
+      case 4: self = .srv
+      case 5: self = .mx
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .unspecified: return 0
+      case .preset: return 1
+      case .autoconfig: return 2
+      case .ispdb: return 3
+      case .srv: return 4
+      case .mx: return 5
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [Inbie_V1_DiscoverServersResponse.Source] = [
+      .unspecified,
+      .preset,
+      .autoconfig,
+      .ispdb,
+      .srv,
+      .mx,
+    ]
+
+  }
+
+  public init() {}
+}
+
+public nonisolated struct Inbie_V1_UpdateAccountPasswordRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var id: String = String()
+
+  public var password: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Inbie_V1_UpdateAccountPasswordResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var account: Inbie_V1_Account {
+    get {_account ?? Inbie_V1_Account()}
+    set {_account = newValue}
+  }
+  /// Returns true if `account` has been explicitly set.
+  public var hasAccount: Bool {self._account != nil}
+  /// Clears the value of `account`. Subsequent reads from it will return its default value.
+  public mutating func clearAccount() {self._account = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _account: Inbie_V1_Account? = nil
+}
+
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
 
 fileprivate nonisolated let _protobuf_package = "inbie.v1"
@@ -244,9 +491,13 @@ nonisolated extension Inbie_V1_SmtpSecurity: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0SMTP_SECURITY_UNSPECIFIED\0\u{1}SMTP_SECURITY_TLS\0\u{1}SMTP_SECURITY_STARTTLS\0")
 }
 
+nonisolated extension Inbie_V1_AccountStatus: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ACCOUNT_STATUS_UNSPECIFIED\0\u{1}ACCOUNT_STATUS_SYNCING\0\u{1}ACCOUNT_STATUS_OK\0\u{1}ACCOUNT_STATUS_AUTH_FAILED\0\u{1}ACCOUNT_STATUS_CONNECTION_ERROR\0\u{1}ACCOUNT_STATUS_PAUSED\0")
+}
+
 nonisolated extension Inbie_V1_Account: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Account"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}email\0\u{3}imap_host\0\u{3}imap_port\0\u{3}imap_security\0\u{1}username\0\u{3}created_at\0\u{3}smtp_host\0\u{3}smtp_port\0\u{3}smtp_security\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}email\0\u{3}imap_host\0\u{3}imap_port\0\u{3}imap_security\0\u{1}username\0\u{3}created_at\0\u{3}smtp_host\0\u{3}smtp_port\0\u{3}smtp_security\0\u{1}status\0\u{3}status_message\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -264,6 +515,8 @@ nonisolated extension Inbie_V1_Account: SwiftProtobuf.Message, SwiftProtobuf._Me
       case 8: try { try decoder.decodeSingularStringField(value: &self.smtpHost) }()
       case 9: try { try decoder.decodeSingularInt32Field(value: &self.smtpPort) }()
       case 10: try { try decoder.decodeSingularEnumField(value: &self.smtpSecurity) }()
+      case 11: try { try decoder.decodeSingularEnumField(value: &self.status) }()
+      case 12: try { try decoder.decodeSingularStringField(value: &self.statusMessage) }()
       default: break
       }
     }
@@ -304,6 +557,12 @@ nonisolated extension Inbie_V1_Account: SwiftProtobuf.Message, SwiftProtobuf._Me
     if self.smtpSecurity != .unspecified {
       try visitor.visitSingularEnumField(value: self.smtpSecurity, fieldNumber: 10)
     }
+    if self.status != .unspecified {
+      try visitor.visitSingularEnumField(value: self.status, fieldNumber: 11)
+    }
+    if !self.statusMessage.isEmpty {
+      try visitor.visitSingularStringField(value: self.statusMessage, fieldNumber: 12)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -318,6 +577,8 @@ nonisolated extension Inbie_V1_Account: SwiftProtobuf.Message, SwiftProtobuf._Me
     if lhs.smtpHost != rhs.smtpHost {return false}
     if lhs.smtpPort != rhs.smtpPort {return false}
     if lhs.smtpSecurity != rhs.smtpSecurity {return false}
+    if lhs.status != rhs.status {return false}
+    if lhs.statusMessage != rhs.statusMessage {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -520,6 +781,183 @@ nonisolated extension Inbie_V1_RemoveAccountResponse: SwiftProtobuf.Message, Swi
   }
 
   public static func ==(lhs: Inbie_V1_RemoveAccountResponse, rhs: Inbie_V1_RemoveAccountResponse) -> Bool {
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_DiscoverServersRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DiscoverServersRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}email\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.email) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.email.isEmpty {
+      try visitor.visitSingularStringField(value: self.email, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_DiscoverServersRequest, rhs: Inbie_V1_DiscoverServersRequest) -> Bool {
+    if lhs.email != rhs.email {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_DiscoverServersResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DiscoverServersResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}imap_host\0\u{3}imap_port\0\u{3}imap_security\0\u{3}smtp_host\0\u{3}smtp_port\0\u{3}smtp_security\0\u{1}username\0\u{1}provider\0\u{1}source\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.imapHost) }()
+      case 2: try { try decoder.decodeSingularInt32Field(value: &self.imapPort) }()
+      case 3: try { try decoder.decodeSingularEnumField(value: &self.imapSecurity) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.smtpHost) }()
+      case 5: try { try decoder.decodeSingularInt32Field(value: &self.smtpPort) }()
+      case 6: try { try decoder.decodeSingularEnumField(value: &self.smtpSecurity) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.username) }()
+      case 8: try { try decoder.decodeSingularEnumField(value: &self.provider) }()
+      case 9: try { try decoder.decodeSingularEnumField(value: &self.source) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.imapHost.isEmpty {
+      try visitor.visitSingularStringField(value: self.imapHost, fieldNumber: 1)
+    }
+    if self.imapPort != 0 {
+      try visitor.visitSingularInt32Field(value: self.imapPort, fieldNumber: 2)
+    }
+    if self.imapSecurity != .unspecified {
+      try visitor.visitSingularEnumField(value: self.imapSecurity, fieldNumber: 3)
+    }
+    if !self.smtpHost.isEmpty {
+      try visitor.visitSingularStringField(value: self.smtpHost, fieldNumber: 4)
+    }
+    if self.smtpPort != 0 {
+      try visitor.visitSingularInt32Field(value: self.smtpPort, fieldNumber: 5)
+    }
+    if self.smtpSecurity != .unspecified {
+      try visitor.visitSingularEnumField(value: self.smtpSecurity, fieldNumber: 6)
+    }
+    if !self.username.isEmpty {
+      try visitor.visitSingularStringField(value: self.username, fieldNumber: 7)
+    }
+    if self.provider != .unspecified {
+      try visitor.visitSingularEnumField(value: self.provider, fieldNumber: 8)
+    }
+    if self.source != .unspecified {
+      try visitor.visitSingularEnumField(value: self.source, fieldNumber: 9)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_DiscoverServersResponse, rhs: Inbie_V1_DiscoverServersResponse) -> Bool {
+    if lhs.imapHost != rhs.imapHost {return false}
+    if lhs.imapPort != rhs.imapPort {return false}
+    if lhs.imapSecurity != rhs.imapSecurity {return false}
+    if lhs.smtpHost != rhs.smtpHost {return false}
+    if lhs.smtpPort != rhs.smtpPort {return false}
+    if lhs.smtpSecurity != rhs.smtpSecurity {return false}
+    if lhs.username != rhs.username {return false}
+    if lhs.provider != rhs.provider {return false}
+    if lhs.source != rhs.source {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_DiscoverServersResponse.Provider: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0PROVIDER_UNSPECIFIED\0\u{1}PROVIDER_GMAIL\0\u{1}PROVIDER_ICLOUD\0\u{1}PROVIDER_OTHER\0")
+}
+
+nonisolated extension Inbie_V1_DiscoverServersResponse.Source: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0SOURCE_UNSPECIFIED\0\u{1}SOURCE_PRESET\0\u{1}SOURCE_AUTOCONFIG\0\u{1}SOURCE_ISPDB\0\u{1}SOURCE_SRV\0\u{1}SOURCE_MX\0")
+}
+
+nonisolated extension Inbie_V1_UpdateAccountPasswordRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".UpdateAccountPasswordRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}password\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.password) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    }
+    if !self.password.isEmpty {
+      try visitor.visitSingularStringField(value: self.password, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_UpdateAccountPasswordRequest, rhs: Inbie_V1_UpdateAccountPasswordRequest) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.password != rhs.password {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_UpdateAccountPasswordResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".UpdateAccountPasswordResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}account\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._account) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._account {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_UpdateAccountPasswordResponse, rhs: Inbie_V1_UpdateAccountPasswordResponse) -> Bool {
+    if lhs._account != rhs._account {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

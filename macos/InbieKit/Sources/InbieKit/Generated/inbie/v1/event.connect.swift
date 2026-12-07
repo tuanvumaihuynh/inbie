@@ -14,8 +14,8 @@ public protocol Inbie_V1_EventServiceClientInterface: Sendable {
     /// StreamEvents sends the current state first, then the latest state after the config
     /// loads. A client that reads slower than the loads come skips to the newest state, so it
     /// may miss a load, such as a broken file fixed before it reads. It also sends each
-    /// account's sync progress, and the threads sync changed. A slow client gets the latest
-    /// progress of each account and every changed thread once.
+    /// account's sync progress and status, and the threads sync changed. A slow client gets
+    /// the latest progress and status of each account and every changed thread once.
     @available(iOS 13, *)
     func `streamEvents`(headers: Connect.Headers) -> any Connect.ServerOnlyAsyncStreamInterface<Inbie_V1_StreamEventsRequest, Inbie_V1_StreamEventsResponse>
 }

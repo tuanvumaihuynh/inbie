@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
 
 	"github.com/tuanvumaihuynh/inbie/internal/api"
+	"github.com/tuanvumaihuynh/inbie/internal/autoconfig"
 	"github.com/tuanvumaihuynh/inbie/internal/build"
 	"github.com/tuanvumaihuynh/inbie/internal/config"
 	"github.com/tuanvumaihuynh/inbie/internal/imap"
@@ -152,6 +155,7 @@ func runServer(ctx context.Context, root *rootOptions, opts serverRunOptions) (e
 		accountKeychain,
 		imapDialer,
 		smtpDialer,
+		autoconfig.New(&http.Client{CheckRedirect: autoconfig.HTTPSOnlyRedirect}, net.DefaultResolver),
 		syncService,
 	)
 

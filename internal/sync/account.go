@@ -13,6 +13,7 @@ import (
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/imap"
+	"github.com/tuanvumaihuynh/inbie/internal/keychain"
 	"github.com/tuanvumaihuynh/inbie/internal/mime"
 	"github.com/tuanvumaihuynh/inbie/internal/service/account"
 )
@@ -51,6 +52,9 @@ type accountSync struct {
 	changesWaiting chan struct{}
 	// outboxWanted holds a value when a message may be due.
 	outboxWanted chan struct{}
+	// restartWanted holds a value when the header loop should connect again without
+	// waiting.
+	restartWanted chan struct{}
 
 	// The state of the header loop's current connection.
 	gmail bool
@@ -81,6 +85,7 @@ func newAccountSync(s *Service, a domain.Account, cancel context.CancelFunc) *ac
 		bodiesWanted:   make(chan struct{}, 1),
 		changesWaiting: make(chan struct{}, 1),
 		outboxWanted:   make(chan struct{}, 1),
+		restartWanted:  make(chan struct{}, 1),
 		counts:         map[domain.MailboxID]mailboxCount{},
 	}
 }
@@ -89,6 +94,16 @@ func (a *accountSync) wake() {
 	select {
 	case a.changesWaiting <- struct{}{}:
 	default:
+	}
+}
+
+// restart makes each loop that waits after a failure try again now.
+func (a *accountSync) restart() {
+	for _, wanted := range []chan struct{}{a.restartWanted, a.bodiesWanted, a.outboxWanted} {
+		select {
+		case wanted <- struct{}{}:
+		default:
+		}
 	}
 }
 
@@ -123,12 +138,16 @@ func (a *accountSync) runHeaders(ctx context.Context) {
 			a.logger.WarnContext(ctx, "account sync paused", slog.String("reason", pause.reason))
 			wait = a.s.cfg.MaxRetryDelay
 		} else {
+			problem, authFailed := a.describeError(err)
 			a.s.updateStatus(a.account.ID, func(st *accountStatus) {
 				st.connected = false
+				st.paused = ""
 				st.connectErr = err.Error()
+				st.problem = problem
+				st.authFailed = authFailed
 			})
 
-			if _, ok := errors.AsType[*imap.LoginError](err); ok {
+			if authFailed {
 				wait = a.s.cfg.MaxRetryDelay
 			} else {
 				delay = min(delay*2, a.s.cfg.MaxRetryDelay)
@@ -143,9 +162,26 @@ func (a *accountSync) runHeaders(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-a.restartWanted:
+			delay = a.s.cfg.MinRetryDelay
 		case <-time.After(wait):
 		}
 	}
+}
+
+// describeError says in plain words why the header loop failed, and whether the server
+// refused the password or the keychain has none.
+func (a *accountSync) describeError(err error) (string, bool) {
+	if errors.Is(err, keychain.ErrNotFound) {
+		return "Inbie has no password for this account. Sign in again.", true
+	}
+
+	failure, ok := account.DescribeLoginError(err, a.account.Provider(), a.account.IMAPHost)
+	if !ok {
+		return fmt.Sprintf("Inbie lost the connection to %s and will try again.", a.account.IMAPHost), false
+	}
+
+	return failure.Message, failure.Kind == account.LoginFailureRefused
 }
 
 // syncHeaders connects, then syncs and waits for changes until an error. It reports
@@ -183,8 +219,16 @@ func (a *accountSync) syncHeaders(ctx context.Context) (bool, error) {
 			a.s.updateStatus(a.account.ID, func(st *accountStatus) {
 				st.connected = true
 				st.connectErr = ""
+				st.problem = ""
+				st.authFailed = false
 				st.paused = ""
 			})
+
+			// The password works, so a restart asked for before is done.
+			select {
+			case <-a.restartWanted:
+			default:
+			}
 		}
 
 		more, err := a.syncMailboxes(ctx, client, mailboxes, targets)

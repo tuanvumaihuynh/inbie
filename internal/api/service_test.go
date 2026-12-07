@@ -47,15 +47,22 @@ type testCore struct {
 
 // memoryAccountService keeps accounts in memory and checks no login.
 type memoryAccountService struct {
+	api.AccountService
+
 	mu       sync.Mutex
 	accounts []domain.Account
 }
 
-func (s *memoryAccountService) ListAccounts(context.Context) ([]domain.Account, error) {
+func (s *memoryAccountService) ListAccounts(context.Context) ([]account.AccountWithStatus, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return slices.Clone(s.accounts), nil
+	res := make([]account.AccountWithStatus, len(s.accounts))
+	for i, a := range s.accounts {
+		res[i] = account.AccountWithStatus{Account: a, Status: domain.AccountStatus{AccountID: a.ID, State: domain.SyncStateOK}}
+	}
+
+	return res, nil
 }
 
 func (s *memoryAccountService) AddAccount(_ context.Context, params account.AddAccountParams) (domain.Account, error) {

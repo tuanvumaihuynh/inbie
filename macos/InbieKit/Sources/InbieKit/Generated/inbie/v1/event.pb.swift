@@ -69,6 +69,14 @@ public nonisolated struct Inbie_V1_StreamEventsResponse: Sendable {
     set {event = .outboxChanged(newValue)}
   }
 
+  public var accountStatusChanged: Inbie_V1_AccountStatusChanged {
+    get {
+      if case .accountStatusChanged(let v)? = event {return v}
+      return Inbie_V1_AccountStatusChanged()
+    }
+    set {event = .accountStatusChanged(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Event: Equatable, Sendable {
@@ -76,6 +84,7 @@ public nonisolated struct Inbie_V1_StreamEventsResponse: Sendable {
     case syncProgress(Inbie_V1_SyncProgress)
     case threadsChanged(Inbie_V1_ThreadsChanged)
     case outboxChanged(Inbie_V1_OutboxChanged)
+    case accountStatusChanged(Inbie_V1_AccountStatusChanged)
 
   }
 
@@ -166,6 +175,26 @@ public nonisolated struct Inbie_V1_SyncProgress: Sendable {
   public init() {}
 }
 
+/// AccountStatusChanged is an account's new status. Each account's status comes first when
+/// the stream starts.
+public nonisolated struct Inbie_V1_AccountStatusChanged: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// The account's ID, a decimal integer.
+  public var accountID: String = String()
+
+  public var status: Inbie_V1_AccountStatus = .unspecified
+
+  /// What went wrong, in words for people; empty while the sync goes well.
+  public var statusMessage: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 /// ThreadsChanged names threads whose messages sync added, changed or removed, or whose
 /// bodies a server search downloaded, so the app reloads the ones it shows, and runs a
 /// search again when it shows one. A thread may be gone.
@@ -248,7 +277,7 @@ nonisolated extension Inbie_V1_StreamEventsRequest: SwiftProtobuf.Message, Swift
 
 nonisolated extension Inbie_V1_StreamEventsResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".StreamEventsResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}config_loaded\0\u{3}sync_progress\0\u{3}threads_changed\0\u{3}outbox_changed\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}config_loaded\0\u{3}sync_progress\0\u{3}threads_changed\0\u{3}outbox_changed\0\u{3}account_status_changed\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -308,6 +337,19 @@ nonisolated extension Inbie_V1_StreamEventsResponse: SwiftProtobuf.Message, Swif
           self.event = .outboxChanged(v)
         }
       }()
+      case 5: try {
+        var v: Inbie_V1_AccountStatusChanged?
+        var hadOneofValue = false
+        if let current = self.event {
+          hadOneofValue = true
+          if case .accountStatusChanged(let m) = current {v = m; self.event = nil}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.event = .accountStatusChanged(v)
+        }
+      }()
       default: break
       }
     }
@@ -334,6 +376,10 @@ nonisolated extension Inbie_V1_StreamEventsResponse: SwiftProtobuf.Message, Swif
     case .outboxChanged?: try {
       guard case .outboxChanged(let v)? = self.event else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    }()
+    case .accountStatusChanged?: try {
+      guard case .accountStatusChanged(let v)? = self.event else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
     }()
     case nil: break
     }
@@ -399,6 +445,46 @@ nonisolated extension Inbie_V1_SyncProgress: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Inbie_V1_SyncProgress.Phase: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0PHASE_UNSPECIFIED\0\u{1}PHASE_CONNECTING\0\u{1}PHASE_HEADERS\0\u{1}PHASE_BODIES\0\u{1}PHASE_IDLE\0\u{1}PHASE_PAUSED\0")
+}
+
+nonisolated extension Inbie_V1_AccountStatusChanged: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".AccountStatusChanged"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}account_id\0\u{1}status\0\u{3}status_message\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.accountID) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.status) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.statusMessage) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.accountID.isEmpty {
+      try visitor.visitSingularStringField(value: self.accountID, fieldNumber: 1)
+    }
+    if self.status != .unspecified {
+      try visitor.visitSingularEnumField(value: self.status, fieldNumber: 2)
+    }
+    if !self.statusMessage.isEmpty {
+      try visitor.visitSingularStringField(value: self.statusMessage, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_AccountStatusChanged, rhs: Inbie_V1_AccountStatusChanged) -> Bool {
+    if lhs.accountID != rhs.accountID {return false}
+    if lhs.status != rhs.status {return false}
+    if lhs.statusMessage != rhs.statusMessage {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
 }
 
 nonisolated extension Inbie_V1_ThreadsChanged: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

@@ -7,11 +7,19 @@ import "google/protobuf/timestamp.proto";
 service AccountService {
   rpc ListAccounts(ListAccountsRequest) returns (ListAccountsResponse);
   // AddAccount logs in to IMAP and SMTP before it saves anything, so a wrong password
-  // fails with INVALID_ARGUMENT. A Gmail address with no IMAP or SMTP host gets Gmail's
-  // servers.
+  // fails with INVALID_ARGUMENT. With no IMAP host it finds the servers first, as
+  // DiscoverServers does, and fails as it does when none are found.
   rpc AddAccount(AddAccountRequest) returns (AddAccountResponse);
   // RemoveAccount deletes the account, its mail, and its password.
   rpc RemoveAccount(RemoveAccountRequest) returns (RemoveAccountResponse);
+  // DiscoverServers finds the IMAP and SMTP servers of an email address. It fails with
+  // NOT_FOUND when it finds none, and FAILED_PRECONDITION when the servers only take Sign
+  // in with Microsoft.
+  rpc DiscoverServers(DiscoverServersRequest) returns (DiscoverServersResponse);
+  // UpdateAccountPassword logs in with the new password, saves it only when the login
+  // works, and connects the account's sync again. A wrong password fails with
+  // INVALID_ARGUMENT.
+  rpc UpdateAccountPassword(UpdateAccountPasswordRequest) returns (UpdateAccountPasswordResponse);
 }
 
 enum ImapSecurity {
@@ -24,6 +32,21 @@ enum SmtpSecurity {
   SMTP_SECURITY_UNSPECIFIED = 0;
   SMTP_SECURITY_TLS = 1;
   SMTP_SECURITY_STARTTLS = 2;
+}
+
+// AccountStatus is how an account's sync goes.
+enum AccountStatus {
+  ACCOUNT_STATUS_UNSPECIFIED = 0;
+  // The sync connects or catches up with the server.
+  ACCOUNT_STATUS_SYNCING = 1;
+  // The sync is up to date and waits for new mail.
+  ACCOUNT_STATUS_OK = 2;
+  // The server refused the password. The sync waits for UpdateAccountPassword.
+  ACCOUNT_STATUS_AUTH_FAILED = 3;
+  // The sync cannot reach or talk to the server, and tries again.
+  ACCOUNT_STATUS_CONNECTION_ERROR = 4;
+  // The sync stopped until the person changes a setting on the server.
+  ACCOUNT_STATUS_PAUSED = 5;
 }
 
 // Account is one IMAP login, and the SMTP server that sends its mail with the same
@@ -39,6 +62,9 @@ message Account {
   string smtp_host = 8;
   int32 smtp_port = 9;
   SmtpSecurity smtp_security = 10;
+  AccountStatus status = 11;
+  // What went wrong, in words for people; empty while the sync goes well.
+  string status_message = 12;
 }
 
 message ListAccountsRequest {}
@@ -70,3 +96,53 @@ message RemoveAccountRequest {
 }
 
 message RemoveAccountResponse {}
+
+message DiscoverServersRequest {
+  string email = 1;
+}
+
+// DiscoverServersResponse is the servers of an address, and the username that signs in
+// to both.
+message DiscoverServersResponse {
+  // Provider is who runs the servers, so the app can say how to make an app password.
+  enum Provider {
+    PROVIDER_UNSPECIFIED = 0;
+    PROVIDER_GMAIL = 1;
+    PROVIDER_ICLOUD = 2;
+    PROVIDER_OTHER = 3;
+  }
+
+  // Source is where the servers were found.
+  enum Source {
+    SOURCE_UNSPECIFIED = 0;
+    // The core's own table of providers.
+    SOURCE_PRESET = 1;
+    // The config file the domain serves.
+    SOURCE_AUTOCONFIG = 2;
+    // The shared database of providers.
+    SOURCE_ISPDB = 3;
+    // The domain's SRV records.
+    SOURCE_SRV = 4;
+    // The provider the domain's MX record names.
+    SOURCE_MX = 5;
+  }
+
+  string imap_host = 1;
+  int32 imap_port = 2;
+  ImapSecurity imap_security = 3;
+  string smtp_host = 4;
+  int32 smtp_port = 5;
+  SmtpSecurity smtp_security = 6;
+  string username = 7;
+  Provider provider = 8;
+  Source source = 9;
+}
+
+message UpdateAccountPasswordRequest {
+  string id = 1;
+  string password = 2;
+}
+
+message UpdateAccountPasswordResponse {
+  Account account = 1;
+}
