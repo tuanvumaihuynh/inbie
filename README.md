@@ -58,4 +58,4 @@ See the [developer guide](contribute/developer-guide.md).
 
 ## License
 
-Inbie is distributed under the [GNU Affero General Public License v3.0](LICENSE).
+Inbie is distributed under the [Apache License 2.0](LICENSE).
