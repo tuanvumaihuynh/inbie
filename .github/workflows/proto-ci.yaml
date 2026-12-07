@@ -29,7 +29,7 @@ env:
 jobs:
   buf:
     name: Buf Lint and Format
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, macOS, ARM64, inbie]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -47,7 +47,7 @@ jobs:
 
   generate:
     name: Code Gen Check (buf)
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, macOS, ARM64, inbie]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -64,7 +64,7 @@ jobs:
 
   go:
     name: Go Build
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, macOS, ARM64, inbie]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
