@@ -125,6 +125,25 @@ func TestSetThreadsJunk(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrNoJunkMailbox)
 }
 
+func TestSaveMailboxMessagesSkipsMailAPendingMoveTakesOut(t *testing.T) {
+	f := newChangeFixture(t, domain.MailboxRoleInbox, domain.MailboxRoleJunk)
+	inbox := f.boxes[domain.MailboxRoleInbox]
+	id := f.add(t, domain.MailboxRoleInbox, 5)
+
+	// A sync listed UID 5 as new mail, then the person marked it junk before the sync
+	// stored it.
+	_, err := f.messages.SetThreadsJunk(t.Context(), []domain.ThreadID{f.thread.ID}, true)
+	require.NoError(t, err)
+
+	inbox.UIDNext = 6
+	_, err = f.messages.SaveMailboxMessages(t.Context(), inbox, []domain.LocatedMessage{{UID: 5, Message: f.testMessage("Invoice", testTime(5))}})
+	require.NoError(t, err)
+
+	assert.Empty(t, f.matches(t, domain.SearchFilter{Role: new(domain.MailboxRoleInbox)}), "junk stays out of the inbox")
+	assert.Equal(t, []domain.MessageID{id}, f.matches(t, domain.SearchFilter{Role: new(domain.MailboxRoleJunk)}))
+	assert.Len(t, f.locations(t, id), 1)
+}
+
 func TestGmailMoveToLabel(t *testing.T) {
 	f := newChangeFixture(t, domain.MailboxRoleAll, domain.MailboxRoleTrash, domain.MailboxRoleJunk)
 	all, junk := f.boxes[domain.MailboxRoleAll], f.boxes[domain.MailboxRoleJunk]
