@@ -14,9 +14,8 @@ struct MailCommands: Commands {
         let cannotReply = target?.canReply != true || content.isShowingSheet
 
         CommandGroup(replacing: .newItem) {
-            Button("New Message", action: newMessage)
+            Button("New Message", action: model.openCompose)
                 .keyboardShortcut("n")
-                .disabled(content.isShowingSheet)
         }
 
         CommandMenu("Mailbox") {
@@ -109,12 +108,6 @@ struct MailCommands: Commands {
                 .keyboardShortcut("c", modifiers: [.shift, .command])
                 .disabled(target == nil)
         }
-    }
-
-    private func newMessage() {
-        // The sheet belongs to the main window, which may be closed or behind Settings.
-        openWindow(id: "main")
-        model.openCompose()
     }
 
     private func newSpace() {

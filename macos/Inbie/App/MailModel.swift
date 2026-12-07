@@ -1,3 +1,4 @@
+import InbieCompose
 import InbieMail
 import Observation
 import SwiftUI
@@ -53,8 +54,9 @@ final class MailModel {
     private(set) var outbox: [OutboxMessage] = []
     /// True while a send is taken back, so no sheet opens where its message has to come back.
     var isTakingBackSend = false
-    var replyDraft: ReplyDraft?
-    var composeDraft: ComposeDraft?
+    /// The messages open in compose windows.
+    var composeSessions: [ComposeSession.ID: ComposeSession] = [:]
+    @ObservationIgnored var openComposeWindow: OpenWindowAction?
     var newSpaceDraft: NewSpaceDraft?
     /// Grows when the list should take the keyboard back.
     var listFocusRequests = 0
@@ -62,14 +64,7 @@ final class MailModel {
     /// The main window's, so Edit > Undo takes back mail actions.
     @ObservationIgnored weak var undoManager: UndoManager?
 
-    private var openedThreadID: MailThread.ID? {
-        didSet {
-            // Leaving a thread discards the reply being written to it.
-            if openedThreadID != oldValue {
-                replyDraft = nil
-            }
-        }
-    }
+    private var openedThreadID: MailThread.ID?
     // A thread the person opened stays under the Unread filter, although opening it marks it seen.
     private var keepsOpenedThread = false
     @ObservationIgnored private var latestReload = 0
@@ -152,7 +147,7 @@ final class MailModel {
 
     /// The main window takes one sheet at a time.
     var isShowingSheet: Bool {
-        composeDraft != nil || newSpaceDraft != nil || isTakingBackSend
+        newSpaceDraft != nil || isTakingBackSend
     }
 
     var tabLabels: [MailLabel] {
