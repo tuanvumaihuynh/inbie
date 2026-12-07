@@ -819,6 +819,12 @@ func (w *localWrite) unjunk(ctx context.Context, a *writeAccount, m *writeMessag
 		return nil
 	}
 
+	// Gmail takes the inbox label off mail in spam, whatever the last sync saw, so the
+	// server is told even when the label is still here.
+	if slices.Contains(m.labelRoles, domain.MailboxRoleInbox) {
+		return w.putValueChange(ctx, m, domain.ChangeKindInbox, true)
+	}
+
 	return w.setInbox(ctx, m, true)
 }
 

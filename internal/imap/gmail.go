@@ -2,6 +2,7 @@ package imap
 
 import (
 	"encoding/base64"
+	"encoding/binary"
 	"fmt"
 	"math"
 	"slices"
@@ -142,7 +143,7 @@ func decodeModifiedUTF7(s string) (string, bool) {
 
 		units := make([]uint16, len(raw)/2)
 		for j := range units {
-			units[j] = uint16(raw[2*j])<<8 | uint16(raw[2*j+1])
+			units[j] = binary.BigEndian.Uint16(raw[2*j:])
 		}
 
 		b.WriteString(string(utf16.Decode(units)))
@@ -162,9 +163,9 @@ func encodeModifiedUTF7(s string) string {
 		}
 
 		units := utf16.Encode(pending)
-		raw := make([]byte, 2*len(units))
-		for i, u := range units {
-			raw[2*i], raw[2*i+1] = byte(u>>8), byte(u)
+		raw := make([]byte, 0, 2*len(units))
+		for _, u := range units {
+			raw = binary.BigEndian.AppendUint16(raw, u)
 		}
 
 		b.WriteString("&" + modifiedBase64.EncodeToString(raw) + "-")

@@ -40,7 +40,10 @@ func (c attachmentCache) messageDir(accountID domain.AccountID, messageID domain
 func (c attachmentCache) deleteMessages(accountID domain.AccountID, ids []domain.MessageID) {
 	for _, id := range ids {
 		if err := os.RemoveAll(c.messageDir(accountID, id)); err != nil {
-			c.logger.Warn("delete cached attachments failed", slog.Int64("message_id", int64(id)), slog.Any("error", err))
+			c.logger.Warn("delete cached attachments failed",
+				slog.Int64("message_id", int64(id)),
+				slog.Any("error", err),
+			)
 		}
 	}
 }
@@ -64,7 +67,10 @@ func (c attachmentCache) deleteAccountsExcept(kept map[domain.AccountID]bool) {
 		}
 
 		if err := os.RemoveAll(filepath.Join(c.dir, entry.Name())); err != nil {
-			c.logger.Warn("delete cached attachments failed", slog.Int64("account_id", id), slog.Any("error", err))
+			c.logger.Warn("delete cached attachments failed",
+				slog.Int64("account_id", id),
+				slog.Any("error", err),
+			)
 		}
 	}
 }
