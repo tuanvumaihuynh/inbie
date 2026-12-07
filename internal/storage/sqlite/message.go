@@ -1196,3 +1196,38 @@ func int64s[T ~int64](values []T) []int64 {
 
 	return out
 }
+
+// ListReceivedAddresses returns up to limit addresses mail was received at, the one with
+// the most mail first. Sent mail has no receiving address of its own, so it is left out.
+func (s *MessageStore) ListReceivedAddresses(ctx context.Context, limit int) ([]domain.ReceivedAddress, error) {
+	rows, err := s.queries.MessageAddressListDeliveredTo(ctx, s.db.reader, int64(limit))
+	if err != nil {
+		return nil, fmt.Errorf("list delivered-to addresses: %w", err)
+	}
+
+	addresses := make([]domain.ReceivedAddress, len(rows))
+	for i, row := range rows {
+		addresses[i] = domain.ReceivedAddress{
+			Email:          row.Email,
+			MessageCount:   int(row.MessageCount),
+			LastReceivedAt: time.Time(row.ReceivedAt),
+		}
+	}
+
+	return addresses, nil
+}
+
+// GetLatestReceivingAccountID returns the account that most recently received mail at
+// email, outside sent mail. It returns domain.ErrNoMailReceivedAt when none did.
+func (s *MessageStore) GetLatestReceivingAccountID(ctx context.Context, email string) (domain.AccountID, error) {
+	id, err := s.queries.MessageAddressGetLatestDeliveredToAccount(ctx, s.db.reader, strings.ToLower(strings.TrimSpace(email)))
+	if err != nil {
+		if isNoRowsError(err) {
+			return 0, domain.ErrNoMailReceivedAt
+		}
+
+		return 0, fmt.Errorf("get latest delivered-to account: %w", err)
+	}
+
+	return domain.AccountID(id), nil
+}

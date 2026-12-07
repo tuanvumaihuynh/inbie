@@ -561,3 +561,146 @@ func TestListRecentSubjects(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, subjects)
 }
+
+// spaceFixture holds mail received at Space addresses, each message in a thread of its
+// own: work is hello@app1.com and *@app2.com except me@app2.com, personal is
+// me@app2.com.
+type spaceFixture struct {
+	fixture
+	work, personal                       domain.DeliveredToFilter
+	hello, x, me, other, none, sent, bin domain.MessageID
+	threads                              map[domain.MessageID]domain.ThreadID
+}
+
+func newSpaceFixture(t *testing.T) spaceFixture {
+	t.Helper()
+
+	f := spaceFixture{
+		fixture:  newFixture(t),
+		work:     domain.DeliveredToFilter{Addresses: []string{"hello@app1.com"}, Domains: []string{"app2.com"}, Except: []string{"me@app2.com"}},
+		personal: domain.DeliveredToFilter{Addresses: []string{"me@app2.com"}},
+		threads:  map[domain.MessageID]domain.ThreadID{},
+	}
+
+	create := func(minutes int, deliveredTo string, roles ...domain.MailboxRole) domain.MessageID {
+		thread := domain.Thread{AccountID: f.account.ID}
+		var err error
+		thread.ID, err = f.messages.CreateThread(t.Context(), thread)
+		require.NoError(t, err)
+
+		message := f.testMessage("space mail", testTime(minutes))
+		message.ThreadID = thread.ID
+		message.LabelRoles = roles
+		if deliveredTo != "" {
+			message.Addresses = append(message.Addresses, domain.Address{Kind: domain.AddressKindDeliveredTo, Email: deliveredTo})
+		}
+
+		id := f.createMessage(t, message)
+		f.threads[id] = thread.ID
+
+		return id
+	}
+	inbox, sent, trash := domain.MailboxRoleInbox, domain.MailboxRoleSent, domain.MailboxRoleTrash
+	f.hello = create(0, "hello@app1.com", inbox)
+	f.x = create(1, "x@app2.com", inbox)
+	f.me = create(2, "me@app2.com", inbox)
+	f.other = create(3, "x@sub.app2.com", inbox)
+	f.none = create(4, "", inbox)
+	f.sent = create(5, "y@app2.com", sent)
+	f.bin = create(6, "z@app2.com", inbox, trash)
+	create(7, "x@appx2.com", inbox)
+
+	return f
+}
+
+func TestSearchMessagesByDeliveredTo(t *testing.T) {
+	for _, tt := range []struct {
+		name           string
+		sparseRoleSize int
+	}{
+		{name: "roles read whole", sparseRoleSize: 10_000},
+		{name: "roles checked per message", sparseRoleSize: 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			sqlite.SetSparseRoleSize(t, tt.sparseRoleSize)
+			testSearchMessagesByDeliveredTo(t)
+		})
+	}
+}
+
+func testSearchMessagesByDeliveredTo(t *testing.T) {
+	f := newSpaceFixture(t)
+	inbox := domain.MailboxRoleInbox
+
+	drivers := []struct {
+		name   string
+		filter domain.SearchFilter
+	}{
+		{name: "messages"},
+		{name: "words", filter: domain.SearchFilter{Words: []string{"space"}}},
+		{name: "from address", filter: domain.SearchFilter{From: []string{"lena@nordicstudio.co"}}},
+		{name: "to address", filter: domain.SearchFilter{To: []string{"me@stint.dev"}}},
+	}
+
+	tests := []struct {
+		name   string
+		filter domain.SearchFilter
+		want   []domain.MessageID
+	}{
+		{name: "work inbox", filter: domain.SearchFilter{Role: &inbox, DeliveredTo: &f.work}, want: []domain.MessageID{f.x, f.hello}},
+		{name: "personal inbox", filter: domain.SearchFilter{Role: &inbox, DeliveredTo: &f.personal}, want: []domain.MessageID{f.me}},
+		{name: "work anywhere", filter: domain.SearchFilter{Anywhere: true, DeliveredTo: &f.work}, want: []domain.MessageID{f.bin, f.sent, f.x, f.hello}},
+		{name: "work in the trash", filter: domain.SearchFilter{Role: new(domain.MailboxRoleTrash), DeliveredTo: &f.work}, want: []domain.MessageID{f.bin}},
+		{name: "a wildcard in a domain is plain text", filter: domain.SearchFilter{DeliveredTo: &domain.DeliveredToFilter{Domains: []string{"app_2.com"}}}, want: []domain.MessageID{}},
+		{name: "covers nothing", filter: domain.SearchFilter{DeliveredTo: &domain.DeliveredToFilter{}}, want: []domain.MessageID{}},
+	}
+
+	for _, tt := range tests {
+		for _, driver := range drivers {
+			t.Run(tt.name+"/"+driver.name, func(t *testing.T) {
+				filter := tt.filter
+				filter.Words, filter.From, filter.To, filter.Limit = driver.filter.Words, driver.filter.From, driver.filter.To, 50
+
+				got, err := f.search.SearchMessages(t.Context(), filter)
+				require.NoError(t, err)
+				require.Equal(t, tt.want, matchIDs(got))
+			})
+		}
+
+		t.Run(tt.name+"/threads", func(t *testing.T) {
+			filter := tt.filter
+			filter.Limit = 50
+			for _, id := range []domain.MessageID{f.hello, f.x, f.me, f.sent, f.bin} {
+				filter.ThreadIDs = append(filter.ThreadIDs, f.threads[id])
+			}
+
+			got, err := f.search.SearchMessages(t.Context(), filter)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, matchIDs(got))
+		})
+	}
+
+	got, err := f.search.SearchMessages(t.Context(), domain.SearchFilter{To: []string{"x@app2.com"}, Role: &inbox, DeliveredTo: &f.personal, Limit: 50})
+	require.NoError(t, err)
+	require.Empty(t, got, "an address that drives the query still has to be the Space's")
+}
+
+func TestCountUnreadThreadsByDeliveredTo(t *testing.T) {
+	f := newSpaceFixture(t)
+	inbox := domain.MailboxRoleInbox
+
+	count := func(filter domain.SearchFilter) int {
+		n, err := f.search.CountUnreadThreads(t.Context(), filter)
+		require.NoError(t, err)
+
+		return n
+	}
+
+	require.Equal(t, 2, count(domain.SearchFilter{Role: &inbox, DeliveredTo: &f.work}))
+	require.Equal(t, 1, count(domain.SearchFilter{Role: &inbox, DeliveredTo: &f.personal}))
+	require.Equal(t, 6, count(domain.SearchFilter{Role: &inbox}), "All Inboxes counts the Spaces' mail and the rest")
+
+	_, err := f.messages.SetThreadsSeen(t.Context(), []domain.ThreadID{f.threads[f.x]}, true)
+	require.NoError(t, err)
+	require.Equal(t, 1, count(domain.SearchFilter{Role: &inbox, DeliveredTo: &f.work}))
+}

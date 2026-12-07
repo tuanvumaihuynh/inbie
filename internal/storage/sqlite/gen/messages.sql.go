@@ -303,6 +303,31 @@ func (q *Queries) MessageAddressCreate(ctx context.Context, db DBTX, arg Message
 	return err
 }
 
+const messageAddressGetLatestDeliveredToAccount = `-- name: MessageAddressGetLatestDeliveredToAccount :one
+SELECT m.account_id
+FROM message_addresses a
+JOIN messages m ON m.rowid = a.message_rowid
+WHERE a.email = ?1
+  AND a.kind = 'delivered_to'
+  AND NOT EXISTS (SELECT 1 FROM message_label_roles r WHERE r.message_rowid = a.message_rowid AND r.role = 'sent')
+  AND NOT EXISTS (
+      SELECT 1
+      FROM locations l
+      JOIN mailboxes mb ON mb.id = l.mailbox_id
+      WHERE l.message_rowid = a.message_rowid
+        AND mb.role = 'sent'
+  )
+ORDER BY a.message_rowid DESC
+LIMIT 1
+`
+
+func (q *Queries) MessageAddressGetLatestDeliveredToAccount(ctx context.Context, db DBTX, email string) (int64, error) {
+	row := db.QueryRowContext(ctx, messageAddressGetLatestDeliveredToAccount, email)
+	var account_id int64
+	err := row.Scan(&account_id)
+	return account_id, err
+}
+
 const messageAddressGetLatestName = `-- name: MessageAddressGetLatestName :one
 SELECT name
 FROM message_addresses
@@ -385,6 +410,57 @@ func (q *Queries) MessageAddressListByThread(ctx context.Context, db DBTX, threa
 			&i.Email,
 			&i.Name,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const messageAddressListDeliveredTo = `-- name: MessageAddressListDeliveredTo :many
+SELECT a.email, a.message_count, m.received_at
+FROM (
+    SELECT d.email, CAST(count(*) AS INTEGER) AS message_count, max(d.message_rowid) AS last_rowid
+    FROM message_addresses d
+    WHERE d.kind = 'delivered_to'
+      AND NOT EXISTS (SELECT 1 FROM message_label_roles r WHERE r.message_rowid = d.message_rowid AND r.role = 'sent')
+      AND NOT EXISTS (
+          SELECT 1
+          FROM locations l
+          JOIN mailboxes mb ON mb.id = l.mailbox_id
+          WHERE l.message_rowid = d.message_rowid
+            AND mb.role = 'sent'
+      )
+    GROUP BY d.email
+    ORDER BY message_count DESC, d.email
+    LIMIT ?1
+) a
+JOIN messages m ON m.rowid = a.last_rowid
+ORDER BY a.message_count DESC, a.email
+`
+
+type MessageAddressListDeliveredToRow struct {
+	Email        string
+	MessageCount int64
+	ReceivedAt   sqltype.Time
+}
+
+func (q *Queries) MessageAddressListDeliveredTo(ctx context.Context, db DBTX, limit int64) ([]MessageAddressListDeliveredToRow, error) {
+	rows, err := db.QueryContext(ctx, messageAddressListDeliveredTo, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MessageAddressListDeliveredToRow{}
+	for rows.Next() {
+		var i MessageAddressListDeliveredToRow
+		if err := rows.Scan(&i.Email, &i.MessageCount, &i.ReceivedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
