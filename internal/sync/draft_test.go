@@ -220,7 +220,7 @@ func TestGmailDraftFoundLateKeepsItsID(t *testing.T) {
 
 		since := g.currentModSeq()
 		g.add("INBOX", 99, 99)
-		require.Eventually(t, func() bool { return h.mailbox(t, "[Gmail]/All Mail").HighestModSeq >= since }, waitFor, 10*time.Millisecond)
+		require.Eventually(t, func() bool { return h.mailbox(t, "[Gmail]/All Mail").HighestModSeq > since }, waitFor, 10*time.Millisecond)
 	}
 	waitRound()
 	assert.Equal(t, 1, h.count(t, `SELECT count(*) FROM locations WHERE message_rowid = ? AND uid < 0`, id), "listed until the copy is found")
