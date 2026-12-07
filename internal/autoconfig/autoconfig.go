@@ -58,6 +58,23 @@ type Finder struct {
 	resolver   Resolver
 }
 
+// HTTPSOnlyRedirect refuses a redirect away from HTTPS, so a config file is never read
+// over plain HTTP. Set it as the CheckRedirect of the Finder's http.Client.
+func HTTPSOnlyRedirect(req *http.Request, via []*http.Request) error {
+	if req.URL.Scheme != "https" {
+		return fmt.Errorf("redirect to %s refused: only https is followed", req.URL.Scheme)
+	}
+
+	if len(via) >= maxRedirects {
+		return fmt.Errorf("stopped after %d redirects", maxRedirects)
+	}
+
+	return nil
+}
+
+// maxRedirects is the limit net/http applies by default.
+const maxRedirects = 10
+
 // New creates a Finder.
 func New(httpClient HTTPClient, resolver Resolver) *Finder {
 	return &Finder{
@@ -85,7 +102,7 @@ func parseAddress(email string) (address, error) {
 	local, domainPart, _ := strings.Cut(email, "@")
 	domainPart = strings.ToLower(domainPart)
 	if !domainPattern.MatchString(domainPart) {
-		return address{}, fmt.Errorf("email %q has a domain servers cannot be looked up for", email)
+		return address{}, fmt.Errorf("email %q has a domain servers cannot be looked up for: %w", email, ErrNotFound)
 	}
 
 	return address{email: email, local: local, domain: domainPart}, nil
@@ -105,7 +122,7 @@ type lookupResult struct {
 func (f *Finder) FindServers(ctx context.Context, email string) (domain.MailServers, error) {
 	addr, err := parseAddress(email)
 	if err != nil {
-		return domain.MailServers{}, err
+		return domain.MailServers{}, fmt.Errorf("parse address: %w", err)
 	}
 
 	if servers, ok := presetServers(addr, domain.ServerSourcePreset); ok {
@@ -229,7 +246,7 @@ func (f *Finder) lookupSRVPair(ctx context.Context, domainName, tlsService, star
 
 	host, port, err = f.lookupSRVRecord(ctx, startTLSService, domainName)
 	if err != nil {
-		return "", 0, false, err
+		return "", 0, false, fmt.Errorf("lookup %s or %s: %w", tlsService, startTLSService, err)
 	}
 
 	return host, port, false, nil
@@ -246,8 +263,9 @@ func (f *Finder) lookupSRVRecord(ctx context.Context, service, domainName string
 
 	for _, record := range records {
 		host := strings.ToLower(strings.TrimSuffix(record.Target, "."))
-		// A target of "." says the domain does not offer the service.
-		if host == "" || record.Port == 0 {
+		// A target of "." says the domain does not offer the service. DNS answers are
+		// not authenticated, so a target outside the domain could take the password.
+		if host == "" || record.Port == 0 || (host != domainName && !strings.HasSuffix(host, "."+domainName)) {
 			continue
 		}
 

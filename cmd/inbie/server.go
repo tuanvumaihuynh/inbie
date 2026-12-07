@@ -155,7 +155,7 @@ func runServer(ctx context.Context, root *rootOptions, opts serverRunOptions) (e
 		accountKeychain,
 		imapDialer,
 		smtpDialer,
-		autoconfig.New(&http.Client{}, net.DefaultResolver),
+		autoconfig.New(&http.Client{CheckRedirect: autoconfig.HTTPSOnlyRedirect}, net.DefaultResolver),
 		syncService,
 	)
 

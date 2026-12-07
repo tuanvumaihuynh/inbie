@@ -597,12 +597,15 @@ func (s *Service) RestartAccount(id domain.AccountID) {
 		return
 	}
 
+	if st, ok := s.statuses[id]; ok && st.connected {
+		return
+	}
+
 	s.updateStatusLocked(id, func(st *accountStatus) {
-		if !st.connected {
-			st.connectErr = ""
-			st.problem = ""
-			st.authFailed = false
-		}
+		st.connectErr = ""
+		st.problem = ""
+		st.authFailed = false
+		st.paused = ""
 	})
 	a.restart()
 }

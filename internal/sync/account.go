@@ -141,6 +141,7 @@ func (a *accountSync) runHeaders(ctx context.Context) {
 			problem, authFailed := a.describeError(err)
 			a.s.updateStatus(a.account.ID, func(st *accountStatus) {
 				st.connected = false
+				st.paused = ""
 				st.connectErr = err.Error()
 				st.problem = problem
 				st.authFailed = authFailed

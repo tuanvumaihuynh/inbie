@@ -252,6 +252,33 @@ func TestFindSRV(t *testing.T) {
 	}, servers)
 }
 
+func TestFindSRVSkipsTargetsOutsideTheDomain(t *testing.T) {
+	resolver := &fakeResolver{srv: map[string][]*net.SRV{
+		"_imaps._tcp.stint.dev":       {{Target: "imap.attacker.dev.", Port: 993}},
+		"_submissions._tcp.stint.dev": {{Target: "smtp.attacker.dev.", Port: 465}},
+	}}
+
+	_, err := autoconfig.New(&fakeHTTP{}, resolver).FindServers(t.Context(), "ana@stint.dev")
+	require.ErrorIs(t, err, autoconfig.ErrNotFound)
+}
+
+func TestFindAddressWithUnsearchableDomain(t *testing.T) {
+	_, err := autoconfig.New(&fakeHTTP{}, &fakeResolver{}).FindServers(t.Context(), "ana@localhost")
+	require.ErrorIs(t, err, autoconfig.ErrNotFound)
+}
+
+func TestHTTPSOnlyRedirect(t *testing.T) {
+	via := []*http.Request{{}}
+
+	httpsReq, err := http.NewRequest(http.MethodGet, "https://autoconfig.stint.dev/", nil)
+	require.NoError(t, err)
+	require.NoError(t, autoconfig.HTTPSOnlyRedirect(httpsReq, via))
+
+	httpReq, err := http.NewRequest(http.MethodGet, "http://autoconfig.stint.dev/", nil)
+	require.NoError(t, err)
+	require.Error(t, autoconfig.HTTPSOnlyRedirect(httpReq, via))
+}
+
 func TestFindSRVNeedsSubmission(t *testing.T) {
 	resolver := &fakeResolver{srv: map[string][]*net.SRV{
 		"_imaps._tcp.stint.dev": {{Target: "mail.stint.dev.", Port: 993}},
