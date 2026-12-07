@@ -13,6 +13,8 @@ type UnreadCounts struct {
 	AllInboxes int
 	Flagged    int
 	Mailboxes  map[domain.MailboxRole]int
+	// Spaces counts the inbox mail of each Space, by ID.
+	Spaces map[string]int
 }
 
 // countedRoles are the mailbox roles GetUnreadCounts counts.
@@ -28,7 +30,7 @@ var countedRoles = []domain.MailboxRole{
 // GetUnreadCounts returns how many threads with unread mail each view holds, as
 // ListThreads with Unread set lists them.
 func (s *Service) GetUnreadCounts(ctx context.Context) (UnreadCounts, error) {
-	counts := UnreadCounts{Mailboxes: map[domain.MailboxRole]int{}}
+	counts := UnreadCounts{Mailboxes: map[domain.MailboxRole]int{}, Spaces: map[string]int{}}
 	for _, role := range countedRoles {
 		n, err := s.searchStore.CountUnreadThreads(ctx, domain.SearchFilter{Role: &role})
 		if err != nil {
@@ -46,6 +48,17 @@ func (s *Service) GetUnreadCounts(ctx context.Context) (UnreadCounts, error) {
 	}
 
 	counts.Flagged = n
+
+	cfg, _ := s.configService.Current()
+	for id := range cfg.Spaces {
+		spaceFilter, _ := cfg.SpaceFilter(id)
+		n, err := s.searchStore.CountUnreadThreads(ctx, domain.SearchFilter{Role: new(domain.MailboxRoleInbox), DeliveredTo: &spaceFilter})
+		if err != nil {
+			return UnreadCounts{}, fmt.Errorf("count unread threads of space %s: %w", id, err)
+		}
+
+		counts.Spaces[id] = n
+	}
 
 	return counts, nil
 }

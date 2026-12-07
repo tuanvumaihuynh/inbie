@@ -21,6 +21,8 @@ var (
 	ErrInvalidPageSize  = apperr.Invalid("page size must not be negative")
 	ErrInvalidPageToken = apperr.Invalid("page token is not valid")
 	ErrNoTrashMailbox   = apperr.FailedPrecondition("the account has no Trash mailbox to delete to")
+	ErrSpaceNotFound    = apperr.NotFound("space not found")
+	ErrInvalidLimit     = apperr.Invalid("limit must not be negative")
 )
 
 // The page sizes of ListThreads. A larger page size is cut to maxPageSize.
@@ -48,8 +50,8 @@ type SearchStore interface {
 	CountUnreadThreads(ctx context.Context, filter domain.SearchFilter) (int, error)
 }
 
-// MessageStore reads the threads, their messages, and the addresses mail was sent with,
-// and changes them locally until the sync sends the changes to the servers.
+// MessageStore reads the threads, their messages, and the addresses mail was sent with
+// and received at, and changes them locally until the sync sends the changes to the servers.
 type MessageStore interface {
 	ListThreadSummaries(ctx context.Context, ids []domain.MessageID, trash domain.TrashScope) ([]domain.ThreadSummary, error)
 	ListThreadMessages(ctx context.Context, id domain.ThreadID) ([]domain.ThreadMessage, error)
@@ -61,6 +63,8 @@ type MessageStore interface {
 	UndoMove(ctx context.Context, move domain.Move) (domain.LocalChange, error)
 	GetMessageByID(ctx context.Context, id domain.MessageID) (domain.Message, error)
 	GetMessageBody(ctx context.Context, id domain.MessageID) (domain.MessageBody, error)
+	ListReceivedAddresses(ctx context.Context, limit int) ([]domain.ReceivedAddress, error)
+	GetLatestReceivingAccountID(ctx context.Context, email string) (domain.AccountID, error)
 }
 
 // AccountStore lists the accounts mail is sent from.
@@ -75,7 +79,8 @@ type OutboxStore interface {
 	DeleteWaitingOutboxMessage(ctx context.Context, id domain.OutboxID) error
 }
 
-// ConfigService gives the settings of config.toml, such as the send delay.
+// ConfigService gives the settings of config.toml, such as the send delay and the
+// Spaces.
 type ConfigService interface {
 	Current() (config.Config, []config.Problem)
 }
@@ -130,11 +135,13 @@ func New(
 }
 
 // View is a list of the sidebar: mail with a mailbox role across accounts, such as All
-// Inboxes with the inbox role, or flagged mail. Mail in the trash is left out unless the
-// role is the trash.
+// Inboxes with the inbox role, flagged mail, or a Space's inbox mail. Mail in the trash
+// is left out unless the role is the trash.
 type View struct {
 	Role    *domain.MailboxRole
 	Flagged bool
+	// SpaceID keeps the mail of that Space, in the inbox unless Role says otherwise.
+	SpaceID string
 }
 
 // ListThreadsParams selects a page of threads. Query is what the person typed in the
@@ -171,8 +178,22 @@ func (s *Service) ListThreads(ctx context.Context, params ListThreadsParams) (Li
 	}
 
 	filter := ParseQuery(params.Query, s.location)
-	if filter.Role == nil && !filter.Anywhere && params.View.Role != nil {
-		filter.Role = new(*params.View.Role)
+	role := params.View.Role
+	if params.View.SpaceID != "" {
+		cfg, _ := s.configService.Current()
+		spaceFilter, ok := cfg.SpaceFilter(params.View.SpaceID)
+		if !ok {
+			return ListThreadsResult{}, ErrSpaceNotFound
+		}
+
+		filter.DeliveredTo = &spaceFilter
+		if role == nil {
+			role = new(domain.MailboxRoleInbox)
+		}
+	}
+
+	if filter.Role == nil && !filter.Anywhere && role != nil {
+		filter.Role = new(*role)
 	}
 
 	if params.View.Flagged {

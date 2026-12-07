@@ -270,6 +270,10 @@ func searchQuery(filter domain.SearchFilter, sparseRole *idRange) (string, []any
 		b.WriteString(" AND m.flagged")
 	}
 
+	if filter.DeliveredTo != nil {
+		args = writeDeliveredTo(&b, args, *filter.DeliveredTo)
+	}
+
 	switch {
 	case filter.Role == nil:
 	case sparseRole != nil:
@@ -319,6 +323,53 @@ func searchQuery(filter domain.SearchFilter, sparseRole *idRange) (string, []any
 	args = append(args, filter.Limit)
 
 	return b.String(), args
+}
+
+// writeDeliveredTo writes the condition that the message was received at an address
+// filter covers. Each message has at most one such address, read through the primary
+// key.
+func writeDeliveredTo(b *strings.Builder, args []any, filter domain.DeliveredToFilter) []any {
+	var covers []string
+	if len(filter.Addresses) > 0 {
+		covers = append(covers, "d.email IN ("+placeholders(len(filter.Addresses))+")")
+		for _, address := range filter.Addresses {
+			args = append(args, strings.ToLower(address))
+		}
+	}
+
+	if len(filter.Domains) > 0 {
+		var domains []string
+		for _, d := range filter.Domains {
+			domains = append(domains, `d.email LIKE ? ESCAPE '\'`)
+			args = append(args, "%@"+escapeLike(strings.ToLower(d)))
+		}
+
+		cond := "(" + strings.Join(domains, " OR ") + ")"
+		if len(filter.Except) > 0 {
+			cond = "(" + cond + " AND d.email NOT IN (" + placeholders(len(filter.Except)) + "))"
+			for _, address := range filter.Except {
+				args = append(args, strings.ToLower(address))
+			}
+		}
+
+		covers = append(covers, cond)
+	}
+
+	if len(covers) == 0 {
+		b.WriteString(" AND 0")
+
+		return args
+	}
+
+	b.WriteString(" AND EXISTS (SELECT 1 FROM message_addresses d WHERE d.message_rowid = m.rowid AND d.kind = 'delivered_to' AND (" +
+		strings.Join(covers, " OR ") + "))")
+
+	return args
+}
+
+// escapeLike escapes the wildcards of LIKE in s, for the escape character \.
+func escapeLike(s string) string {
+	return strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(s)
 }
 
 func columnTerm(cw domain.ColumnWord) string {
@@ -469,8 +520,8 @@ func (s *SearchStore) ListRecentSubjects(ctx context.Context, word string, limit
 }
 
 // CountUnreadThreads returns how many threads have an unread message that filter
-// selects. Only its role, flagged and anywhere parts count. Unread mail is little, so the
-// partial index of unread messages drives the count.
+// selects. Only its role, flagged, delivered-to and anywhere parts count. Unread mail is
+// little, so the partial index of unread messages drives the count.
 func (s *SearchStore) CountUnreadThreads(ctx context.Context, filter domain.SearchFilter) (int, error) {
 	var (
 		b    strings.Builder
@@ -479,6 +530,10 @@ func (s *SearchStore) CountUnreadThreads(ctx context.Context, filter domain.Sear
 	b.WriteString("SELECT count(DISTINCT m.thread_id) FROM messages m WHERE m.seen = 0")
 	if filter.Flagged {
 		b.WriteString(" AND m.flagged")
+	}
+
+	if filter.DeliveredTo != nil {
+		args = writeDeliveredTo(&b, args, *filter.DeliveredTo)
 	}
 
 	if filter.Role != nil {

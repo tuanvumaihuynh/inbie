@@ -26,6 +26,7 @@ var (
 	ErrLocationNotFound      = errors.New("no message at this mailbox and uid")
 	ErrLocationExists        = errors.New("mailbox and uid already hold a message")
 	ErrNoTrashMailbox        = errors.New("the account has no trash mailbox")
+	ErrNoMailReceivedAt      = errors.New("no mail was received at this address")
 )
 
 // The outcomes the outbox store reports.

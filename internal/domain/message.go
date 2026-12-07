@@ -213,6 +213,8 @@ type SearchFilter struct {
 	// in the trash is left out unless Role is trash or Anywhere is set.
 	Role     *MailboxRole
 	Anywhere bool
+	// DeliveredTo keeps mail received at an address it covers, such as a Space's.
+	DeliveredTo *DeliveredToFilter
 	// After keeps mail received at or after it, and Before mail received before it.
 	After  *time.Time
 	Before *time.Time
@@ -237,6 +239,22 @@ func (f SearchFilter) TrashScope() TrashScope {
 	default:
 		return TrashScopeOutside
 	}
+}
+
+// DeliveredToFilter covers the addresses in Addresses, and every address in one of
+// Domains except those in Except. Addresses and domains are lowercased.
+type DeliveredToFilter struct {
+	Addresses []string
+	Domains   []string
+	Except    []string
+}
+
+// ReceivedAddress is an address mail was received at: how many messages came to it, and
+// when the newest did.
+type ReceivedAddress struct {
+	Email          string
+	MessageCount   int
+	LastReceivedAt time.Time
 }
 
 // MessageMatch is a message a search found, and its thread.

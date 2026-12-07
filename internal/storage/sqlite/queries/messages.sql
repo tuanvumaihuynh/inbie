@@ -310,3 +310,41 @@ ORDER BY r.message_rowid, r.role;
 DELETE FROM message_label_roles
 WHERE message_rowid = @message_rowid
   AND role = @role;
+
+-- name: MessageAddressListDeliveredTo :many
+SELECT a.email, a.message_count, m.received_at
+FROM (
+    SELECT d.email, CAST(count(*) AS INTEGER) AS message_count, max(d.message_rowid) AS last_rowid
+    FROM message_addresses d
+    WHERE d.kind = 'delivered_to'
+      AND NOT EXISTS (SELECT 1 FROM message_label_roles r WHERE r.message_rowid = d.message_rowid AND r.role = 'sent')
+      AND NOT EXISTS (
+          SELECT 1
+          FROM locations l
+          JOIN mailboxes mb ON mb.id = l.mailbox_id
+          WHERE l.message_rowid = d.message_rowid
+            AND mb.role = 'sent'
+      )
+    GROUP BY d.email
+    ORDER BY message_count DESC, d.email
+    LIMIT @limit
+) a
+JOIN messages m ON m.rowid = a.last_rowid
+ORDER BY a.message_count DESC, a.email;
+
+-- name: MessageAddressGetLatestDeliveredToAccount :one
+SELECT m.account_id
+FROM message_addresses a
+JOIN messages m ON m.rowid = a.message_rowid
+WHERE a.email = @email
+  AND a.kind = 'delivered_to'
+  AND NOT EXISTS (SELECT 1 FROM message_label_roles r WHERE r.message_rowid = a.message_rowid AND r.role = 'sent')
+  AND NOT EXISTS (
+      SELECT 1
+      FROM locations l
+      JOIN mailboxes mb ON mb.id = l.mailbox_id
+      WHERE l.message_rowid = a.message_rowid
+        AND mb.role = 'sent'
+  )
+ORDER BY a.message_rowid DESC
+LIMIT 1;

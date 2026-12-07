@@ -24,6 +24,16 @@ type sendMessages struct {
 
 	messages map[domain.MessageID]domain.Message
 	bodies   map[domain.MessageID]domain.MessageBody
+	received map[string]domain.AccountID
+}
+
+func (f *sendMessages) GetLatestReceivingAccountID(_ context.Context, email string) (domain.AccountID, error) {
+	id, ok := f.received[email]
+	if !ok {
+		return 0, domain.ErrNoMailReceivedAt
+	}
+
+	return id, nil
 }
 
 func (f *sendMessages) GetMessageByID(_ context.Context, id domain.MessageID) (domain.Message, error) {
@@ -89,6 +99,7 @@ func (f *fakeConfig) Current() (config.Config, []config.Problem) {
 var sendNow = time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
 
 type sendFixture struct {
+	accounts *fakeAccounts
 	messages *sendMessages
 	outbox   *fakeOutbox
 	config   *fakeConfig
@@ -98,17 +109,21 @@ type sendFixture struct {
 
 func newSendFixture() *sendFixture {
 	f := &sendFixture{
-		messages: &sendMessages{messages: map[domain.MessageID]domain.Message{}, bodies: map[domain.MessageID]domain.MessageBody{}},
+		messages: &sendMessages{
+			messages: map[domain.MessageID]domain.Message{},
+			bodies:   map[domain.MessageID]domain.MessageBody{},
+			received: map[string]domain.AccountID{},
+		},
 		outbox:   &fakeOutbox{},
 		config:   &fakeConfig{},
 		sync:     &fakeSyncService{fetchErr: errors.New("offline")},
 	}
-	accounts := &fakeAccounts{accounts: []domain.Account{
+	f.accounts = &fakeAccounts{accounts: []domain.Account{
 		{ID: 1, Email: "ana@stint.dev", SMTPHost: "smtp.stint.dev", SMTPPort: 465, SMTPSecurity: domain.SMTPSecurityTLS},
 		{ID: 2, Email: "ana@old.dev"},
 		{ID: 3, Email: "cy@stint.dev", SMTPHost: "smtp.stint.dev", SMTPPort: 465, SMTPSecurity: domain.SMTPSecurityTLS},
 	}}
-	f.service = mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), nil, f.messages, accounts, f.outbox, f.config, f.sync)
+	f.service = mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), nil, f.messages, f.accounts, f.outbox, f.config, f.sync)
 	f.service.SetClock(func() time.Time { return sendNow }, time.UTC)
 
 	return f
@@ -295,40 +310,147 @@ func TestSendQuotesWithoutTheBodyWhenItCannotBeHad(t *testing.T) {
 	assert.Equal(t, "Yes.\r\n\r\nOn Mon, Nov 30, 2026 at 09:15, Bo <bo@stint.dev> wrote:\r\n>\r\n", parse(t, message.Raw).body)
 }
 
-func TestSendRefusesAliases(t *testing.T) {
+func TestSendPicksTheSendingAccount(t *testing.T) {
+	spaces := map[string]config.Space{
+		"work":     {ID: "work", Color: "blue", Aliases: []string{"hello@app1.com", "*@app2.com"}},
+		"personal": {ID: "personal", Color: "green", Aliases: []string{"me@app2.com", "*@old.dev"}},
+	}
+	to := []domain.Address{{Email: "bo@stint.dev"}}
+
 	tests := []struct {
-		name   string
-		params func(id domain.MessageID) mail.SendParams
+		name     string
+		params   func(earlier domain.MessageID) mail.SendParams
+		received map[string]domain.AccountID
+		accounts int
+		account  domain.AccountID
+		from     string
+		err      error
 	}{
 		{
-			name: "from an alias",
+			name: "a reply from the Space address it was delivered to",
+			params: func(id domain.MessageID) mail.SendParams {
+				return mail.SendParams{Kind: mail.SendKindReply, MessageID: &id, From: "Hello@App1.com", To: to}
+			},
+			account: 1,
+			from:    "hello@app1.com",
+		},
+		{
+			name: "a reply from the account's own address",
+			params: func(id domain.MessageID) mail.SendParams {
+				return mail.SendParams{Kind: mail.SendKindReply, MessageID: &id, From: "ana@stint.dev", To: to}
+			},
+			account: 1,
+			from:    "ana@stint.dev",
+		},
+		{
+			name: "a forward from another address a Space covers",
+			params: func(id domain.MessageID) mail.SendParams {
+				return mail.SendParams{Kind: mail.SendKindForward, MessageID: &id, From: "x@app2.com", To: to}
+			},
+			received: map[string]domain.AccountID{"x@app2.com": 3},
+			account:  1,
+			from:     "x@app2.com",
+		},
+		{
+			name: "a new message from an address that received mail",
 			params: func(domain.MessageID) mail.SendParams {
-				return mail.SendParams{Kind: mail.SendKindNew, From: "hello@stint.dev", To: []domain.Address{{Email: "bo@stint.dev"}}}
+				return mail.SendParams{Kind: mail.SendKindNew, From: "x@app2.com", To: to}
 			},
+			received: map[string]domain.AccountID{"x@app2.com": 3},
+			account:  3,
+			from:     "x@app2.com",
 		},
 		{
-			name: "a reply to mail that came to an alias",
-			params: func(id domain.MessageID) mail.SendParams {
-				return mail.SendParams{Kind: mail.SendKindReply, MessageID: &id, From: "ana@stint.dev", To: []domain.Address{{Email: "bo@stint.dev"}}}
+			name: "a new message from a Space address with one account",
+			params: func(domain.MessageID) mail.SendParams {
+				return mail.SendParams{Kind: mail.SendKindNew, From: "new@app2.com", To: to}
 			},
+			accounts: 1,
+			account:  1,
+			from:     "new@app2.com",
 		},
 		{
-			name: "a reply from another account",
-			params: func(id domain.MessageID) mail.SendParams {
-				return mail.SendParams{Kind: mail.SendKindReply, MessageID: &id, From: "cy@stint.dev", To: []domain.Address{{Email: "bo@stint.dev"}}}
+			name: "a new message from a Space address no account received mail at",
+			params: func(domain.MessageID) mail.SendParams {
+				return mail.SendParams{Kind: mail.SendKindNew, From: "new@app2.com", To: to}
 			},
+			err: mail.ErrNoAccountForAlias,
+		},
+		{
+			name: "a new message from an address no Space covers",
+			params: func(domain.MessageID) mail.SendParams {
+				return mail.SendParams{Kind: mail.SendKindNew, From: "hello@stint.dev", To: to}
+			},
+			received: map[string]domain.AccountID{"hello@stint.dev": 1},
+			err:      mail.ErrSendFromAlias,
+		},
+		{
+			name: "a reply from an address no Space covers",
+			params: func(id domain.MessageID) mail.SendParams {
+				return mail.SendParams{Kind: mail.SendKindReply, MessageID: &id, From: "hello@app3.com", To: to}
+			},
+			err: mail.ErrSendFromAlias,
+		},
+		{
+			name: "a From that is not a whole address",
+			params: func(domain.MessageID) mail.SendParams {
+				return mail.SendParams{Kind: mail.SendKindNew, From: "Hi <x@app2.com>", To: to}
+			},
+			received: map[string]domain.AccountID{"x@app2.com": 3},
+			err:      mail.ErrSendFromAlias,
+		},
+		{
+			name: "a reply from another account's own address",
+			params: func(id domain.MessageID) mail.SendParams {
+				return mail.SendParams{Kind: mail.SendKindReply, MessageID: &id, From: "cy@stint.dev", To: to}
+			},
+			err: mail.ErrSendFromOtherAccount,
+		},
+		{
+			name: "a new message through an account without SMTP",
+			params: func(domain.MessageID) mail.SendParams {
+				return mail.SendParams{Kind: mail.SendKindNew, From: "me@app2.com", To: to}
+			},
+			received: map[string]domain.AccountID{"me@app2.com": 2},
+			err:      mail.ErrNoSMTPServer,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newSendFixture()
-			id := f.earlier("hello@stint.dev")
+			f.config.cfg.Spaces = spaces
+			if tt.received != nil {
+				f.messages.received = tt.received
+			}
 
-			_, err := f.service.Send(t.Context(), tt.params(id))
-			require.ErrorIs(t, err, mail.ErrSendFromAlias)
-			assert.Empty(t, f.outbox.created)
-			assert.Empty(t, f.sync.outbox)
+			if tt.accounts > 0 {
+				f.accounts.accounts = f.accounts.accounts[:tt.accounts]
+			}
+
+			id := f.earlier("hello@app1.com")
+
+			message, err := f.service.Send(t.Context(), tt.params(id))
+			if tt.err != nil {
+				require.ErrorIs(t, err, tt.err)
+				assert.Empty(t, f.outbox.created)
+				assert.Empty(t, f.sync.outbox)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.account, message.AccountID)
+			assert.Equal(t, []domain.AccountID{tt.account}, f.sync.outbox)
+
+			accountEmail := map[domain.AccountID]string{1: "ana@stint.dev", 3: "cy@stint.dev"}[tt.account]
+			assert.Equal(t, accountEmail, message.From, "the envelope sender is the account's own address")
+
+			m := parse(t, message.Raw)
+			assert.Equal(t, "<"+tt.from+">", m.header.Get("From"))
+			msgID, err := m.header.MessageID()
+			require.NoError(t, err)
+			assert.True(t, strings.HasSuffix(msgID, "@stint.dev"), msgID)
 		})
 	}
 }

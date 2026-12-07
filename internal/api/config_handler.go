@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectproto"
 
 	"github.com/tuanvumaihuynh/inbie/internal/config"
 	inbiev1 "github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1"
@@ -102,9 +103,11 @@ func (h configHandler) DeleteGrant(ctx context.Context, req *inbiev1.DeleteGrant
 // writeError turns an error from a config write into what the client sees. An unexpected
 // error is logged here and reaches the client without its details.
 func (h configHandler) writeError(ctx context.Context, kind, id string, err error) error {
+	if invalidErr, ok := errors.AsType[*config.InvalidError](err); ok {
+		return invalidError(invalidErr)
+	}
+
 	switch {
-	case errors.Is(err, config.ErrInvalid):
-		return connect.NewError(connect.CodeInvalidArgument, err.Error())
 	case errors.Is(err, config.ErrTableNotFound):
 		return connect.NewError(connect.CodeNotFound, fmt.Sprintf("%s %q not found", kind, id))
 	case errors.Is(err, config.ErrNotEditable):
@@ -124,6 +127,19 @@ func (h configHandler) writeError(ctx context.Context, kind, id string, err erro
 	)
 
 	return connect.NewError(connect.CodeInternal, "write config failed")
+}
+
+// invalidError carries the first error's message alone, for the app to show as it is,
+// and every problem with its place in the file as details.
+func invalidError(err *config.InvalidError) error {
+	res := connect.NewError(connect.CodeInvalidArgument, err.Message())
+	for _, p := range problemsToProto(err.Problems) {
+		if detail, detailErr := connectproto.NewErrorDetail(p); detailErr == nil {
+			res = res.WithDetail(detail)
+		}
+	}
+
+	return res
 }
 
 func configToProto(cfg config.Config) *inbiev1.Config {

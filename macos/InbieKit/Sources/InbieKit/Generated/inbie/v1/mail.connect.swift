@@ -30,6 +30,11 @@ public protocol Inbie_V1_MailServiceClientInterface: Sendable {
     @available(iOS 13, *)
     func `getUnreadCounts`(request: Inbie_V1_GetUnreadCountsRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_GetUnreadCountsResponse>
 
+    /// ListReceivedAddresses returns the addresses mail was received at, the one with the
+    /// most mail first, each with the Space that holds its mail. Sent mail does not count.
+    @available(iOS 13, *)
+    func `listReceivedAddresses`(request: Inbie_V1_ListReceivedAddressesRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_ListReceivedAddressesResponse>
+
     /// SetSeen marks threads read or unread. Read covers every message of a thread; unread
     /// marks its newest received message.
     @available(iOS 13, *)
@@ -53,8 +58,13 @@ public protocol Inbie_V1_MailServiceClientInterface: Sendable {
     func `undo`(request: Inbie_V1_UndoRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_UndoResponse>
 
     /// Send puts a message in the outbox, where it waits for the send delay before it
-    /// leaves. It fails with FAILED_PRECONDITION when From is not an account's own address,
-    /// or when a reply answers mail that came to another address.
+    /// leaves. From is an account's own address or an address a Space covers. A reply or
+    /// a forward leaves through the account of the message it answers or passes on; a new
+    /// message from a Space's address leaves through the account that most recently
+    /// received mail at it, or the only account. The From header is that address and the
+    /// envelope sender the account's own. It fails with FAILED_PRECONDITION when From is
+    /// neither, when a reply or a forward is from another account's own address, or when
+    /// no account can be picked for a new message.
     @available(iOS 13, *)
     func `send`(request: Inbie_V1_SendRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_SendResponse>
 
@@ -90,6 +100,11 @@ public final class Inbie_V1_MailServiceClient: Inbie_V1_MailServiceClientInterfa
     @available(iOS 13, *)
     public func `getUnreadCounts`(request: Inbie_V1_GetUnreadCountsRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_GetUnreadCountsResponse> {
         return await self.client.unary(path: "/inbie.v1.MailService/GetUnreadCounts", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `listReceivedAddresses`(request: Inbie_V1_ListReceivedAddressesRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_ListReceivedAddressesResponse> {
+        return await self.client.unary(path: "/inbie.v1.MailService/ListReceivedAddresses", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
     @available(iOS 13, *)
@@ -133,6 +148,7 @@ public final class Inbie_V1_MailServiceClient: Inbie_V1_MailServiceClientInterfa
             public static let getThread = Connect.MethodSpec(name: "GetThread", service: "inbie.v1.MailService", type: .unary)
             public static let suggestSearch = Connect.MethodSpec(name: "SuggestSearch", service: "inbie.v1.MailService", type: .unary)
             public static let getUnreadCounts = Connect.MethodSpec(name: "GetUnreadCounts", service: "inbie.v1.MailService", type: .unary)
+            public static let listReceivedAddresses = Connect.MethodSpec(name: "ListReceivedAddresses", service: "inbie.v1.MailService", type: .unary)
             public static let setSeen = Connect.MethodSpec(name: "SetSeen", service: "inbie.v1.MailService", type: .unary)
             public static let setFlagged = Connect.MethodSpec(name: "SetFlagged", service: "inbie.v1.MailService", type: .unary)
             public static let archive = Connect.MethodSpec(name: "Archive", service: "inbie.v1.MailService", type: .unary)

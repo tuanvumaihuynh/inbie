@@ -189,7 +189,7 @@ func (x SendRequest_Kind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SendRequest_Kind.Descriptor instead.
 func (SendRequest_Kind) EnumDescriptor() ([]byte, []int) {
-	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{27, 0}
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{31, 0}
 }
 
 // View is a list of the sidebar. Mail in the trash is left out, except in the trash's
@@ -201,6 +201,7 @@ type View struct {
 	//	*View_AllInboxes_
 	//	*View_MailboxRole
 	//	*View_Flagged_
+	//	*View_SpaceId
 	Kind          isView_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -270,6 +271,15 @@ func (x *View) GetFlagged() *View_Flagged {
 	return nil
 }
 
+func (x *View) GetSpaceId() string {
+	if x != nil {
+		if x, ok := x.Kind.(*View_SpaceId); ok {
+			return x.SpaceId
+		}
+	}
+	return ""
+}
+
 type isView_Kind interface {
 	isView_Kind()
 }
@@ -287,11 +297,18 @@ type View_Flagged_ struct {
 	Flagged *View_Flagged `protobuf:"bytes,3,opt,name=flagged,proto3,oneof"`
 }
 
+type View_SpaceId struct {
+	// The inbox mail of the Space with this ID. An unknown ID fails with NOT_FOUND.
+	SpaceId string `protobuf:"bytes,4,opt,name=space_id,json=spaceId,proto3,oneof"`
+}
+
 func (*View_AllInboxes_) isView_Kind() {}
 
 func (*View_MailboxRole) isView_Kind() {}
 
 func (*View_Flagged_) isView_Kind() {}
+
+func (*View_SpaceId) isView_Kind() {}
 
 type ListThreadsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1187,7 +1204,9 @@ type GetUnreadCountsResponse struct {
 	AllInboxes int32                  `protobuf:"varint,1,opt,name=all_inboxes,json=allInboxes,proto3" json:"all_inboxes,omitempty"`
 	Flagged    int32                  `protobuf:"varint,2,opt,name=flagged,proto3" json:"flagged,omitempty"`
 	// One count for each mailbox role.
-	Mailboxes     []*MailboxCount `protobuf:"bytes,3,rep,name=mailboxes,proto3" json:"mailboxes,omitempty"`
+	Mailboxes []*MailboxCount `protobuf:"bytes,3,rep,name=mailboxes,proto3" json:"mailboxes,omitempty"`
+	// One count for each Space, sorted by ID.
+	Spaces        []*SpaceCount `protobuf:"bytes,4,rep,name=spaces,proto3" json:"spaces,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1239,6 +1258,13 @@ func (x *GetUnreadCountsResponse) GetFlagged() int32 {
 func (x *GetUnreadCountsResponse) GetMailboxes() []*MailboxCount {
 	if x != nil {
 		return x.Mailboxes
+	}
+	return nil
+}
+
+func (x *GetUnreadCountsResponse) GetSpaces() []*SpaceCount {
+	if x != nil {
+		return x.Spaces
 	}
 	return nil
 }
@@ -1295,6 +1321,217 @@ func (x *MailboxCount) GetUnread() int32 {
 	return 0
 }
 
+type SpaceCount struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SpaceId       string                 `protobuf:"bytes,1,opt,name=space_id,json=spaceId,proto3" json:"space_id,omitempty"`
+	Unread        int32                  `protobuf:"varint,2,opt,name=unread,proto3" json:"unread,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SpaceCount) Reset() {
+	*x = SpaceCount{}
+	mi := &file_inbie_v1_mail_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SpaceCount) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SpaceCount) ProtoMessage() {}
+
+func (x *SpaceCount) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_mail_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SpaceCount.ProtoReflect.Descriptor instead.
+func (*SpaceCount) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *SpaceCount) GetSpaceId() string {
+	if x != nil {
+		return x.SpaceId
+	}
+	return ""
+}
+
+func (x *SpaceCount) GetUnread() int32 {
+	if x != nil {
+		return x.Unread
+	}
+	return 0
+}
+
+type ListReceivedAddressesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 50 when 0; a larger limit than 200 is cut to 200.
+	Limit         int32 `protobuf:"varint,1,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListReceivedAddressesRequest) Reset() {
+	*x = ListReceivedAddressesRequest{}
+	mi := &file_inbie_v1_mail_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListReceivedAddressesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListReceivedAddressesRequest) ProtoMessage() {}
+
+func (x *ListReceivedAddressesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_mail_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListReceivedAddressesRequest.ProtoReflect.Descriptor instead.
+func (*ListReceivedAddressesRequest) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *ListReceivedAddressesRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+type ListReceivedAddressesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Addresses     []*ReceivedAddress     `protobuf:"bytes,1,rep,name=addresses,proto3" json:"addresses,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListReceivedAddressesResponse) Reset() {
+	*x = ListReceivedAddressesResponse{}
+	mi := &file_inbie_v1_mail_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListReceivedAddressesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListReceivedAddressesResponse) ProtoMessage() {}
+
+func (x *ListReceivedAddressesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_mail_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListReceivedAddressesResponse.ProtoReflect.Descriptor instead.
+func (*ListReceivedAddressesResponse) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *ListReceivedAddressesResponse) GetAddresses() []*ReceivedAddress {
+	if x != nil {
+		return x.Addresses
+	}
+	return nil
+}
+
+// ReceivedAddress is an address mail was received at.
+type ReceivedAddress struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Email          string                 `protobuf:"bytes,1,opt,name=email,proto3" json:"email,omitempty"`
+	MessageCount   int32                  `protobuf:"varint,2,opt,name=message_count,json=messageCount,proto3" json:"message_count,omitempty"`
+	LastReceivedAt *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=last_received_at,json=lastReceivedAt,proto3" json:"last_received_at,omitempty"`
+	// The Space that holds the mail received at the address; empty when none does.
+	SpaceId       string `protobuf:"bytes,4,opt,name=space_id,json=spaceId,proto3" json:"space_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReceivedAddress) Reset() {
+	*x = ReceivedAddress{}
+	mi := &file_inbie_v1_mail_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReceivedAddress) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReceivedAddress) ProtoMessage() {}
+
+func (x *ReceivedAddress) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_mail_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReceivedAddress.ProtoReflect.Descriptor instead.
+func (*ReceivedAddress) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *ReceivedAddress) GetEmail() string {
+	if x != nil {
+		return x.Email
+	}
+	return ""
+}
+
+func (x *ReceivedAddress) GetMessageCount() int32 {
+	if x != nil {
+		return x.MessageCount
+	}
+	return 0
+}
+
+func (x *ReceivedAddress) GetLastReceivedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastReceivedAt
+	}
+	return nil
+}
+
+func (x *ReceivedAddress) GetSpaceId() string {
+	if x != nil {
+		return x.SpaceId
+	}
+	return ""
+}
+
 type SetSeenRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ThreadIds     []string               `protobuf:"bytes,1,rep,name=thread_ids,json=threadIds,proto3" json:"thread_ids,omitempty"`
@@ -1305,7 +1542,7 @@ type SetSeenRequest struct {
 
 func (x *SetSeenRequest) Reset() {
 	*x = SetSeenRequest{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[15]
+	mi := &file_inbie_v1_mail_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1317,7 +1554,7 @@ func (x *SetSeenRequest) String() string {
 func (*SetSeenRequest) ProtoMessage() {}
 
 func (x *SetSeenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[15]
+	mi := &file_inbie_v1_mail_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1330,7 +1567,7 @@ func (x *SetSeenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSeenRequest.ProtoReflect.Descriptor instead.
 func (*SetSeenRequest) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{15}
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *SetSeenRequest) GetThreadIds() []string {
@@ -1355,7 +1592,7 @@ type SetSeenResponse struct {
 
 func (x *SetSeenResponse) Reset() {
 	*x = SetSeenResponse{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[16]
+	mi := &file_inbie_v1_mail_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1367,7 +1604,7 @@ func (x *SetSeenResponse) String() string {
 func (*SetSeenResponse) ProtoMessage() {}
 
 func (x *SetSeenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[16]
+	mi := &file_inbie_v1_mail_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1380,7 +1617,7 @@ func (x *SetSeenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSeenResponse.ProtoReflect.Descriptor instead.
 func (*SetSeenResponse) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{16}
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{20}
 }
 
 type SetFlaggedRequest struct {
@@ -1393,7 +1630,7 @@ type SetFlaggedRequest struct {
 
 func (x *SetFlaggedRequest) Reset() {
 	*x = SetFlaggedRequest{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[17]
+	mi := &file_inbie_v1_mail_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1405,7 +1642,7 @@ func (x *SetFlaggedRequest) String() string {
 func (*SetFlaggedRequest) ProtoMessage() {}
 
 func (x *SetFlaggedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[17]
+	mi := &file_inbie_v1_mail_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1418,7 +1655,7 @@ func (x *SetFlaggedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetFlaggedRequest.ProtoReflect.Descriptor instead.
 func (*SetFlaggedRequest) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{17}
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *SetFlaggedRequest) GetThreadIds() []string {
@@ -1443,7 +1680,7 @@ type SetFlaggedResponse struct {
 
 func (x *SetFlaggedResponse) Reset() {
 	*x = SetFlaggedResponse{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[18]
+	mi := &file_inbie_v1_mail_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1455,7 +1692,7 @@ func (x *SetFlaggedResponse) String() string {
 func (*SetFlaggedResponse) ProtoMessage() {}
 
 func (x *SetFlaggedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[18]
+	mi := &file_inbie_v1_mail_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1468,7 +1705,7 @@ func (x *SetFlaggedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetFlaggedResponse.ProtoReflect.Descriptor instead.
 func (*SetFlaggedResponse) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{18}
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{22}
 }
 
 type ArchiveRequest struct {
@@ -1480,7 +1717,7 @@ type ArchiveRequest struct {
 
 func (x *ArchiveRequest) Reset() {
 	*x = ArchiveRequest{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[19]
+	mi := &file_inbie_v1_mail_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1492,7 +1729,7 @@ func (x *ArchiveRequest) String() string {
 func (*ArchiveRequest) ProtoMessage() {}
 
 func (x *ArchiveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[19]
+	mi := &file_inbie_v1_mail_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1505,7 +1742,7 @@ func (x *ArchiveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchiveRequest.ProtoReflect.Descriptor instead.
 func (*ArchiveRequest) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{19}
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ArchiveRequest) GetThreadIds() []string {
@@ -1524,7 +1761,7 @@ type ArchiveResponse struct {
 
 func (x *ArchiveResponse) Reset() {
 	*x = ArchiveResponse{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[20]
+	mi := &file_inbie_v1_mail_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1536,7 +1773,7 @@ func (x *ArchiveResponse) String() string {
 func (*ArchiveResponse) ProtoMessage() {}
 
 func (x *ArchiveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[20]
+	mi := &file_inbie_v1_mail_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1549,7 +1786,7 @@ func (x *ArchiveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchiveResponse.ProtoReflect.Descriptor instead.
 func (*ArchiveResponse) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{20}
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ArchiveResponse) GetMove() *Move {
@@ -1568,7 +1805,7 @@ type DeleteRequest struct {
 
 func (x *DeleteRequest) Reset() {
 	*x = DeleteRequest{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[21]
+	mi := &file_inbie_v1_mail_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1580,7 +1817,7 @@ func (x *DeleteRequest) String() string {
 func (*DeleteRequest) ProtoMessage() {}
 
 func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[21]
+	mi := &file_inbie_v1_mail_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1593,7 +1830,7 @@ func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRequest.ProtoReflect.Descriptor instead.
 func (*DeleteRequest) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{21}
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *DeleteRequest) GetThreadIds() []string {
@@ -1612,7 +1849,7 @@ type DeleteResponse struct {
 
 func (x *DeleteResponse) Reset() {
 	*x = DeleteResponse{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[22]
+	mi := &file_inbie_v1_mail_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1624,7 +1861,7 @@ func (x *DeleteResponse) String() string {
 func (*DeleteResponse) ProtoMessage() {}
 
 func (x *DeleteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[22]
+	mi := &file_inbie_v1_mail_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1637,7 +1874,7 @@ func (x *DeleteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteResponse.ProtoReflect.Descriptor instead.
 func (*DeleteResponse) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{22}
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *DeleteResponse) GetMove() *Move {
@@ -1657,7 +1894,7 @@ type Move struct {
 
 func (x *Move) Reset() {
 	*x = Move{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[23]
+	mi := &file_inbie_v1_mail_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1669,7 +1906,7 @@ func (x *Move) String() string {
 func (*Move) ProtoMessage() {}
 
 func (x *Move) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[23]
+	mi := &file_inbie_v1_mail_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1682,7 +1919,7 @@ func (x *Move) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Move.ProtoReflect.Descriptor instead.
 func (*Move) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{23}
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *Move) GetMessages() []*MovedMessage {
@@ -1707,7 +1944,7 @@ type MovedMessage struct {
 
 func (x *MovedMessage) Reset() {
 	*x = MovedMessage{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[24]
+	mi := &file_inbie_v1_mail_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1719,7 +1956,7 @@ func (x *MovedMessage) String() string {
 func (*MovedMessage) ProtoMessage() {}
 
 func (x *MovedMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[24]
+	mi := &file_inbie_v1_mail_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1732,7 +1969,7 @@ func (x *MovedMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MovedMessage.ProtoReflect.Descriptor instead.
 func (*MovedMessage) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{24}
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *MovedMessage) GetMessageId() string {
@@ -1765,7 +2002,7 @@ type UndoRequest struct {
 
 func (x *UndoRequest) Reset() {
 	*x = UndoRequest{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[25]
+	mi := &file_inbie_v1_mail_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1777,7 +2014,7 @@ func (x *UndoRequest) String() string {
 func (*UndoRequest) ProtoMessage() {}
 
 func (x *UndoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[25]
+	mi := &file_inbie_v1_mail_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1790,7 +2027,7 @@ func (x *UndoRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UndoRequest.ProtoReflect.Descriptor instead.
 func (*UndoRequest) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{25}
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *UndoRequest) GetMove() *Move {
@@ -1808,7 +2045,7 @@ type UndoResponse struct {
 
 func (x *UndoResponse) Reset() {
 	*x = UndoResponse{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[26]
+	mi := &file_inbie_v1_mail_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1820,7 +2057,7 @@ func (x *UndoResponse) String() string {
 func (*UndoResponse) ProtoMessage() {}
 
 func (x *UndoResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[26]
+	mi := &file_inbie_v1_mail_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1833,7 +2070,7 @@ func (x *UndoResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UndoResponse.ProtoReflect.Descriptor instead.
 func (*UndoResponse) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{26}
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{30}
 }
 
 type SendRequest struct {
@@ -1841,7 +2078,7 @@ type SendRequest struct {
 	Kind  SendRequest_Kind       `protobuf:"varint,1,opt,name=kind,proto3,enum=inbie.v1.SendRequest_Kind" json:"kind,omitempty"`
 	// The message a reply answers or a forward passes on; empty for a new message.
 	MessageId string `protobuf:"bytes,2,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
-	// An account's own address.
+	// An account's own address, or an address a Space covers.
 	From string     `protobuf:"bytes,3,opt,name=from,proto3" json:"from,omitempty"`
 	To   []*Address `protobuf:"bytes,4,rep,name=to,proto3" json:"to,omitempty"`
 	Cc   []*Address `protobuf:"bytes,5,rep,name=cc,proto3" json:"cc,omitempty"`
@@ -1856,7 +2093,7 @@ type SendRequest struct {
 
 func (x *SendRequest) Reset() {
 	*x = SendRequest{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[27]
+	mi := &file_inbie_v1_mail_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1868,7 +2105,7 @@ func (x *SendRequest) String() string {
 func (*SendRequest) ProtoMessage() {}
 
 func (x *SendRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[27]
+	mi := &file_inbie_v1_mail_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1881,7 +2118,7 @@ func (x *SendRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendRequest.ProtoReflect.Descriptor instead.
 func (*SendRequest) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{27}
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *SendRequest) GetKind() SendRequest_Kind {
@@ -1949,7 +2186,7 @@ type SendResponse struct {
 
 func (x *SendResponse) Reset() {
 	*x = SendResponse{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[28]
+	mi := &file_inbie_v1_mail_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1961,7 +2198,7 @@ func (x *SendResponse) String() string {
 func (*SendResponse) ProtoMessage() {}
 
 func (x *SendResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[28]
+	mi := &file_inbie_v1_mail_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1974,7 +2211,7 @@ func (x *SendResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendResponse.ProtoReflect.Descriptor instead.
 func (*SendResponse) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{28}
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *SendResponse) GetMessage() *OutboxMessage {
@@ -1993,7 +2230,7 @@ type CancelSendRequest struct {
 
 func (x *CancelSendRequest) Reset() {
 	*x = CancelSendRequest{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[29]
+	mi := &file_inbie_v1_mail_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2005,7 +2242,7 @@ func (x *CancelSendRequest) String() string {
 func (*CancelSendRequest) ProtoMessage() {}
 
 func (x *CancelSendRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[29]
+	mi := &file_inbie_v1_mail_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2018,7 +2255,7 @@ func (x *CancelSendRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelSendRequest.ProtoReflect.Descriptor instead.
 func (*CancelSendRequest) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{29}
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *CancelSendRequest) GetId() string {
@@ -2036,7 +2273,7 @@ type CancelSendResponse struct {
 
 func (x *CancelSendResponse) Reset() {
 	*x = CancelSendResponse{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[30]
+	mi := &file_inbie_v1_mail_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2048,7 +2285,7 @@ func (x *CancelSendResponse) String() string {
 func (*CancelSendResponse) ProtoMessage() {}
 
 func (x *CancelSendResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[30]
+	mi := &file_inbie_v1_mail_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2061,7 +2298,7 @@ func (x *CancelSendResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelSendResponse.ProtoReflect.Descriptor instead.
 func (*CancelSendResponse) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{30}
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{34}
 }
 
 // OutboxMessage is a message waiting to leave. Its ID is a decimal integer.
@@ -2084,7 +2321,7 @@ type OutboxMessage struct {
 
 func (x *OutboxMessage) Reset() {
 	*x = OutboxMessage{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[31]
+	mi := &file_inbie_v1_mail_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2096,7 +2333,7 @@ func (x *OutboxMessage) String() string {
 func (*OutboxMessage) ProtoMessage() {}
 
 func (x *OutboxMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[31]
+	mi := &file_inbie_v1_mail_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2109,7 +2346,7 @@ func (x *OutboxMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutboxMessage.ProtoReflect.Descriptor instead.
 func (*OutboxMessage) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{31}
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *OutboxMessage) GetId() string {
@@ -2170,7 +2407,7 @@ type View_AllInboxes struct {
 
 func (x *View_AllInboxes) Reset() {
 	*x = View_AllInboxes{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[32]
+	mi := &file_inbie_v1_mail_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2182,7 +2419,7 @@ func (x *View_AllInboxes) String() string {
 func (*View_AllInboxes) ProtoMessage() {}
 
 func (x *View_AllInboxes) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[32]
+	mi := &file_inbie_v1_mail_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2207,7 +2444,7 @@ type View_Flagged struct {
 
 func (x *View_Flagged) Reset() {
 	*x = View_Flagged{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[33]
+	mi := &file_inbie_v1_mail_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2219,7 +2456,7 @@ func (x *View_Flagged) String() string {
 func (*View_Flagged) ProtoMessage() {}
 
 func (x *View_Flagged) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[33]
+	mi := &file_inbie_v1_mail_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2239,12 +2476,13 @@ var File_inbie_v1_mail_proto protoreflect.FileDescriptor
 
 const file_inbie_v1_mail_proto_rawDesc = "" +
 	"\n" +
-	"\x13inbie/v1/mail.proto\x12\binbie.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xd5\x01\n" +
+	"\x13inbie/v1/mail.proto\x12\binbie.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf2\x01\n" +
 	"\x04View\x12<\n" +
 	"\vall_inboxes\x18\x01 \x01(\v2\x19.inbie.v1.View.AllInboxesH\x00R\n" +
 	"allInboxes\x12:\n" +
 	"\fmailbox_role\x18\x02 \x01(\x0e2\x15.inbie.v1.MailboxRoleH\x00R\vmailboxRole\x122\n" +
-	"\aflagged\x18\x03 \x01(\v2\x16.inbie.v1.View.FlaggedH\x00R\aflagged\x1a\f\n" +
+	"\aflagged\x18\x03 \x01(\v2\x16.inbie.v1.View.FlaggedH\x00R\aflagged\x12\x1b\n" +
+	"\bspace_id\x18\x04 \x01(\tH\x00R\aspaceId\x1a\f\n" +
 	"\n" +
 	"AllInboxes\x1a\t\n" +
 	"\aFlaggedB\x06\n" +
@@ -2327,15 +2565,29 @@ const file_inbie_v1_mail_proto_rawDesc = "" +
 	"\fKIND_CONTACT\x10\x01\x12\x10\n" +
 	"\fKIND_SUBJECT\x10\x02\x12\x11\n" +
 	"\rKIND_OPERATOR\x10\x03\"\x18\n" +
-	"\x16GetUnreadCountsRequest\"\x8a\x01\n" +
+	"\x16GetUnreadCountsRequest\"\xb8\x01\n" +
 	"\x17GetUnreadCountsResponse\x12\x1f\n" +
 	"\vall_inboxes\x18\x01 \x01(\x05R\n" +
 	"allInboxes\x12\x18\n" +
 	"\aflagged\x18\x02 \x01(\x05R\aflagged\x124\n" +
-	"\tmailboxes\x18\x03 \x03(\v2\x16.inbie.v1.MailboxCountR\tmailboxes\"Q\n" +
+	"\tmailboxes\x18\x03 \x03(\v2\x16.inbie.v1.MailboxCountR\tmailboxes\x12,\n" +
+	"\x06spaces\x18\x04 \x03(\v2\x14.inbie.v1.SpaceCountR\x06spaces\"Q\n" +
 	"\fMailboxCount\x12)\n" +
 	"\x04role\x18\x01 \x01(\x0e2\x15.inbie.v1.MailboxRoleR\x04role\x12\x16\n" +
-	"\x06unread\x18\x02 \x01(\x05R\x06unread\"C\n" +
+	"\x06unread\x18\x02 \x01(\x05R\x06unread\"?\n" +
+	"\n" +
+	"SpaceCount\x12\x19\n" +
+	"\bspace_id\x18\x01 \x01(\tR\aspaceId\x12\x16\n" +
+	"\x06unread\x18\x02 \x01(\x05R\x06unread\"4\n" +
+	"\x1cListReceivedAddressesRequest\x12\x14\n" +
+	"\x05limit\x18\x01 \x01(\x05R\x05limit\"X\n" +
+	"\x1dListReceivedAddressesResponse\x127\n" +
+	"\taddresses\x18\x01 \x03(\v2\x19.inbie.v1.ReceivedAddressR\taddresses\"\xad\x01\n" +
+	"\x0fReceivedAddress\x12\x14\n" +
+	"\x05email\x18\x01 \x01(\tR\x05email\x12#\n" +
+	"\rmessage_count\x18\x02 \x01(\x05R\fmessageCount\x12D\n" +
+	"\x10last_received_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x0elastReceivedAt\x12\x19\n" +
+	"\bspace_id\x18\x04 \x01(\tR\aspaceId\"C\n" +
 	"\x0eSetSeenRequest\x12\x1d\n" +
 	"\n" +
 	"thread_ids\x18\x01 \x03(\tR\tthreadIds\x12\x12\n" +
@@ -2404,12 +2656,13 @@ const file_inbie_v1_mail_proto_rawDesc = "" +
 	"\x13MAILBOX_ROLE_DRAFTS\x10\x03\x12\x18\n" +
 	"\x14MAILBOX_ROLE_ARCHIVE\x10\x04\x12\x16\n" +
 	"\x12MAILBOX_ROLE_TRASH\x10\x05\x12\x14\n" +
-	"\x10MAILBOX_ROLE_ALL\x10\x062\x86\x06\n" +
+	"\x10MAILBOX_ROLE_ALL\x10\x062\xf0\x06\n" +
 	"\vMailService\x12J\n" +
 	"\vListThreads\x12\x1c.inbie.v1.ListThreadsRequest\x1a\x1d.inbie.v1.ListThreadsResponse\x12D\n" +
 	"\tGetThread\x12\x1a.inbie.v1.GetThreadRequest\x1a\x1b.inbie.v1.GetThreadResponse\x12P\n" +
 	"\rSuggestSearch\x12\x1e.inbie.v1.SuggestSearchRequest\x1a\x1f.inbie.v1.SuggestSearchResponse\x12V\n" +
-	"\x0fGetUnreadCounts\x12 .inbie.v1.GetUnreadCountsRequest\x1a!.inbie.v1.GetUnreadCountsResponse\x12>\n" +
+	"\x0fGetUnreadCounts\x12 .inbie.v1.GetUnreadCountsRequest\x1a!.inbie.v1.GetUnreadCountsResponse\x12h\n" +
+	"\x15ListReceivedAddresses\x12&.inbie.v1.ListReceivedAddressesRequest\x1a'.inbie.v1.ListReceivedAddressesResponse\x12>\n" +
 	"\aSetSeen\x12\x18.inbie.v1.SetSeenRequest\x1a\x19.inbie.v1.SetSeenResponse\x12G\n" +
 	"\n" +
 	"SetFlagged\x12\x1b.inbie.v1.SetFlaggedRequest\x1a\x1c.inbie.v1.SetFlaggedResponse\x12>\n" +
@@ -2434,54 +2687,58 @@ func file_inbie_v1_mail_proto_rawDescGZIP() []byte {
 }
 
 var file_inbie_v1_mail_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_inbie_v1_mail_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
+var file_inbie_v1_mail_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
 var file_inbie_v1_mail_proto_goTypes = []any{
-	(MailboxRole)(0),                // 0: inbie.v1.MailboxRole
-	(SearchSuggestion_Kind)(0),      // 1: inbie.v1.SearchSuggestion.Kind
-	(SendRequest_Kind)(0),           // 2: inbie.v1.SendRequest.Kind
-	(*View)(nil),                    // 3: inbie.v1.View
-	(*ListThreadsRequest)(nil),      // 4: inbie.v1.ListThreadsRequest
-	(*ListThreadsResponse)(nil),     // 5: inbie.v1.ListThreadsResponse
-	(*ThreadSummary)(nil),           // 6: inbie.v1.ThreadSummary
-	(*Address)(nil),                 // 7: inbie.v1.Address
-	(*GetThreadRequest)(nil),        // 8: inbie.v1.GetThreadRequest
-	(*GetThreadResponse)(nil),       // 9: inbie.v1.GetThreadResponse
-	(*Message)(nil),                 // 10: inbie.v1.Message
-	(*MessageBody)(nil),             // 11: inbie.v1.MessageBody
-	(*SuggestSearchRequest)(nil),    // 12: inbie.v1.SuggestSearchRequest
-	(*SuggestSearchResponse)(nil),   // 13: inbie.v1.SuggestSearchResponse
-	(*SearchSuggestion)(nil),        // 14: inbie.v1.SearchSuggestion
-	(*GetUnreadCountsRequest)(nil),  // 15: inbie.v1.GetUnreadCountsRequest
-	(*GetUnreadCountsResponse)(nil), // 16: inbie.v1.GetUnreadCountsResponse
-	(*MailboxCount)(nil),            // 17: inbie.v1.MailboxCount
-	(*SetSeenRequest)(nil),          // 18: inbie.v1.SetSeenRequest
-	(*SetSeenResponse)(nil),         // 19: inbie.v1.SetSeenResponse
-	(*SetFlaggedRequest)(nil),       // 20: inbie.v1.SetFlaggedRequest
-	(*SetFlaggedResponse)(nil),      // 21: inbie.v1.SetFlaggedResponse
-	(*ArchiveRequest)(nil),          // 22: inbie.v1.ArchiveRequest
-	(*ArchiveResponse)(nil),         // 23: inbie.v1.ArchiveResponse
-	(*DeleteRequest)(nil),           // 24: inbie.v1.DeleteRequest
-	(*DeleteResponse)(nil),          // 25: inbie.v1.DeleteResponse
-	(*Move)(nil),                    // 26: inbie.v1.Move
-	(*MovedMessage)(nil),            // 27: inbie.v1.MovedMessage
-	(*UndoRequest)(nil),             // 28: inbie.v1.UndoRequest
-	(*UndoResponse)(nil),            // 29: inbie.v1.UndoResponse
-	(*SendRequest)(nil),             // 30: inbie.v1.SendRequest
-	(*SendResponse)(nil),            // 31: inbie.v1.SendResponse
-	(*CancelSendRequest)(nil),       // 32: inbie.v1.CancelSendRequest
-	(*CancelSendResponse)(nil),      // 33: inbie.v1.CancelSendResponse
-	(*OutboxMessage)(nil),           // 34: inbie.v1.OutboxMessage
-	(*View_AllInboxes)(nil),         // 35: inbie.v1.View.AllInboxes
-	(*View_Flagged)(nil),            // 36: inbie.v1.View.Flagged
-	(*timestamppb.Timestamp)(nil),   // 37: google.protobuf.Timestamp
+	(MailboxRole)(0),                      // 0: inbie.v1.MailboxRole
+	(SearchSuggestion_Kind)(0),            // 1: inbie.v1.SearchSuggestion.Kind
+	(SendRequest_Kind)(0),                 // 2: inbie.v1.SendRequest.Kind
+	(*View)(nil),                          // 3: inbie.v1.View
+	(*ListThreadsRequest)(nil),            // 4: inbie.v1.ListThreadsRequest
+	(*ListThreadsResponse)(nil),           // 5: inbie.v1.ListThreadsResponse
+	(*ThreadSummary)(nil),                 // 6: inbie.v1.ThreadSummary
+	(*Address)(nil),                       // 7: inbie.v1.Address
+	(*GetThreadRequest)(nil),              // 8: inbie.v1.GetThreadRequest
+	(*GetThreadResponse)(nil),             // 9: inbie.v1.GetThreadResponse
+	(*Message)(nil),                       // 10: inbie.v1.Message
+	(*MessageBody)(nil),                   // 11: inbie.v1.MessageBody
+	(*SuggestSearchRequest)(nil),          // 12: inbie.v1.SuggestSearchRequest
+	(*SuggestSearchResponse)(nil),         // 13: inbie.v1.SuggestSearchResponse
+	(*SearchSuggestion)(nil),              // 14: inbie.v1.SearchSuggestion
+	(*GetUnreadCountsRequest)(nil),        // 15: inbie.v1.GetUnreadCountsRequest
+	(*GetUnreadCountsResponse)(nil),       // 16: inbie.v1.GetUnreadCountsResponse
+	(*MailboxCount)(nil),                  // 17: inbie.v1.MailboxCount
+	(*SpaceCount)(nil),                    // 18: inbie.v1.SpaceCount
+	(*ListReceivedAddressesRequest)(nil),  // 19: inbie.v1.ListReceivedAddressesRequest
+	(*ListReceivedAddressesResponse)(nil), // 20: inbie.v1.ListReceivedAddressesResponse
+	(*ReceivedAddress)(nil),               // 21: inbie.v1.ReceivedAddress
+	(*SetSeenRequest)(nil),                // 22: inbie.v1.SetSeenRequest
+	(*SetSeenResponse)(nil),               // 23: inbie.v1.SetSeenResponse
+	(*SetFlaggedRequest)(nil),             // 24: inbie.v1.SetFlaggedRequest
+	(*SetFlaggedResponse)(nil),            // 25: inbie.v1.SetFlaggedResponse
+	(*ArchiveRequest)(nil),                // 26: inbie.v1.ArchiveRequest
+	(*ArchiveResponse)(nil),               // 27: inbie.v1.ArchiveResponse
+	(*DeleteRequest)(nil),                 // 28: inbie.v1.DeleteRequest
+	(*DeleteResponse)(nil),                // 29: inbie.v1.DeleteResponse
+	(*Move)(nil),                          // 30: inbie.v1.Move
+	(*MovedMessage)(nil),                  // 31: inbie.v1.MovedMessage
+	(*UndoRequest)(nil),                   // 32: inbie.v1.UndoRequest
+	(*UndoResponse)(nil),                  // 33: inbie.v1.UndoResponse
+	(*SendRequest)(nil),                   // 34: inbie.v1.SendRequest
+	(*SendResponse)(nil),                  // 35: inbie.v1.SendResponse
+	(*CancelSendRequest)(nil),             // 36: inbie.v1.CancelSendRequest
+	(*CancelSendResponse)(nil),            // 37: inbie.v1.CancelSendResponse
+	(*OutboxMessage)(nil),                 // 38: inbie.v1.OutboxMessage
+	(*View_AllInboxes)(nil),               // 39: inbie.v1.View.AllInboxes
+	(*View_Flagged)(nil),                  // 40: inbie.v1.View.Flagged
+	(*timestamppb.Timestamp)(nil),         // 41: google.protobuf.Timestamp
 }
 var file_inbie_v1_mail_proto_depIdxs = []int32{
-	35, // 0: inbie.v1.View.all_inboxes:type_name -> inbie.v1.View.AllInboxes
+	39, // 0: inbie.v1.View.all_inboxes:type_name -> inbie.v1.View.AllInboxes
 	0,  // 1: inbie.v1.View.mailbox_role:type_name -> inbie.v1.MailboxRole
-	36, // 2: inbie.v1.View.flagged:type_name -> inbie.v1.View.Flagged
+	40, // 2: inbie.v1.View.flagged:type_name -> inbie.v1.View.Flagged
 	3,  // 3: inbie.v1.ListThreadsRequest.view:type_name -> inbie.v1.View
 	6,  // 4: inbie.v1.ListThreadsResponse.threads:type_name -> inbie.v1.ThreadSummary
-	37, // 5: inbie.v1.ThreadSummary.received_at:type_name -> google.protobuf.Timestamp
+	41, // 5: inbie.v1.ThreadSummary.received_at:type_name -> google.protobuf.Timestamp
 	7,  // 6: inbie.v1.ThreadSummary.participants:type_name -> inbie.v1.Address
 	10, // 7: inbie.v1.GetThreadResponse.messages:type_name -> inbie.v1.Message
 	7,  // 8: inbie.v1.Message.from:type_name -> inbie.v1.Address
@@ -2489,53 +2746,58 @@ var file_inbie_v1_mail_proto_depIdxs = []int32{
 	7,  // 10: inbie.v1.Message.cc:type_name -> inbie.v1.Address
 	7,  // 11: inbie.v1.Message.bcc:type_name -> inbie.v1.Address
 	7,  // 12: inbie.v1.Message.delivered_to:type_name -> inbie.v1.Address
-	37, // 13: inbie.v1.Message.sent_at:type_name -> google.protobuf.Timestamp
-	37, // 14: inbie.v1.Message.received_at:type_name -> google.protobuf.Timestamp
+	41, // 13: inbie.v1.Message.sent_at:type_name -> google.protobuf.Timestamp
+	41, // 14: inbie.v1.Message.received_at:type_name -> google.protobuf.Timestamp
 	11, // 15: inbie.v1.Message.body:type_name -> inbie.v1.MessageBody
 	0,  // 16: inbie.v1.Message.mailbox_role:type_name -> inbie.v1.MailboxRole
 	14, // 17: inbie.v1.SuggestSearchResponse.suggestions:type_name -> inbie.v1.SearchSuggestion
 	1,  // 18: inbie.v1.SearchSuggestion.kind:type_name -> inbie.v1.SearchSuggestion.Kind
 	17, // 19: inbie.v1.GetUnreadCountsResponse.mailboxes:type_name -> inbie.v1.MailboxCount
-	0,  // 20: inbie.v1.MailboxCount.role:type_name -> inbie.v1.MailboxRole
-	26, // 21: inbie.v1.ArchiveResponse.move:type_name -> inbie.v1.Move
-	26, // 22: inbie.v1.DeleteResponse.move:type_name -> inbie.v1.Move
-	27, // 23: inbie.v1.Move.messages:type_name -> inbie.v1.MovedMessage
-	0,  // 24: inbie.v1.MovedMessage.role:type_name -> inbie.v1.MailboxRole
-	26, // 25: inbie.v1.UndoRequest.move:type_name -> inbie.v1.Move
-	2,  // 26: inbie.v1.SendRequest.kind:type_name -> inbie.v1.SendRequest.Kind
-	7,  // 27: inbie.v1.SendRequest.to:type_name -> inbie.v1.Address
-	7,  // 28: inbie.v1.SendRequest.cc:type_name -> inbie.v1.Address
-	7,  // 29: inbie.v1.SendRequest.bcc:type_name -> inbie.v1.Address
-	34, // 30: inbie.v1.SendResponse.message:type_name -> inbie.v1.OutboxMessage
-	7,  // 31: inbie.v1.OutboxMessage.to:type_name -> inbie.v1.Address
-	37, // 32: inbie.v1.OutboxMessage.send_at:type_name -> google.protobuf.Timestamp
-	4,  // 33: inbie.v1.MailService.ListThreads:input_type -> inbie.v1.ListThreadsRequest
-	8,  // 34: inbie.v1.MailService.GetThread:input_type -> inbie.v1.GetThreadRequest
-	12, // 35: inbie.v1.MailService.SuggestSearch:input_type -> inbie.v1.SuggestSearchRequest
-	15, // 36: inbie.v1.MailService.GetUnreadCounts:input_type -> inbie.v1.GetUnreadCountsRequest
-	18, // 37: inbie.v1.MailService.SetSeen:input_type -> inbie.v1.SetSeenRequest
-	20, // 38: inbie.v1.MailService.SetFlagged:input_type -> inbie.v1.SetFlaggedRequest
-	22, // 39: inbie.v1.MailService.Archive:input_type -> inbie.v1.ArchiveRequest
-	24, // 40: inbie.v1.MailService.Delete:input_type -> inbie.v1.DeleteRequest
-	28, // 41: inbie.v1.MailService.Undo:input_type -> inbie.v1.UndoRequest
-	30, // 42: inbie.v1.MailService.Send:input_type -> inbie.v1.SendRequest
-	32, // 43: inbie.v1.MailService.CancelSend:input_type -> inbie.v1.CancelSendRequest
-	5,  // 44: inbie.v1.MailService.ListThreads:output_type -> inbie.v1.ListThreadsResponse
-	9,  // 45: inbie.v1.MailService.GetThread:output_type -> inbie.v1.GetThreadResponse
-	13, // 46: inbie.v1.MailService.SuggestSearch:output_type -> inbie.v1.SuggestSearchResponse
-	16, // 47: inbie.v1.MailService.GetUnreadCounts:output_type -> inbie.v1.GetUnreadCountsResponse
-	19, // 48: inbie.v1.MailService.SetSeen:output_type -> inbie.v1.SetSeenResponse
-	21, // 49: inbie.v1.MailService.SetFlagged:output_type -> inbie.v1.SetFlaggedResponse
-	23, // 50: inbie.v1.MailService.Archive:output_type -> inbie.v1.ArchiveResponse
-	25, // 51: inbie.v1.MailService.Delete:output_type -> inbie.v1.DeleteResponse
-	29, // 52: inbie.v1.MailService.Undo:output_type -> inbie.v1.UndoResponse
-	31, // 53: inbie.v1.MailService.Send:output_type -> inbie.v1.SendResponse
-	33, // 54: inbie.v1.MailService.CancelSend:output_type -> inbie.v1.CancelSendResponse
-	44, // [44:55] is the sub-list for method output_type
-	33, // [33:44] is the sub-list for method input_type
-	33, // [33:33] is the sub-list for extension type_name
-	33, // [33:33] is the sub-list for extension extendee
-	0,  // [0:33] is the sub-list for field type_name
+	18, // 20: inbie.v1.GetUnreadCountsResponse.spaces:type_name -> inbie.v1.SpaceCount
+	0,  // 21: inbie.v1.MailboxCount.role:type_name -> inbie.v1.MailboxRole
+	21, // 22: inbie.v1.ListReceivedAddressesResponse.addresses:type_name -> inbie.v1.ReceivedAddress
+	41, // 23: inbie.v1.ReceivedAddress.last_received_at:type_name -> google.protobuf.Timestamp
+	30, // 24: inbie.v1.ArchiveResponse.move:type_name -> inbie.v1.Move
+	30, // 25: inbie.v1.DeleteResponse.move:type_name -> inbie.v1.Move
+	31, // 26: inbie.v1.Move.messages:type_name -> inbie.v1.MovedMessage
+	0,  // 27: inbie.v1.MovedMessage.role:type_name -> inbie.v1.MailboxRole
+	30, // 28: inbie.v1.UndoRequest.move:type_name -> inbie.v1.Move
+	2,  // 29: inbie.v1.SendRequest.kind:type_name -> inbie.v1.SendRequest.Kind
+	7,  // 30: inbie.v1.SendRequest.to:type_name -> inbie.v1.Address
+	7,  // 31: inbie.v1.SendRequest.cc:type_name -> inbie.v1.Address
+	7,  // 32: inbie.v1.SendRequest.bcc:type_name -> inbie.v1.Address
+	38, // 33: inbie.v1.SendResponse.message:type_name -> inbie.v1.OutboxMessage
+	7,  // 34: inbie.v1.OutboxMessage.to:type_name -> inbie.v1.Address
+	41, // 35: inbie.v1.OutboxMessage.send_at:type_name -> google.protobuf.Timestamp
+	4,  // 36: inbie.v1.MailService.ListThreads:input_type -> inbie.v1.ListThreadsRequest
+	8,  // 37: inbie.v1.MailService.GetThread:input_type -> inbie.v1.GetThreadRequest
+	12, // 38: inbie.v1.MailService.SuggestSearch:input_type -> inbie.v1.SuggestSearchRequest
+	15, // 39: inbie.v1.MailService.GetUnreadCounts:input_type -> inbie.v1.GetUnreadCountsRequest
+	19, // 40: inbie.v1.MailService.ListReceivedAddresses:input_type -> inbie.v1.ListReceivedAddressesRequest
+	22, // 41: inbie.v1.MailService.SetSeen:input_type -> inbie.v1.SetSeenRequest
+	24, // 42: inbie.v1.MailService.SetFlagged:input_type -> inbie.v1.SetFlaggedRequest
+	26, // 43: inbie.v1.MailService.Archive:input_type -> inbie.v1.ArchiveRequest
+	28, // 44: inbie.v1.MailService.Delete:input_type -> inbie.v1.DeleteRequest
+	32, // 45: inbie.v1.MailService.Undo:input_type -> inbie.v1.UndoRequest
+	34, // 46: inbie.v1.MailService.Send:input_type -> inbie.v1.SendRequest
+	36, // 47: inbie.v1.MailService.CancelSend:input_type -> inbie.v1.CancelSendRequest
+	5,  // 48: inbie.v1.MailService.ListThreads:output_type -> inbie.v1.ListThreadsResponse
+	9,  // 49: inbie.v1.MailService.GetThread:output_type -> inbie.v1.GetThreadResponse
+	13, // 50: inbie.v1.MailService.SuggestSearch:output_type -> inbie.v1.SuggestSearchResponse
+	16, // 51: inbie.v1.MailService.GetUnreadCounts:output_type -> inbie.v1.GetUnreadCountsResponse
+	20, // 52: inbie.v1.MailService.ListReceivedAddresses:output_type -> inbie.v1.ListReceivedAddressesResponse
+	23, // 53: inbie.v1.MailService.SetSeen:output_type -> inbie.v1.SetSeenResponse
+	25, // 54: inbie.v1.MailService.SetFlagged:output_type -> inbie.v1.SetFlaggedResponse
+	27, // 55: inbie.v1.MailService.Archive:output_type -> inbie.v1.ArchiveResponse
+	29, // 56: inbie.v1.MailService.Delete:output_type -> inbie.v1.DeleteResponse
+	33, // 57: inbie.v1.MailService.Undo:output_type -> inbie.v1.UndoResponse
+	35, // 58: inbie.v1.MailService.Send:output_type -> inbie.v1.SendResponse
+	37, // 59: inbie.v1.MailService.CancelSend:output_type -> inbie.v1.CancelSendResponse
+	48, // [48:60] is the sub-list for method output_type
+	36, // [36:48] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_inbie_v1_mail_proto_init() }
@@ -2547,6 +2809,7 @@ func file_inbie_v1_mail_proto_init() {
 		(*View_AllInboxes_)(nil),
 		(*View_MailboxRole)(nil),
 		(*View_Flagged_)(nil),
+		(*View_SpaceId)(nil),
 	}
 	file_inbie_v1_mail_proto_msgTypes[8].OneofWrappers = []any{}
 	type x struct{}
@@ -2555,7 +2818,7 @@ func file_inbie_v1_mail_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_inbie_v1_mail_proto_rawDesc), len(file_inbie_v1_mail_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   34,
+			NumMessages:   38,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

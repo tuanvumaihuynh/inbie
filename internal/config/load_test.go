@@ -82,6 +82,26 @@ func TestLoadReportsProblemsWithLines(t *testing.T) {
 			want: []config.Problem{{Severity: config.SeverityError, Line: 7, Column: 1, Message: `space "b": x@y.com is already in space "a"`}},
 		},
 		{
+			name: "alias in two spaces in another case",
+			data: "[spaces.a]\ncolor = \"blue\"\naliases = [\"*@Y.com\"]\n\n[spaces.b]\ncolor = \"red\"\naliases = [\"*@y.com\"]\n",
+			want: []config.Problem{{Severity: config.SeverityError, Line: 7, Column: 1, Message: `space "b": *@y.com is already in space "a"`}},
+		},
+		{
+			name: "aliases that are neither an address nor *@domain",
+			data: "[spaces.a]\ncolor = \"blue\"\naliases = [\"x\", \"*@\", \"*@*.com\", \"*@y\", \"*@-y.com\", \"*x@y.com\", \"x@*\", \"*\", \"x @y.com\"]\n",
+			want: []config.Problem{
+				{Severity: config.SeverityError, Line: 3, Column: 1, Message: `space "a": "x" is not an address`},
+				{Severity: config.SeverityError, Line: 3, Column: 1, Message: `space "a": "*@" must be *@ followed by a domain, such as *@example.com`},
+				{Severity: config.SeverityError, Line: 3, Column: 1, Message: `space "a": "*@*.com" must be *@ followed by a domain, such as *@example.com`},
+				{Severity: config.SeverityError, Line: 3, Column: 1, Message: `space "a": "*@y" must be *@ followed by a domain, such as *@example.com`},
+				{Severity: config.SeverityError, Line: 3, Column: 1, Message: `space "a": "*@-y.com" must be *@ followed by a domain, such as *@example.com`},
+				{Severity: config.SeverityError, Line: 3, Column: 1, Message: `space "a": "*x@y.com" has a * that is not at the start of *@domain; write an address or *@domain`},
+				{Severity: config.SeverityError, Line: 3, Column: 1, Message: `space "a": "x@*" has a * that is not at the start of *@domain; write an address or *@domain`},
+				{Severity: config.SeverityError, Line: 3, Column: 1, Message: `space "a": "*" has a * that is not at the start of *@domain; write an address or *@domain`},
+				{Severity: config.SeverityError, Line: 3, Column: 1, Message: `space "a": "x @y.com" is not an address`},
+			},
+		},
+		{
 			name: "grant names a missing space",
 			data: "[grants.agent]\nspaces = [\"work\"]\n",
 			want: []config.Problem{{Severity: config.SeverityError, Line: 2, Column: 1, Message: `grant "agent": there is no space "work"`}},
@@ -265,4 +285,11 @@ func TestLoadSendDelay(t *testing.T) {
 	_, problems = config.Load([]byte("send_delay = \"10s\"\n"))
 	require.Len(t, problems, 1)
 	require.Equal(t, "send_delay must be a whole number of seconds", problems[0].Message)
+}
+
+func TestLoadAcceptsDomainAliases(t *testing.T) {
+	cfg, problems := config.Load([]byte("[spaces.work]\ncolor = \"blue\"\naliases = [\"hello@app1.com\", \"*@App2.co.uk\", \"*@my-app.dev\"]\n"))
+
+	require.Empty(t, problems)
+	require.Equal(t, []string{"hello@app1.com", "*@App2.co.uk", "*@my-app.dev"}, cfg.Spaces["work"].Aliases)
 }

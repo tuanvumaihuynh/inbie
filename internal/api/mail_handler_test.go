@@ -140,6 +140,7 @@ func TestListThreadsViews(t *testing.T) {
 		{name: "trash", view: &inbiev1.View{Kind: &inbiev1.View_MailboxRole{MailboxRole: inbiev1.MailboxRole_MAILBOX_ROLE_TRASH}}, want: mail.View{Role: new(domain.MailboxRoleTrash)}},
 		{name: "inbox", view: &inbiev1.View{Kind: &inbiev1.View_MailboxRole{MailboxRole: inbiev1.MailboxRole_MAILBOX_ROLE_INBOX}}, want: mail.View{Role: new(domain.MailboxRoleInbox)}},
 		{name: "all mail", view: &inbiev1.View{Kind: &inbiev1.View_MailboxRole{MailboxRole: inbiev1.MailboxRole_MAILBOX_ROLE_ALL}}, want: mail.View{Role: new(domain.MailboxRoleAll)}},
+		{name: "space", view: &inbiev1.View{Kind: &inbiev1.View_SpaceId{SpaceId: "work"}}, want: mail.View{SpaceID: "work"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -160,6 +161,7 @@ func TestListThreadsRejectsMissingViews(t *testing.T) {
 		"no kind":         {},
 		"no mailbox role": {Kind: &inbiev1.View_MailboxRole{}},
 		"unknown role":    {Kind: &inbiev1.View_MailboxRole{MailboxRole: 99}},
+		"no space id":     {Kind: &inbiev1.View_SpaceId{}},
 	} {
 		service := &fakeMailService{}
 		handler, _ := newMailHandler(service)
@@ -434,7 +436,7 @@ func TestSendAndCancel(t *testing.T) {
 	var connectErr *connect.Error
 	require.ErrorAs(t, err, &connectErr)
 	assert.Equal(t, connect.CodeFailedPrecondition, connectErr.Code())
-	assert.Equal(t, "Sending from aliases comes with Spaces", connectErr.Message())
+	assert.Equal(t, mail.ErrSendFromAlias.Message, connectErr.Message())
 }
 
 func TestMailWrites(t *testing.T) {
@@ -443,7 +445,7 @@ func TestMailWrites(t *testing.T) {
 		counts: mail.UnreadCounts{AllInboxes: 4, Flagged: 1, Mailboxes: map[domain.MailboxRole]int{
 			domain.MailboxRoleInbox: 4,
 			domain.MailboxRoleTrash: 2,
-		}},
+		}, Spaces: map[string]int{"work": 3, "personal": 0}},
 		move: domain.Move{
 			{MessageID: 1883635565199360, Role: new(domain.MailboxRoleInbox)},
 			{MessageID: -5, Role: new(domain.MailboxRoleInbox), MailboxID: &inbox},
@@ -460,6 +462,10 @@ func TestMailWrites(t *testing.T) {
 		Mailboxes: []*inbiev1.MailboxCount{
 			{Role: inbiev1.MailboxRole_MAILBOX_ROLE_INBOX, Unread: 4},
 			{Role: inbiev1.MailboxRole_MAILBOX_ROLE_TRASH, Unread: 2},
+		},
+		Spaces: []*inbiev1.SpaceCount{
+			{SpaceId: "personal", Unread: 0},
+			{SpaceId: "work", Unread: 3},
 		},
 	}, counts), counts)
 
@@ -484,4 +490,45 @@ func TestMailWrites(t *testing.T) {
 	service.err = mail.ErrThreadNotFound
 	_, err = handler.Archive(t.Context(), &inbiev1.ArchiveRequest{ThreadIds: []string{"9"}})
 	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+}
+
+func TestListThreadsInAMissingSpace(t *testing.T) {
+	handler, _ := newMailHandler(&fakeMailService{err: mail.ErrSpaceNotFound})
+
+	_, err := handler.ListThreads(t.Context(), &inbiev1.ListThreadsRequest{View: &inbiev1.View{Kind: &inbiev1.View_SpaceId{SpaceId: "gone"}}})
+	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+}
+
+type fakeAddressService struct {
+	MailService
+
+	addresses []mail.ReceivedAddress
+	limits    []int
+	err       error
+}
+
+func (f *fakeAddressService) ListReceivedAddresses(_ context.Context, limit int) ([]mail.ReceivedAddress, error) {
+	f.limits = append(f.limits, limit)
+
+	return f.addresses, f.err
+}
+
+func TestListReceivedAddresses(t *testing.T) {
+	service := &fakeAddressService{addresses: []mail.ReceivedAddress{
+		{ReceivedAddress: domain.ReceivedAddress{Email: "me@app2.com", MessageCount: 9, LastReceivedAt: received}, SpaceID: "personal"},
+		{ReceivedAddress: domain.ReceivedAddress{Email: "ana@stint.dev", MessageCount: 2, LastReceivedAt: received}},
+	}}
+	handler := mailHandler{logger: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), mailService: service}
+
+	res, err := handler.ListReceivedAddresses(t.Context(), &inbiev1.ListReceivedAddressesRequest{Limit: 20})
+	require.NoError(t, err)
+	assert.True(t, proto.Equal(&inbiev1.ListReceivedAddressesResponse{Addresses: []*inbiev1.ReceivedAddress{
+		{Email: "me@app2.com", MessageCount: 9, LastReceivedAt: timestamppb.New(received), SpaceId: "personal"},
+		{Email: "ana@stint.dev", MessageCount: 2, LastReceivedAt: timestamppb.New(received)},
+	}}, res), res)
+	assert.Equal(t, []int{20}, service.limits)
+
+	service.err = mail.ErrInvalidLimit
+	_, err = handler.ListReceivedAddresses(t.Context(), &inbiev1.ListReceivedAddressesRequest{Limit: -1})
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 }

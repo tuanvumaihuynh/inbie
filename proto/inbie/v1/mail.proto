@@ -16,6 +16,9 @@ service MailService {
   // GetUnreadCounts returns how many threads with unread mail each view of the sidebar
   // holds.
   rpc GetUnreadCounts(GetUnreadCountsRequest) returns (GetUnreadCountsResponse);
+  // ListReceivedAddresses returns the addresses mail was received at, the one with the
+  // most mail first, each with the Space that holds its mail. Sent mail does not count.
+  rpc ListReceivedAddresses(ListReceivedAddressesRequest) returns (ListReceivedAddressesResponse);
 
   // The writes below change the local mail at once and reach the server in the
   // background. Threads they change come through ThreadsChanged. An unknown thread fails
@@ -34,8 +37,13 @@ service MailService {
   // Undo puts the messages of an Archive or a Delete back where they were.
   rpc Undo(UndoRequest) returns (UndoResponse);
   // Send puts a message in the outbox, where it waits for the send delay before it
-  // leaves. It fails with FAILED_PRECONDITION when From is not an account's own address,
-  // or when a reply answers mail that came to another address.
+  // leaves. From is an account's own address or an address a Space covers. A reply or
+  // a forward leaves through the account of the message it answers or passes on; a new
+  // message from a Space's address leaves through the account that most recently
+  // received mail at it, or the only account. The From header is that address and the
+  // envelope sender the account's own. It fails with FAILED_PRECONDITION when From is
+  // neither, when a reply or a forward is from another account's own address, or when
+  // no account can be picked for a new message.
   rpc Send(SendRequest) returns (SendResponse);
   // CancelSend takes a message out of the outbox before it leaves. It fails with
   // FAILED_PRECONDITION once the message is being sent, and with NOT_FOUND after.
@@ -66,6 +74,8 @@ message View {
     // The mail with this role across accounts, such as Sent or Trash.
     MailboxRole mailbox_role = 2;
     Flagged flagged = 3;
+    // The inbox mail of the Space with this ID. An unknown ID fails with NOT_FOUND.
+    string space_id = 4;
   }
 }
 
@@ -205,11 +215,36 @@ message GetUnreadCountsResponse {
   int32 flagged = 2;
   // One count for each mailbox role.
   repeated MailboxCount mailboxes = 3;
+  // One count for each Space, sorted by ID.
+  repeated SpaceCount spaces = 4;
 }
 
 message MailboxCount {
   MailboxRole role = 1;
   int32 unread = 2;
+}
+
+message SpaceCount {
+  string space_id = 1;
+  int32 unread = 2;
+}
+
+message ListReceivedAddressesRequest {
+  // 50 when 0; a larger limit than 200 is cut to 200.
+  int32 limit = 1;
+}
+
+message ListReceivedAddressesResponse {
+  repeated ReceivedAddress addresses = 1;
+}
+
+// ReceivedAddress is an address mail was received at.
+message ReceivedAddress {
+  string email = 1;
+  int32 message_count = 2;
+  google.protobuf.Timestamp last_received_at = 3;
+  // The Space that holds the mail received at the address; empty when none does.
+  string space_id = 4;
 }
 
 message SetSeenRequest {
@@ -276,7 +311,7 @@ message SendRequest {
   Kind kind = 1;
   // The message a reply answers or a forward passes on; empty for a new message.
   string message_id = 2;
-  // An account's own address.
+  // An account's own address, or an address a Space covers.
   string from = 3;
   repeated Address to = 4;
   repeated Address cc = 5;

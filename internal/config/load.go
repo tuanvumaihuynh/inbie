@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/pelletier/go-toml/v2"
 	"github.com/pelletier/go-toml/v2/unstable"
@@ -340,16 +341,17 @@ func check(cfg Config, doc *document) []Problem {
 		}
 
 		for _, alias := range space.Aliases {
-			if !strings.Contains(alias, "@") {
-				report("spaces", id, "aliases", "space %q: %q is not an address", id, alias)
+			if message := checkAlias(alias); message != "" {
+				report("spaces", id, "aliases", "space %q: %s", id, message)
 				continue
 			}
 
-			if owner, ok := aliasOwner[alias]; ok {
+			key := strings.ToLower(alias)
+			if owner, ok := aliasOwner[key]; ok {
 				report("spaces", id, "aliases", "space %q: %s is already in space %q", id, alias, owner)
 				continue
 			}
-			aliasOwner[alias] = id
+			aliasOwner[key] = id
 		}
 	}
 
@@ -376,6 +378,31 @@ func check(cfg Config, doc *document) []Problem {
 	}
 
 	return problems
+}
+
+var domainPattern = regexp.MustCompile(`(?i)^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
+
+// checkAlias returns what is wrong with a Space alias, or an empty string when it is an
+// address or *@ followed by a domain.
+func checkAlias(alias string) string {
+	if rest, ok := strings.CutPrefix(alias, "*@"); ok {
+		if !domainPattern.MatchString(rest) {
+			return fmt.Sprintf("%q must be *@ followed by a domain, such as *@example.com", alias)
+		}
+
+		return ""
+	}
+
+	if strings.Contains(alias, "*") {
+		return fmt.Sprintf("%q has a * that is not at the start of *@domain; write an address or *@domain", alias)
+	}
+
+	local, domain, ok := strings.Cut(alias, "@")
+	if !ok || local == "" || domain == "" || strings.ContainsFunc(alias, unicode.IsSpace) {
+		return fmt.Sprintf("%q is not an address", alias)
+	}
+
+	return ""
 }
 
 func sortedKeys[V any](m map[string]V) []string {

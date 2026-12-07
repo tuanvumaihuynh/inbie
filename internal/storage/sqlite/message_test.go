@@ -880,3 +880,59 @@ func TestListLocationsWithoutBodyByUIDs(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, threads)
 }
+
+func TestReceivedAddresses(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+
+	second := testAccount("ana@app1.com")
+	var err error
+	second.ID, err = f.accounts.CreateAccount(ctx, second)
+	require.NoError(t, err)
+
+	secondThread := domain.Thread{AccountID: second.ID}
+	secondThread.ID, err = f.messages.CreateThread(ctx, secondThread)
+	require.NoError(t, err)
+
+	sentRole := domain.MailboxRoleSent
+	sentBox := createMailbox(t, sqlite.NewMailboxStore(f.db, gen.Queries{}), domain.Mailbox{AccountID: f.account.ID, Path: "Sent", Role: &sentRole})
+
+	create := func(account domain.Account, thread domain.Thread, minutes int, deliveredTo string, roles ...domain.MailboxRole) domain.MessageID {
+		message := f.testMessage("hello", testTime(minutes))
+		message.AccountID, message.ThreadID, message.LabelRoles = account.ID, thread.ID, roles
+		message.Addresses = append(message.Addresses, domain.Address{Kind: domain.AddressKindDeliveredTo, Email: deliveredTo})
+
+		return f.createMessage(t, message)
+	}
+	inbox := domain.MailboxRoleInbox
+	create(f.account, f.thread, 0, "hello@app1.com", inbox)
+	create(f.account, f.thread, 1, "x@app2.com", inbox)
+	create(f.account, f.thread, 2, "hello@app1.com")
+	create(second, secondThread, 3, "hello@app1.com", inbox)
+	create(f.account, f.thread, 4, "hello@app1.com", domain.MailboxRoleSent)
+	inSentBox := create(f.account, f.thread, 5, "hello@app1.com")
+	require.NoError(t, f.messages.AddLocation(ctx, domain.Location{MailboxID: sentBox.ID, UID: 1, MessageID: inSentBox}))
+
+	addresses, err := f.messages.ListReceivedAddresses(ctx, 10)
+	require.NoError(t, err)
+	assert.Equal(t, []domain.ReceivedAddress{
+		{Email: "hello@app1.com", MessageCount: 3, LastReceivedAt: testTime(3)},
+		{Email: "x@app2.com", MessageCount: 1, LastReceivedAt: testTime(1)},
+	}, addresses, "sent mail does not count, by label or by mailbox")
+
+	addresses, err = f.messages.ListReceivedAddresses(ctx, 1)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"hello@app1.com"}, []string{addresses[0].Email})
+	assert.Len(t, addresses, 1)
+
+	account, err := f.messages.GetLatestReceivingAccountID(ctx, " Hello@App1.com ")
+	require.NoError(t, err)
+	assert.Equal(t, second.ID, account, "the newest received mail decides, not sent mail")
+
+	account, err = f.messages.GetLatestReceivingAccountID(ctx, "x@app2.com")
+	require.NoError(t, err)
+	assert.Equal(t, f.account.ID, account)
+
+	_, err = f.messages.GetLatestReceivingAccountID(ctx, "nobody@app2.com")
+	require.ErrorIs(t, err, domain.ErrNoMailReceivedAt)
+}
