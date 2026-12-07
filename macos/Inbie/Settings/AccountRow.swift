@@ -1,23 +1,29 @@
+import InbieMail
 import SwiftUI
 
+/// An account in Settings → Accounts: its provider, address and status, and Sign in again when its
+/// server refused the password.
 struct AccountRow: View {
-    let address: String
-    let status: String
+    let account: Account
+    let signInAgain: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            SettingsTile(symbol: "envelope.fill", color: .blue)
+        HStack(alignment: .center, spacing: 10) {
+            ProviderIcon(provider: account.provider)
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: address)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Text(verbatim: status)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .help(status)
+                HStack(spacing: 8) {
+                    Text(verbatim: account.email)
+                        .fontWeight(.medium)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    AccountStatusLabel(status: account.status)
+                }
+                AccountStatusMessage(account: account)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if account.status == .authFailed {
+                Button("Sign in again", action: signInAgain)
+            }
             Image(systemName: "chevron.right")
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(.tertiary)
@@ -25,6 +31,5 @@ struct AccountRow: View {
         }
         .padding(.vertical, 2)
         .contentShape(.rect)
-        .accessibilityElement(children: .combine)
     }
 }

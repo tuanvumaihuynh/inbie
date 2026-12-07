@@ -8,12 +8,14 @@ struct InbieApp: App {
     var body: some Scene {
         Window("Inbie", id: "main") {
             MainView(model: delegate.mail)
+                .addAccountSheet(accounts: delegate.accounts, mail: delegate.mail)
         }
         .defaultSize(width: 1280, height: 800)
         .commands {
             SidebarCommands()
             ToolbarCommands()
             MailCommands(model: delegate.mail, content: menu.content)
+            AccountCommands(accounts: delegate.accounts)
         }
 
         Settings {
