@@ -2,9 +2,14 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
+
+	"github.com/tuanvumaihuynh/inbie/internal/domain"
 )
 
 // Config is everything a user sets in config.toml.
@@ -38,6 +43,85 @@ type Space struct {
 	Color   string   `toml:"color"`
 	Symbol  string   `toml:"symbol"`
 	Aliases []string `toml:"aliases"`
+}
+
+// SpaceOf returns the ID of the Space that holds mail received at address: the Space
+// with the address as an alias, else the one with a *@domain alias for its domain. It
+// returns false when no Space covers the address. Case does not matter.
+func (c Config) SpaceOf(address string) (string, bool) {
+	address = strings.ToLower(strings.TrimSpace(address))
+	ids := slices.Sorted(maps.Keys(c.Spaces))
+	for _, id := range ids {
+		if slices.ContainsFunc(c.Spaces[id].Aliases, func(alias string) bool {
+			_, isPattern := patternDomain(alias)
+
+			return !isPattern && strings.EqualFold(alias, address)
+		}) {
+			return id, true
+		}
+	}
+
+	at := strings.LastIndexByte(address, '@')
+	if at < 0 {
+		return "", false
+	}
+
+	for _, id := range ids {
+		if slices.ContainsFunc(c.Spaces[id].Aliases, func(alias string) bool {
+			d, isPattern := patternDomain(alias)
+
+			return isPattern && d == address[at+1:]
+		}) {
+			return id, true
+		}
+	}
+
+	return "", false
+}
+
+// SpaceFilter returns what selects the mail of the Space with id: its addresses, and its
+// *@domain domains without the addresses another Space names. It returns false when
+// there is no such Space.
+func (c Config) SpaceFilter(id string) (domain.DeliveredToFilter, bool) {
+	space, ok := c.Spaces[id]
+	if !ok {
+		return domain.DeliveredToFilter{}, false
+	}
+
+	var filter domain.DeliveredToFilter
+	for _, alias := range space.Aliases {
+		if d, isPattern := patternDomain(alias); isPattern {
+			filter.Domains = append(filter.Domains, d)
+		} else {
+			filter.Addresses = append(filter.Addresses, strings.ToLower(alias))
+		}
+	}
+
+	for _, otherID := range slices.Sorted(maps.Keys(c.Spaces)) {
+		if otherID == id {
+			continue
+		}
+
+		for _, alias := range c.Spaces[otherID].Aliases {
+			address := strings.ToLower(alias)
+			at := strings.LastIndexByte(address, '@')
+			if _, isPattern := patternDomain(alias); isPattern || at < 0 || !slices.Contains(filter.Domains, address[at+1:]) {
+				continue
+			}
+
+			filter.Except = append(filter.Except, address)
+		}
+	}
+
+	return filter, true
+}
+
+// patternDomain returns the lowercased domain of a *@domain alias, and false for an
+// address.
+func patternDomain(alias string) (string, bool) {
+	d, ok := strings.CutPrefix(alias, "*@")
+
+	return strings.ToLower(d), ok
 }
 
 // Split moves the mail from its senders out of the main inbox. ID is the key of its

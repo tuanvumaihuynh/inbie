@@ -5,11 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"testing"
 
 	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectproto"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/tuanvumaihuynh/inbie/internal/config"
 	inbiev1 "github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1"
@@ -38,9 +42,12 @@ func TestConfigHandlerMapsWriteErrors(t *testing.T) {
 	}{
 		{
 			name:    "invalid",
-			err:     fmt.Errorf("%w: 1:9: error: bad", config.ErrInvalid),
+			err: &config.InvalidError{Problems: []config.Problem{
+				{Severity: config.SeverityWarning, Line: 1, Column: 1, Message: "a warning"},
+				{Severity: config.SeverityError, Line: 1, Column: 9, Message: `space "work": "x" is not an address`},
+			}},
 			code:    connect.CodeInvalidArgument,
-			message: "config has errors: 1:9: error: bad",
+			message: `space "work": "x" is not an address`,
 		},
 		{
 			name:    "not found",
@@ -107,4 +114,29 @@ func TestConfigHandlerMapsWriteErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestConfigHandlerSendsTheProblemsOfAnInvalidWrite(t *testing.T) {
+	handler := configHandler{
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		configService: failingConfigService{err: fmt.Errorf("write: %w", &config.InvalidError{Problems: []config.Problem{
+			{Severity: config.SeverityError, Line: 3, Column: 11, Message: `space "work": "*@*.com" must be *@ followed by a domain, such as *@example.com`},
+		}})},
+	}
+
+	_, err := handler.PutSpace(t.Context(), &inbiev1.PutSpaceRequest{Space: &inbiev1.Space{Id: "work"}})
+
+	connectErr, ok := errors.AsType[*connect.Error](err)
+	require.True(t, ok)
+	assert.Equal(t, `space "work": "*@*.com" must be *@ followed by a domain, such as *@example.com`, connectErr.Message())
+	require.Len(t, connectErr.Details(), 1)
+
+	detail, err := connectproto.UnmarshalErrorDetail(connectErr.Details()[0])
+	require.NoError(t, err)
+	assert.True(t, proto.Equal(&inbiev1.Problem{
+		Severity: inbiev1.Problem_SEVERITY_ERROR,
+		Line:     3,
+		Column:   11,
+		Message:  `space "work": "*@*.com" must be *@ followed by a domain, such as *@example.com`,
+	}, detail))
 }

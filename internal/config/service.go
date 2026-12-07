@@ -327,13 +327,37 @@ func applyBuilt(data []byte, build func(cfg *Config, doc *document) ([]Edit, err
 }
 
 func invalid(problems []Problem) error {
-	for _, p := range problems {
+	return &InvalidError{Problems: problems}
+}
+
+// InvalidError is the ErrInvalid of a write, with the problems the file would have.
+type InvalidError struct {
+	Problems []Problem
+}
+
+func (e *InvalidError) Error() string {
+	for _, p := range e.Problems {
 		if p.Severity == SeverityError {
-			return fmt.Errorf("%w: %s", ErrInvalid, p)
+			return fmt.Sprintf("%s: %s", ErrInvalid, p)
 		}
 	}
 
-	return ErrInvalid
+	return ErrInvalid.Error()
+}
+
+func (e *InvalidError) Is(target error) bool {
+	return target == ErrInvalid
+}
+
+// Message returns the first error's message alone, without its place in the file.
+func (e *InvalidError) Message() string {
+	for _, p := range e.Problems {
+		if p.Severity == SeverityError {
+			return p.Message
+		}
+	}
+
+	return ErrInvalid.Error()
 }
 
 // Run watches the file's folder until Stop is called or ctx ends. It watches the folder
