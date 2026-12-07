@@ -386,6 +386,7 @@ func (s *Service) startAndStopAccounts(ctx context.Context, wg *sync.WaitGroup) 
 		s.running[account.ID] = a
 		s.statuses[account.ID] = &accountStatus{}
 		s.publishProgressLocked(account.ID)
+		s.publishStatusLocked(account.ID)
 
 		wg.Add(3)
 		go func() {
@@ -480,8 +481,12 @@ type Progress struct {
 
 // accountStatus is what the account's two loops last reported.
 type accountStatus struct {
-	connected     bool
-	connectErr    string
+	connected  bool
+	connectErr string
+	// problem says in plain words why the last attempt failed, and authFailed whether the
+	// server refused the password.
+	problem       string
+	authFailed    bool
 	paused        string
 	headersSynced bool
 	headersDone   int64
@@ -506,21 +511,49 @@ func (st *accountStatus) progress(id domain.AccountID) Progress {
 	}
 }
 
+// status is how the account's sync goes. An account is OK once its headers are synced;
+// bodies keep coming in the background.
+func (st *accountStatus) status(id domain.AccountID) domain.AccountStatus {
+	switch {
+	case st.paused != "":
+		return domain.AccountStatus{AccountID: id, State: domain.SyncStatePaused, Message: st.paused}
+	case st.connected && st.headersSynced:
+		return domain.AccountStatus{AccountID: id, State: domain.SyncStateOK}
+	case st.connected:
+		return domain.AccountStatus{AccountID: id, State: domain.SyncStateSyncing}
+	case st.authFailed:
+		return domain.AccountStatus{AccountID: id, State: domain.SyncStateAuthFailed, Message: st.problem}
+	case st.problem != "":
+		return domain.AccountStatus{AccountID: id, State: domain.SyncStateConnectionError, Message: st.problem}
+	default:
+		return domain.AccountStatus{AccountID: id, State: domain.SyncStateSyncing}
+	}
+}
+
 // updateStatus changes an account's status and tells the subscribers when its progress
-// changed.
+// or status changed.
 func (s *Service) updateStatus(id domain.AccountID, update func(*accountStatus)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	s.updateStatusLocked(id, update)
+}
+
+func (s *Service) updateStatusLocked(id domain.AccountID, update func(*accountStatus)) {
 	st, ok := s.statuses[id]
 	if !ok {
 		return
 	}
 
-	before := st.progress(id)
+	progress := st.progress(id)
+	status := st.status(id)
 	update(st)
-	if st.progress(id) != before {
+	if st.progress(id) != progress {
 		s.publishProgressLocked(id)
+	}
+
+	if st.status(id) != status {
+		s.publishStatusLocked(id)
 	}
 }
 
@@ -529,6 +562,49 @@ func (s *Service) publishProgressLocked(id domain.AccountID) {
 	for sub := range s.subscriptions {
 		sub.addProgress(progress)
 	}
+}
+
+func (s *Service) publishStatusLocked(id domain.AccountID) {
+	status := s.statuses[id].status(id)
+	for sub := range s.subscriptions {
+		sub.addStatus(status)
+	}
+}
+
+// AccountStatus is how the sync of the account with id goes. An account whose sync has
+// not started yet is syncing.
+func (s *Service) AccountStatus(id domain.AccountID) domain.AccountStatus {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	st, ok := s.statuses[id]
+	if !ok {
+		return domain.AccountStatus{AccountID: id, State: domain.SyncStateSyncing}
+	}
+
+	return st.status(id)
+}
+
+// RestartAccount connects the sync of the account with id again now, with the password
+// the keychain holds, instead of after the wait that follows a failure. A sync that is
+// connected keeps its connection. It never blocks.
+func (s *Service) RestartAccount(id domain.AccountID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	a, ok := s.running[id]
+	if !ok {
+		return
+	}
+
+	s.updateStatusLocked(id, func(st *accountStatus) {
+		if !st.connected {
+			st.connectErr = ""
+			st.problem = ""
+			st.authFailed = false
+		}
+	})
+	a.restart()
 }
 
 // ChangesQueued tells the loop of each account that local writes wait for its server,
@@ -592,12 +668,13 @@ func (s *Service) publishThreads(ids []domain.ThreadID) {
 }
 
 // Subscription collects sync events for one reader. A reader that falls behind gets the
-// latest progress of each account and each changed thread once.
+// latest progress and status of each account and each changed thread once.
 type Subscription struct {
 	ready chan struct{}
 
 	mu       sync.Mutex
 	progress map[domain.AccountID]Progress
+	statuses map[domain.AccountID]domain.AccountStatus
 	threads  map[domain.ThreadID]struct{}
 	outbox   bool
 }
@@ -606,18 +683,22 @@ type Subscription struct {
 type Events struct {
 	// Progress holds the latest progress of each account that changed, by account ID.
 	Progress []Progress
+	// Statuses holds the latest status of each account whose status changed, by account
+	// ID.
+	Statuses []domain.AccountStatus
 	// Threads are the IDs of the threads that changed, in order.
 	Threads []domain.ThreadID
 	// Outbox is set when the outbox changed.
 	Outbox bool
 }
 
-// Subscribe starts collecting sync events, beginning with the progress of every account
-// and the outbox, until ctx ends.
+// Subscribe starts collecting sync events, beginning with the progress and status of
+// every account and the outbox, until ctx ends.
 func (s *Service) Subscribe(ctx context.Context) *Subscription {
 	sub := &Subscription{
 		ready:    make(chan struct{}, 1),
 		progress: map[domain.AccountID]Progress{},
+		statuses: map[domain.AccountID]domain.AccountStatus{},
 		threads:  map[domain.ThreadID]struct{}{},
 		outbox:   true,
 	}
@@ -627,6 +708,7 @@ func (s *Service) Subscribe(ctx context.Context) *Subscription {
 	s.subscriptions[sub] = struct{}{}
 	for id, st := range s.statuses {
 		sub.addProgress(st.progress(id))
+		sub.addStatus(st.status(id))
 	}
 	s.mu.Unlock()
 
@@ -656,6 +738,12 @@ func (sub *Subscription) Take() Events {
 
 	slices.SortFunc(events.Progress, func(a, b Progress) int { return cmp.Compare(a.AccountID, b.AccountID) })
 
+	for _, st := range sub.statuses {
+		events.Statuses = append(events.Statuses, st)
+	}
+
+	slices.SortFunc(events.Statuses, func(a, b domain.AccountStatus) int { return cmp.Compare(a.AccountID, b.AccountID) })
+
 	for id := range sub.threads {
 		events.Threads = append(events.Threads, id)
 	}
@@ -663,6 +751,7 @@ func (sub *Subscription) Take() Events {
 	slices.Sort(events.Threads)
 	events.Outbox = sub.outbox
 	clear(sub.progress)
+	clear(sub.statuses)
 	clear(sub.threads)
 	sub.outbox = false
 
@@ -672,6 +761,13 @@ func (sub *Subscription) Take() Events {
 func (sub *Subscription) addProgress(p Progress) {
 	sub.mu.Lock()
 	sub.progress[p.AccountID] = p
+	sub.mu.Unlock()
+	sub.notify()
+}
+
+func (sub *Subscription) addStatus(st domain.AccountStatus) {
+	sub.mu.Lock()
+	sub.statuses[st.AccountID] = st
 	sub.mu.Unlock()
 	sub.notify()
 }

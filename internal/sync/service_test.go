@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"path/filepath"
 	gosync "sync"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/imap"
 	"github.com/tuanvumaihuynh/inbie/internal/imap/imaptest"
+	"github.com/tuanvumaihuynh/inbie/internal/keychain"
 	"github.com/tuanvumaihuynh/inbie/internal/service/account"
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite"
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/gen"
@@ -38,7 +40,7 @@ func (p *passwords) ReadPassword(account string) (string, error) {
 
 	password, ok := p.passwords[account]
 	if !ok {
-		return "", fmt.Errorf("no password for %s", account)
+		return "", fmt.Errorf("read password of %s: %w", account, keychain.ErrNotFound)
 	}
 
 	return password, nil
@@ -537,6 +539,95 @@ func TestWrongPasswordReportsAndRetries(t *testing.T) {
 
 	h.keychain.set(h.account.ID, imaptest.Password)
 	waitForPhase(t, sub, sync.PhaseIdle)
+}
+
+// waitForStatus waits for a status event of the harness's account in state, and returns
+// the states seen on the way.
+func waitForStatus(t *testing.T, sub *sync.Subscription, state domain.SyncState) (domain.AccountStatus, []domain.SyncState) {
+	t.Helper()
+
+	var seen []domain.SyncState
+	deadline := time.After(waitFor)
+	for {
+		select {
+		case <-sub.Ready():
+			for _, st := range sub.Take().Statuses {
+				seen = append(seen, st.State)
+				if st.State == state {
+					return st, seen
+				}
+			}
+		case <-deadline:
+			t.Fatalf("no status %s, saw %v", state, seen)
+		}
+	}
+}
+
+func TestAuthFailureWaitsForRestart(t *testing.T) {
+	h := newHarness(t, []goimap.ListData{{Mailbox: "INBOX", Delim: '/'}})
+	h.keychain.set(h.account.ID, "wrong")
+
+	cfg := testConfig()
+	cfg.MaxRetryDelay = time.Hour
+	service, _ := h.start(t, t.Context(), cfg, h.messages)
+	sub := service.Subscribe(t.Context())
+
+	status, _ := waitForStatus(t, sub, domain.SyncStateAuthFailed)
+	assert.Equal(t, domain.AccountStatus{
+		AccountID: h.account.ID,
+		State:     domain.SyncStateAuthFailed,
+		Message:   "The mail server refused the username or password.",
+	}, status)
+	assert.Equal(t, status, service.AccountStatus(h.account.ID))
+
+	h.keychain.set(h.account.ID, imaptest.Password)
+	service.RestartAccount(h.account.ID)
+
+	status, seen := waitForStatus(t, sub, domain.SyncStateOK)
+	assert.Equal(t, domain.AccountStatus{AccountID: h.account.ID, State: domain.SyncStateOK}, status)
+	assert.Equal(t, domain.SyncStateSyncing, seen[0], "the restart clears the failure at once")
+	assert.Equal(t, status, service.AccountStatus(h.account.ID))
+}
+
+func TestMissingPasswordIsAuthFailure(t *testing.T) {
+	h := newHarness(t, []goimap.ListData{{Mailbox: "INBOX", Delim: '/'}})
+	h.keychain.passwords = map[string]string{}
+
+	service, _ := h.start(t, t.Context(), testConfig(), h.messages)
+	sub := service.Subscribe(t.Context())
+
+	status, _ := waitForStatus(t, sub, domain.SyncStateAuthFailed)
+	assert.Equal(t, "Inbie has no password for this account. Sign in again.", status.Message)
+}
+
+func TestUnreachableServerIsConnectionError(t *testing.T) {
+	h := newHarness(t, []goimap.ListData{{Mailbox: "INBOX", Delim: '/'}})
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	port := listener.Addr().(*net.TCPAddr).Port
+	require.NoError(t, listener.Close())
+
+	require.NoError(t, h.accounts.DeleteAccount(t.Context(), h.account.ID))
+	h.account.IMAPHost = "127.0.0.1"
+	h.account.IMAPPort = port
+	h.account.ID, err = h.accounts.CreateAccount(t.Context(), h.account)
+	require.NoError(t, err)
+	h.keychain.set(h.account.ID, imaptest.Password)
+
+	service, _ := h.start(t, t.Context(), testConfig(), h.messages)
+	sub := service.Subscribe(t.Context())
+
+	status, _ := waitForStatus(t, sub, domain.SyncStateConnectionError)
+	assert.Equal(t, "Inbie can't reach 127.0.0.1. Check your internet connection and the server name.", status.Message)
+}
+
+func TestAccountStatusBeforeStart(t *testing.T) {
+	h := newHarness(t, []goimap.ListData{{Mailbox: "INBOX", Delim: '/'}})
+	service := sync.New(testConfig(), slog.New(slog.NewTextHandler(io.Discard, nil)), h.accounts, h.mailboxes, h.messages, h.outbox, h.keychain, h.dialer, h.smtp)
+
+	assert.Equal(t, domain.AccountStatus{AccountID: 9, State: domain.SyncStateSyncing}, service.AccountStatus(9))
+	service.RestartAccount(9)
 }
 
 func TestFetchThreadBodies(t *testing.T) {

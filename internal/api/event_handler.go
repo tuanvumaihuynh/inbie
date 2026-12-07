@@ -99,6 +99,16 @@ func syncEventsToProto(events inbiesync.Events) []*inbiev1.StreamEventsResponse 
 		})
 	}
 
+	for _, st := range events.Statuses {
+		responses = append(responses, &inbiev1.StreamEventsResponse{
+			Event: &inbiev1.StreamEventsResponse_AccountStatusChanged{AccountStatusChanged: &inbiev1.AccountStatusChanged{
+				AccountId:     strconv.FormatInt(int64(st.AccountID), 10),
+				Status:        syncStates[st.State],
+				StatusMessage: st.Message,
+			}},
+		})
+	}
+
 	if len(events.Threads) > 0 {
 		responses = append(responses, &inbiev1.StreamEventsResponse{
 			Event: &inbiev1.StreamEventsResponse_ThreadsChanged{ThreadsChanged: &inbiev1.ThreadsChanged{

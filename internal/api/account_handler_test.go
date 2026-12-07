@@ -12,6 +12,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/tuanvumaihuynh/inbie/internal/apperr"
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
@@ -21,14 +22,42 @@ import (
 
 type fakeAccountService struct {
 	accounts []domain.Account
+	statuses []domain.AccountStatus
+	servers  domain.MailServers
 	err      error
 
-	added   []account.AddAccountParams
-	removed []domain.AccountID
+	added      []account.AddAccountParams
+	removed    []domain.AccountID
+	discovered []string
+	updated    []account.UpdateAccountPasswordParams
 }
 
-func (f *fakeAccountService) ListAccounts(context.Context) ([]domain.Account, error) {
-	return f.accounts, f.err
+func (f *fakeAccountService) ListAccounts(context.Context) ([]account.AccountWithStatus, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+
+	res := make([]account.AccountWithStatus, len(f.accounts))
+	for i, a := range f.accounts {
+		res[i] = account.AccountWithStatus{Account: a, Status: f.statuses[i]}
+	}
+
+	return res, nil
+}
+
+func (f *fakeAccountService) DiscoverServers(_ context.Context, email string) (domain.MailServers, error) {
+	f.discovered = append(f.discovered, email)
+
+	return f.servers, f.err
+}
+
+func (f *fakeAccountService) UpdateAccountPassword(_ context.Context, params account.UpdateAccountPasswordParams) (account.AccountWithStatus, error) {
+	f.updated = append(f.updated, params)
+	if f.err != nil {
+		return account.AccountWithStatus{}, f.err
+	}
+
+	return account.AccountWithStatus{Account: f.accounts[0], Status: f.statuses[0]}, nil
 }
 
 func (f *fakeAccountService) AddAccount(_ context.Context, params account.AddAccountParams) (domain.Account, error) {
@@ -68,7 +97,10 @@ func newAccountHandler(service *fakeAccountService) (accountHandler, *bytes.Buff
 }
 
 func TestListAccounts(t *testing.T) {
-	handler, _ := newAccountHandler(&fakeAccountService{accounts: []domain.Account{testAccount}})
+	handler, _ := newAccountHandler(&fakeAccountService{
+		accounts: []domain.Account{testAccount},
+		statuses: []domain.AccountStatus{{AccountID: 42, State: domain.SyncStateAuthFailed, Message: "Google refused the password."}},
+	})
 
 	res, err := handler.ListAccounts(t.Context(), &inbiev1.ListAccountsRequest{})
 	require.NoError(t, err)
@@ -85,6 +117,8 @@ func TestListAccounts(t *testing.T) {
 	assert.Equal(t, inbiev1.SmtpSecurity_SMTP_SECURITY_TLS, got.GetSmtpSecurity())
 	assert.Equal(t, "ana@gmail.com", got.GetUsername())
 	assert.Equal(t, testAccount.CreatedAt, got.GetCreatedAt().AsTime())
+	assert.Equal(t, inbiev1.AccountStatus_ACCOUNT_STATUS_AUTH_FAILED, got.GetStatus())
+	assert.Equal(t, "Google refused the password.", got.GetStatusMessage())
 }
 
 func TestListAccountsEmpty(t *testing.T) {
@@ -112,6 +146,7 @@ func TestAddAccount(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "42", res.GetAccount().GetId())
+	assert.Equal(t, inbiev1.AccountStatus_ACCOUNT_STATUS_SYNCING, res.GetAccount().GetStatus())
 	assert.Equal(t, []account.AddAccountParams{{
 		Email:        "ana@stint.dev",
 		IMAPHost:     "mail.stint.dev",
@@ -148,6 +183,94 @@ func TestRemoveAccountRejectsBadIDs(t *testing.T) {
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), id)
 		assert.Empty(t, service.removed)
 	}
+}
+
+func TestDiscoverServers(t *testing.T) {
+	service := &fakeAccountService{servers: domain.MailServers{
+		IMAPHost:     "imap.gmail.com",
+		IMAPPort:     993,
+		IMAPSecurity: domain.IMAPSecurityTLS,
+		SMTPHost:     "smtp.gmail.com",
+		SMTPPort:     465,
+		SMTPSecurity: domain.SMTPSecurityTLS,
+		Username:     "ana@stint.dev",
+		Provider:     domain.ProviderGmail,
+		Source:       domain.ServerSourceMX,
+	}}
+	handler, _ := newAccountHandler(service)
+
+	res, err := handler.DiscoverServers(t.Context(), &inbiev1.DiscoverServersRequest{Email: "ana@stint.dev"})
+	require.NoError(t, err)
+	assert.True(t, proto.Equal(&inbiev1.DiscoverServersResponse{
+		ImapHost:     "imap.gmail.com",
+		ImapPort:     993,
+		ImapSecurity: inbiev1.ImapSecurity_IMAP_SECURITY_TLS,
+		SmtpHost:     "smtp.gmail.com",
+		SmtpPort:     465,
+		SmtpSecurity: inbiev1.SmtpSecurity_SMTP_SECURITY_TLS,
+		Username:     "ana@stint.dev",
+		Provider:     inbiev1.DiscoverServersResponse_PROVIDER_GMAIL,
+		Source:       inbiev1.DiscoverServersResponse_SOURCE_MX,
+	}, res), "%v", res)
+	assert.Equal(t, []string{"ana@stint.dev"}, service.discovered)
+}
+
+func TestDiscoverServersErrors(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		code connect.Code
+	}{
+		{name: "not found", err: apperr.NotFound("Inbie couldn't find the mail servers for stint.dev. Enter them yourself."), code: connect.CodeNotFound},
+		{name: "microsoft", err: account.ErrMicrosoftOAuth, code: connect.CodeFailedPrecondition},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			handler, _ := newAccountHandler(&fakeAccountService{err: tt.err})
+
+			_, err := handler.DiscoverServers(t.Context(), &inbiev1.DiscoverServersRequest{Email: "ana@stint.dev"})
+			assert.Equal(t, tt.code, connect.CodeOf(err))
+			assert.Equal(t, tt.err.Error(), connectMessage(t, err))
+		})
+	}
+}
+
+func connectMessage(t *testing.T, err error) string {
+	t.Helper()
+
+	var connectErr *connect.Error
+	require.ErrorAs(t, err, &connectErr)
+
+	return connectErr.Message()
+}
+
+func TestUpdateAccountPassword(t *testing.T) {
+	service := &fakeAccountService{
+		accounts: []domain.Account{testAccount},
+		statuses: []domain.AccountStatus{{AccountID: 42, State: domain.SyncStateSyncing}},
+	}
+	handler, _ := newAccountHandler(service)
+
+	res, err := handler.UpdateAccountPassword(t.Context(), &inbiev1.UpdateAccountPasswordRequest{Id: "42", Password: "new-password"})
+	require.NoError(t, err)
+	assert.Equal(t, "42", res.GetAccount().GetId())
+	assert.Equal(t, inbiev1.AccountStatus_ACCOUNT_STATUS_SYNCING, res.GetAccount().GetStatus())
+	assert.Equal(t, []account.UpdateAccountPasswordParams{{ID: 42, Password: "new-password"}}, service.updated)
+
+	_, err = handler.UpdateAccountPassword(t.Context(), &inbiev1.UpdateAccountPasswordRequest{Id: "abc", Password: "new-password"})
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	assert.Len(t, service.updated, 1)
+}
+
+func TestUpdateAccountPasswordWrongPassword(t *testing.T) {
+	handler, _ := newAccountHandler(&fakeAccountService{
+		err: apperr.Invalid("Google refused the password. Use an App Password, not your Google password."),
+	})
+
+	_, err := handler.UpdateAccountPassword(t.Context(), &inbiev1.UpdateAccountPasswordRequest{Id: "42", Password: "wrong"})
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	assert.Equal(t, "Google refused the password. Use an App Password, not your Google password.", connectMessage(t, err))
 }
 
 func TestAccountHandlerMapsErrors(t *testing.T) {
@@ -223,8 +346,16 @@ func TestAccountHandlerMapsErrors(t *testing.T) {
 			_, listErr := handler.ListAccounts(t.Context(), &inbiev1.ListAccountsRequest{})
 			_, addErr := handler.AddAccount(t.Context(), &inbiev1.AddAccountRequest{})
 			_, removeErr := handler.RemoveAccount(t.Context(), &inbiev1.RemoveAccountRequest{Id: "1"})
+			_, discoverErr := handler.DiscoverServers(t.Context(), &inbiev1.DiscoverServersRequest{})
+			_, updateErr := handler.UpdateAccountPassword(t.Context(), &inbiev1.UpdateAccountPasswordRequest{Id: "1"})
 
-			for operation, err := range map[string]error{"list accounts": listErr, "add account": addErr, "remove account": removeErr} {
+			for operation, err := range map[string]error{
+				"list accounts":           listErr,
+				"add account":             addErr,
+				"remove account":          removeErr,
+				"discover servers":        discoverErr,
+				"update account password": updateErr,
+			} {
 				var connectErr *connect.Error
 				require.ErrorAs(t, err, &connectErr)
 				assert.Equal(t, tt.code, connectErr.Code())
@@ -237,7 +368,7 @@ func TestAccountHandlerMapsErrors(t *testing.T) {
 			}
 
 			if tt.logged {
-				assert.Equal(t, 3, bytes.Count(logs.Bytes(), []byte("request failed")))
+				assert.Equal(t, 5, bytes.Count(logs.Bytes(), []byte("request failed")))
 				assert.Contains(t, logs.String(), tt.err.Error())
 			} else {
 				assert.Empty(t, logs.String())

@@ -17,6 +17,10 @@ func TestSyncEventsToProto(t *testing.T) {
 			{AccountID: 1, Phase: inbiesync.PhaseHeaders, Done: 300, Total: 1000},
 			{AccountID: 2, Phase: inbiesync.PhasePaused, Err: "Gmail does not show Trash over IMAP."},
 		},
+		Statuses: []domain.AccountStatus{
+			{AccountID: 1, State: domain.SyncStateOK},
+			{AccountID: 2, State: domain.SyncStateAuthFailed, Message: "The mail server refused the username or password."},
+		},
 		Threads: []domain.ThreadID{4, 9},
 	})
 
@@ -26,6 +30,13 @@ func TestSyncEventsToProto(t *testing.T) {
 		}}},
 		{Event: &inbiev1.StreamEventsResponse_SyncProgress{SyncProgress: &inbiev1.SyncProgress{
 			AccountId: "2", Phase: inbiev1.SyncProgress_PHASE_PAUSED, Error: "Gmail does not show Trash over IMAP.",
+		}}},
+		{Event: &inbiev1.StreamEventsResponse_AccountStatusChanged{AccountStatusChanged: &inbiev1.AccountStatusChanged{
+			AccountId: "1", Status: inbiev1.AccountStatus_ACCOUNT_STATUS_OK,
+		}}},
+		{Event: &inbiev1.StreamEventsResponse_AccountStatusChanged{AccountStatusChanged: &inbiev1.AccountStatusChanged{
+			AccountId: "2", Status: inbiev1.AccountStatus_ACCOUNT_STATUS_AUTH_FAILED,
+			StatusMessage: "The mail server refused the username or password.",
 		}}},
 		{Event: &inbiev1.StreamEventsResponse_ThreadsChanged{ThreadsChanged: &inbiev1.ThreadsChanged{
 			ThreadIds: []string{"4", "9"},
