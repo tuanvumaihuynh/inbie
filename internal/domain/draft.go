@@ -23,11 +23,14 @@ type Draft struct {
 	Answers *MessageID
 }
 
-// PlaceholderUID is the UID a draft's message has locally until the server holds its
-// latest version. It is negative, so it never matches a server's UID, and far from the
-// placeholders of pending moves.
-func (d Draft) PlaceholderUID() int64 {
-	return -int64(d.ID)
+// DraftPlaceholderMax is the highest UID a draft's placeholder takes. A pending move's
+// placeholder counts down from -1 by its change's number, which stays far above it.
+const DraftPlaceholderMax int64 = -1 << 62
+
+// DraftPlaceholderUID returns the UID a draft's message has locally until a server copy
+// of it is found, from the draft's local number, a positive number below 2^62.
+func DraftPlaceholderUID(number int64) int64 {
+	return DraftPlaceholderMax - number
 }
 
 // DraftVersion is a version of a draft to keep: the message the Drafts view lists, its

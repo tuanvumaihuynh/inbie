@@ -45,24 +45,13 @@ func (s *MessageStore) SaveDraft(ctx context.Context, version domain.DraftVersio
 		changed.add(message.ThreadID)
 		draft = domain.Draft{ID: message.ID, AccountID: message.AccountID, Kind: version.Kind, Answers: version.Answers}
 
-		placeholder := gen.LocationGetMessageIDParams{MailboxID: int64(version.MailboxID), Uid: draft.PlaceholderUID()}
-		if _, err := s.queries.LocationGetMessageID(ctx, tx, placeholder); err != nil {
-			if !isNoRowsError(err) {
-				return fmt.Errorf("get message id by location: %w", err)
-			}
-
-			if err := s.addLocation(ctx, tx, version.MailboxID, draft.PlaceholderUID(), message.ID); err != nil {
-				return err
-			}
-		}
-
 		body := version.Body
 		body.MessageID = message.ID
 		if err := s.putMessageBody(ctx, tx, body); err != nil {
 			return err
 		}
 
-		err = s.queries.DraftUpsert(ctx, tx, gen.DraftUpsertParams{
+		number, err := s.queries.DraftUpsert(ctx, tx, gen.DraftUpsertParams{
 			MessageRowid:        int64(message.ID),
 			AccountID:           int64(message.AccountID),
 			Kind:                string(version.Kind),
@@ -74,13 +63,29 @@ func (s *MessageStore) SaveDraft(ctx context.Context, version domain.DraftVersio
 			return fmt.Errorf("upsert draft: %w", err)
 		}
 
-		return nil
+		return s.ensureDraftPlaceholder(ctx, tx, version.MailboxID, number, message.ID)
 	})
 	if err != nil {
 		return domain.SavedDraft{}, err
 	}
 
 	return domain.SavedDraft{Draft: draft, Threads: changed.list()}, nil
+}
+
+// ensureDraftPlaceholder lists the draft with the local number in the mailbox with
+// mailboxID at its placeholder UID, unless it is listed there already.
+func (s *MessageStore) ensureDraftPlaceholder(ctx context.Context, tx *sql.Tx, mailboxID domain.MailboxID, number int64, id domain.MessageID) error {
+	uid := domain.DraftPlaceholderUID(number)
+	_, err := s.queries.LocationGetMessageID(ctx, tx, gen.LocationGetMessageIDParams{MailboxID: int64(mailboxID), Uid: uid})
+	if err == nil {
+		return nil
+	}
+
+	if !isNoRowsError(err) {
+		return fmt.Errorf("get message id by location: %w", err)
+	}
+
+	return s.addLocation(ctx, tx, mailboxID, uid, id)
 }
 
 // replaceDraftMessage writes message over the draft with message.ID and returns its
@@ -291,22 +296,24 @@ func (s *MessageStore) ListDraftUploads(ctx context.Context, accountID domain.Ac
 }
 
 // CompleteDraftUpload records that the server took a version of a draft and returns the
-// threads that changed. The draft's placeholder gives way to the location the server
-// gave the version, and the message takes its Gmail message ID. A version that is no
-// longer the latest, or whose draft was deleted meanwhile, is queued for removal.
+// threads that changed. The draft's placeholders give way to the location the server
+// gave the version, and the message takes its Gmail message ID. A version not located
+// keeps its placeholder in uploaded.MailboxID until SaveMailboxMessages finds the copy.
+// A version that is no longer the latest, or whose draft was deleted meanwhile, is
+// queued for removal.
 func (s *MessageStore) CompleteDraftUpload(ctx context.Context, uploaded domain.DraftUploaded) ([]domain.ThreadID, error) {
 	upload := uploaded.Upload
 	var threads []domain.ThreadID
 	err := s.db.WithTx(ctx, func(tx *sql.Tx) error {
-		n, err := s.queries.DraftMarkUploaded(ctx, tx, gen.DraftMarkUploadedParams{
+		number, err := s.queries.DraftMarkUploaded(ctx, tx, gen.DraftMarkUploadedParams{
 			MessageRowid: int64(upload.MessageID),
 			Version:      upload.Version,
 		})
 		if err != nil {
-			return fmt.Errorf("mark draft uploaded: %w", err)
-		}
+			if !isNoRowsError(err) {
+				return fmt.Errorf("mark draft uploaded: %w", err)
+			}
 
-		if n == 0 {
 			err := s.queries.DraftRemovalCreate(ctx, tx, gen.DraftRemovalCreateParams{
 				AccountID: int64(upload.AccountID),
 				MessageID: upload.MessageIDHeader,
@@ -318,14 +325,16 @@ func (s *MessageStore) CompleteDraftUpload(ctx context.Context, uploaded domain.
 			return nil
 		}
 
-		draft := domain.Draft{ID: upload.MessageID}
-		_, err = s.queries.LocationDelete(ctx, tx, gen.LocationDeleteParams{MailboxID: int64(uploaded.MailboxID), Uid: draft.PlaceholderUID()})
-		if err != nil {
-			return fmt.Errorf("delete draft placeholder: %w", err)
-		}
-
 		if l := uploaded.Location; l != nil {
-			_, err := s.queries.LocationCreate(ctx, tx, gen.LocationCreateParams{
+			err := s.queries.LocationDeleteDraftPlaceholders(ctx, tx, gen.LocationDeleteDraftPlaceholdersParams{
+				MessageRowid:        int64(upload.MessageID),
+				DraftPlaceholderMax: domain.DraftPlaceholderMax,
+			})
+			if err != nil {
+				return fmt.Errorf("delete draft placeholders: %w", err)
+			}
+
+			_, err = s.queries.LocationCreate(ctx, tx, gen.LocationCreateParams{
 				MailboxID:    int64(l.MailboxID),
 				Uid:          l.UID,
 				MessageRowid: int64(upload.MessageID),
@@ -333,6 +342,8 @@ func (s *MessageStore) CompleteDraftUpload(ctx context.Context, uploaded domain.
 			if err != nil && !isUniqueError(err, "locations.mailbox_id, locations.uid") {
 				return fmt.Errorf("add location: %w", err)
 			}
+		} else if err := s.ensureDraftPlaceholder(ctx, tx, uploaded.MailboxID, number, upload.MessageID); err != nil {
+			return err
 		}
 
 		if uploaded.GmailMessageID != nil {

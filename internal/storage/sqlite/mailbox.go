@@ -194,12 +194,13 @@ func (s *MailboxStore) DeleteMailbox(ctx context.Context, id domain.MailboxID) e
 }
 
 // ResetMailbox forgets every message the mailbox holds and saves mailbox's new sync
-// state, as when its UIDVALIDITY changes. It returns domain.ErrMailboxNotFound when the
-// mailbox is gone. The messages stay; DeleteMessagesWithoutLocation removes those left
-// nowhere.
+// state, as when its UIDVALIDITY changes. Drafts still waiting for a server copy stay
+// listed. It returns domain.ErrMailboxNotFound when the mailbox is gone. The messages
+// stay; DeleteMessagesWithoutLocation removes those left nowhere.
 func (s *MailboxStore) ResetMailbox(ctx context.Context, mailbox domain.Mailbox) error {
 	return s.db.WithTx(ctx, func(tx *sql.Tx) error {
-		if err := s.queries.LocationDeleteByMailbox(ctx, tx, int64(mailbox.ID)); err != nil {
+		params := gen.LocationDeleteByMailboxParams{MailboxID: int64(mailbox.ID), DraftPlaceholderMax: domain.DraftPlaceholderMax}
+		if err := s.queries.LocationDeleteByMailbox(ctx, tx, params); err != nil {
 			return fmt.Errorf("delete locations: %w", err)
 		}
 

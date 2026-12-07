@@ -135,6 +135,7 @@ WHERE rowid = @rowid;
 DELETE FROM messages
 WHERE messages.account_id = @account_id
   AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.message_rowid = messages.rowid)
+  AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.message_rowid = messages.rowid AND d.raw IS NOT NULL)
 RETURNING rowid, thread_id;
 
 -- name: MessageListWithoutBody :many
@@ -172,7 +173,8 @@ WHERE mailbox_id = @mailbox_id
 
 -- name: LocationDeleteByMailbox :exec
 DELETE FROM locations
-WHERE mailbox_id = @mailbox_id;
+WHERE mailbox_id = @mailbox_id
+  AND uid > @draft_placeholder_max;
 
 -- name: MessageCountWithoutBody :one
 SELECT count(*)

@@ -26,12 +26,13 @@ func (q *Queries) DraftCountPending(ctx context.Context, db DBTX, messageRowid i
 }
 
 const draftGetByMessage = `-- name: DraftGetByMessage :one
-SELECT message_rowid, account_id, kind, answers_message_rowid, version
+SELECT id, message_rowid, account_id, kind, answers_message_rowid, version
 FROM drafts
 WHERE message_rowid = ?1
 `
 
 type DraftGetByMessageRow struct {
+	ID                  int64
 	MessageRowid        int64
 	AccountID           int64
 	Kind                string
@@ -43,6 +44,7 @@ func (q *Queries) DraftGetByMessage(ctx context.Context, db DBTX, messageRowid i
 	row := db.QueryRowContext(ctx, draftGetByMessage, messageRowid)
 	var i DraftGetByMessageRow
 	err := row.Scan(
+		&i.ID,
 		&i.MessageRowid,
 		&i.AccountID,
 		&i.Kind,
@@ -102,11 +104,12 @@ func (q *Queries) DraftListUploads(ctx context.Context, db DBTX, arg DraftListUp
 	return items, nil
 }
 
-const draftMarkUploaded = `-- name: DraftMarkUploaded :execrows
+const draftMarkUploaded = `-- name: DraftMarkUploaded :one
 UPDATE drafts
 SET raw = NULL
 WHERE message_rowid = ?1
   AND version = ?2
+RETURNING id
 `
 
 type DraftMarkUploadedParams struct {
@@ -115,11 +118,10 @@ type DraftMarkUploadedParams struct {
 }
 
 func (q *Queries) DraftMarkUploaded(ctx context.Context, db DBTX, arg DraftMarkUploadedParams) (int64, error) {
-	result, err := db.ExecContext(ctx, draftMarkUploaded, arg.MessageRowid, arg.Version)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	row := db.QueryRowContext(ctx, draftMarkUploaded, arg.MessageRowid, arg.Version)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const draftRemovalCreate = `-- name: DraftRemovalCreate :exec
@@ -177,7 +179,7 @@ func (q *Queries) DraftRemovalListByAccount(ctx context.Context, db DBTX, accoun
 	return items, nil
 }
 
-const draftUpsert = `-- name: DraftUpsert :exec
+const draftUpsert = `-- name: DraftUpsert :one
 INSERT INTO drafts (message_rowid, account_id, kind, answers_message_rowid, raw, version, saved_at)
 VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6)
 ON CONFLICT (message_rowid) DO UPDATE
@@ -186,6 +188,7 @@ SET kind = excluded.kind,
     raw = excluded.raw,
     version = drafts.version + 1,
     saved_at = excluded.saved_at
+RETURNING id
 `
 
 type DraftUpsertParams struct {
@@ -197,8 +200,8 @@ type DraftUpsertParams struct {
 	SavedAt             sqltype.Time
 }
 
-func (q *Queries) DraftUpsert(ctx context.Context, db DBTX, arg DraftUpsertParams) error {
-	_, err := db.ExecContext(ctx, draftUpsert,
+func (q *Queries) DraftUpsert(ctx context.Context, db DBTX, arg DraftUpsertParams) (int64, error) {
+	row := db.QueryRowContext(ctx, draftUpsert,
 		arg.MessageRowid,
 		arg.AccountID,
 		arg.Kind,
@@ -206,5 +209,60 @@ func (q *Queries) DraftUpsert(ctx context.Context, db DBTX, arg DraftUpsertParam
 		arg.Raw,
 		arg.SavedAt,
 	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const locationDeleteDraftPlaceholders = `-- name: LocationDeleteDraftPlaceholders :exec
+DELETE FROM locations
+WHERE message_rowid = ?1
+  AND uid <= ?2
+`
+
+type LocationDeleteDraftPlaceholdersParams struct {
+	MessageRowid        int64
+	DraftPlaceholderMax int64
+}
+
+func (q *Queries) LocationDeleteDraftPlaceholders(ctx context.Context, db DBTX, arg LocationDeleteDraftPlaceholdersParams) error {
+	_, err := db.ExecContext(ctx, locationDeleteDraftPlaceholders, arg.MessageRowid, arg.DraftPlaceholderMax)
 	return err
+}
+
+const locationGetDraftPlaceholderByMessageID = `-- name: LocationGetDraftPlaceholderByMessageID :one
+SELECT l.uid, l.message_rowid
+FROM locations l
+JOIN messages m ON m.rowid = l.message_rowid
+JOIN drafts d ON d.message_rowid = l.message_rowid
+WHERE l.mailbox_id = ?1
+  AND l.uid <= ?2
+  AND m.account_id = ?3
+  AND m.message_id = ?4
+  AND d.raw IS NULL
+LIMIT 1
+`
+
+type LocationGetDraftPlaceholderByMessageIDParams struct {
+	MailboxID           int64
+	DraftPlaceholderMax int64
+	AccountID           int64
+	MessageID           *string
+}
+
+type LocationGetDraftPlaceholderByMessageIDRow struct {
+	Uid          int64
+	MessageRowid int64
+}
+
+func (q *Queries) LocationGetDraftPlaceholderByMessageID(ctx context.Context, db DBTX, arg LocationGetDraftPlaceholderByMessageIDParams) (LocationGetDraftPlaceholderByMessageIDRow, error) {
+	row := db.QueryRowContext(ctx, locationGetDraftPlaceholderByMessageID,
+		arg.MailboxID,
+		arg.DraftPlaceholderMax,
+		arg.AccountID,
+		arg.MessageID,
+	)
+	var i LocationGetDraftPlaceholderByMessageIDRow
+	err := row.Scan(&i.Uid, &i.MessageRowid)
+	return i, err
 }

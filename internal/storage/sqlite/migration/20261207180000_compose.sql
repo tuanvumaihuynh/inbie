@@ -2,7 +2,8 @@
 ALTER TABLE accounts ADD COLUMN signature TEXT NOT NULL DEFAULT '';
 
 CREATE TABLE drafts (
-    message_rowid         INTEGER PRIMARY KEY REFERENCES messages (rowid) ON DELETE CASCADE,
+    id                    INTEGER PRIMARY KEY,
+    message_rowid         INTEGER NOT NULL UNIQUE REFERENCES messages (rowid) ON DELETE CASCADE,
     account_id            INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
     kind                  TEXT NOT NULL CHECK (kind IN ('new', 'reply', 'forward')),
     answers_message_rowid INTEGER REFERENCES messages (rowid) ON DELETE SET NULL,

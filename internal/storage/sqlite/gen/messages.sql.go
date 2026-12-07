@@ -69,10 +69,16 @@ func (q *Queries) LocationDelete(ctx context.Context, db DBTX, arg LocationDelet
 const locationDeleteByMailbox = `-- name: LocationDeleteByMailbox :exec
 DELETE FROM locations
 WHERE mailbox_id = ?1
+  AND uid > ?2
 `
 
-func (q *Queries) LocationDeleteByMailbox(ctx context.Context, db DBTX, mailboxID int64) error {
-	_, err := db.ExecContext(ctx, locationDeleteByMailbox, mailboxID)
+type LocationDeleteByMailboxParams struct {
+	MailboxID           int64
+	DraftPlaceholderMax int64
+}
+
+func (q *Queries) LocationDeleteByMailbox(ctx context.Context, db DBTX, arg LocationDeleteByMailboxParams) error {
+	_, err := db.ExecContext(ctx, locationDeleteByMailbox, arg.MailboxID, arg.DraftPlaceholderMax)
 	return err
 }
 
@@ -897,6 +903,7 @@ const messageDeleteWithoutLocation = `-- name: MessageDeleteWithoutLocation :man
 DELETE FROM messages
 WHERE messages.account_id = ?1
   AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.message_rowid = messages.rowid)
+  AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.message_rowid = messages.rowid AND d.raw IS NOT NULL)
 RETURNING rowid, thread_id
 `
 

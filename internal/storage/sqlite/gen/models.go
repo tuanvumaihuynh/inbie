@@ -23,6 +23,7 @@ type Account struct {
 }
 
 type Draft struct {
+	ID                  int64
 	MessageRowid        int64
 	AccountID           int64
 	Kind                string

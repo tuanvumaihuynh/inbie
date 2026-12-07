@@ -99,10 +99,10 @@ func TestSaveDraftReplacesAWaitingVersion(t *testing.T) {
 	ctx := t.Context()
 
 	id := f.save(t, f.version(nil, "v1@stint.dev", testTime(1)))
-	draft := domain.Draft{ID: id}
-	got, err := f.messages.GetMessageIDByLocation(ctx, f.drafts.ID, draft.PlaceholderUID())
-	require.NoError(t, err)
-	assert.Equal(t, id, got, "the Drafts mailbox lists it before the server has it")
+	placeholders := f.placeholders(t, id)
+	require.Len(t, placeholders, 1, "the Drafts mailbox lists it before the server has it")
+	assert.Equal(t, f.drafts.ID, placeholders[0].MailboxID)
+	assert.LessOrEqual(t, placeholders[0].UID, domain.DraftPlaceholderMax)
 
 	require.Equal(t, id, f.save(t, f.version(&id, "v2@stint.dev", testTime(2))))
 	assert.Empty(t, f.removals(t), "the server never had the first version")
@@ -124,7 +124,7 @@ func TestSaveDraftReplacesAWaitingVersion(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "text of v2@stint.dev", body.Text)
 
-	draft, err = f.messages.GetDraft(ctx, id)
+	draft, err := f.messages.GetDraft(ctx, id)
 	require.NoError(t, err)
 	assert.Equal(t, domain.Draft{ID: id, AccountID: f.account.ID, Kind: domain.DraftKindNew}, draft)
 }
@@ -148,8 +148,7 @@ func TestCompleteDraftUpload(t *testing.T) {
 	got, err := f.messages.GetMessageIDByLocation(ctx, f.drafts.ID, 5)
 	require.NoError(t, err)
 	assert.Equal(t, id, got)
-	_, err = f.messages.GetMessageIDByLocation(ctx, f.drafts.ID, domain.Draft{ID: id}.PlaceholderUID())
-	require.ErrorIs(t, err, domain.ErrLocationNotFound)
+	assert.Empty(t, f.placeholders(t, id))
 
 	m, err := f.messages.GetMessageByID(ctx, id)
 	require.NoError(t, err)
@@ -176,8 +175,7 @@ func TestCompleteDraftUploadOfAnOldVersion(t *testing.T) {
 	require.Len(t, uploads, 1)
 	assert.Equal(t, "v2@stint.dev", uploads[0].MessageIDHeader)
 
-	_, err := f.messages.GetMessageIDByLocation(ctx, f.drafts.ID, domain.Draft{ID: id}.PlaceholderUID())
-	require.NoError(t, err, "the latest version still waits")
+	assert.Len(t, f.placeholders(t, id), 1, "the latest version still waits")
 
 	removals, err := f.messages.ListDraftRemovals(ctx, f.account.ID)
 	require.NoError(t, err)
@@ -237,4 +235,143 @@ func TestCompleteDraftUploadOfADeletedDraft(t *testing.T) {
 
 	f.upload(t, upload, 3)
 	assert.Equal(t, []string{"gone@stint.dev"}, f.removals(t))
+}
+
+// placeholders returns the locations of the message with id that wait for the server.
+func (f draftFixture) placeholders(t *testing.T, id domain.MessageID) []domain.Location {
+	t.Helper()
+
+	locations, err := f.messages.ListMessageLocations(t.Context(), id)
+	require.NoError(t, err)
+
+	var placeholders []domain.Location
+	for _, l := range locations {
+		if l.UID < 0 {
+			placeholders = append(placeholders, l)
+		}
+	}
+
+	return placeholders
+}
+
+func TestUnsentDraftSurvivesMailboxReset(t *testing.T) {
+	f := newDraftFixture(t)
+	ctx := t.Context()
+	mailboxes := sqlite.NewMailboxStore(f.db, gen.Queries{})
+
+	id := f.save(t, f.version(nil, "v1@stint.dev", testTime(1)))
+	reset := f.drafts
+	reset.UIDValidity = 2
+	require.NoError(t, mailboxes.ResetMailbox(ctx, reset))
+
+	deleted, err := f.messages.DeleteMessagesWithoutLocation(ctx, f.account.ID)
+	require.NoError(t, err)
+	assert.Empty(t, deleted.Messages)
+	assert.Len(t, f.placeholders(t, id), 1, "the Drafts mailbox still lists it")
+	require.Len(t, f.uploads(t), 1, "it still waits for the server")
+}
+
+func TestUnsentDraftSurvivesMailboxDeletion(t *testing.T) {
+	f := newDraftFixture(t)
+	ctx := t.Context()
+	mailboxes := sqlite.NewMailboxStore(f.db, gen.Queries{})
+
+	id := f.save(t, f.version(nil, "v1@stint.dev", testTime(1)))
+	upload := f.uploads(t)[0]
+	require.NoError(t, mailboxes.DeleteMailbox(ctx, f.drafts.ID))
+
+	deleted, err := f.messages.DeleteMessagesWithoutLocation(ctx, f.account.ID)
+	require.NoError(t, err)
+	assert.Empty(t, deleted.Messages)
+	_, err = f.messages.GetDraft(ctx, id)
+	require.NoError(t, err)
+
+	renamed := createMailbox(t, mailboxes, domain.Mailbox{
+		AccountID: f.account.ID, Path: "Saved", Role: new(domain.MailboxRoleDrafts), UIDValidity: 1, UIDNext: 1,
+	})
+	_, err = f.messages.CompleteDraftUpload(ctx, domain.DraftUploaded{Upload: upload, MailboxID: renamed.ID})
+	require.NoError(t, err)
+
+	placeholders := f.placeholders(t, id)
+	require.Len(t, placeholders, 1, "the new Drafts mailbox lists it until the server copy is found")
+	assert.Equal(t, renamed.ID, placeholders[0].MailboxID)
+}
+
+func TestDraftNotFoundAfterUploadKeepsItsID(t *testing.T) {
+	f := newDraftFixture(t)
+	ctx := t.Context()
+
+	answered := f.createMessage(t, f.testMessage("Invoice", testTime(0)))
+	require.NoError(t, f.messages.AddLocation(ctx, domain.Location{MailboxID: f.drafts.ID, UID: 1, MessageID: answered}))
+	version := f.version(nil, "v1@stint.dev", testTime(1))
+	version.Kind, version.Answers = domain.DraftKindForward, &answered
+	id := f.save(t, version)
+
+	_, err := f.messages.CompleteDraftUpload(ctx, domain.DraftUploaded{Upload: f.uploads(t)[0], MailboxID: f.drafts.ID})
+	require.NoError(t, err)
+	assert.Empty(t, f.uploads(t), "the server took it")
+	require.Len(t, f.placeholders(t, id), 1, "it stays listed until the mailbox sync finds it")
+
+	deleted, err := f.messages.DeleteMessagesWithoutLocation(ctx, f.account.ID)
+	require.NoError(t, err)
+	assert.Empty(t, deleted.Messages)
+
+	header := "v1@stint.dev"
+	gmailID := int64(4242)
+	_, err = f.messages.SaveMailboxMessages(ctx, f.drafts, []domain.LocatedMessage{{
+		UID: 7,
+		Message: domain.Message{
+			MessageIDHeader: &header,
+			GmailMessageID:  &gmailID,
+			Subject:         "Plan v1@stint.dev",
+			ReceivedAt:      testTime(2),
+			Flags:           domain.MessageFlags{Seen: true},
+		},
+	}})
+	require.NoError(t, err)
+
+	got, err := f.messages.GetMessageIDByLocation(ctx, f.drafts.ID, 7)
+	require.NoError(t, err)
+	assert.Equal(t, id, got, "the server copy takes the draft's place")
+	assert.Empty(t, f.placeholders(t, id))
+
+	m, err := f.messages.GetMessageByID(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, &gmailID, m.GmailMessageID)
+
+	draft, err := f.messages.GetDraft(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, domain.Draft{ID: id, AccountID: f.account.ID, Kind: domain.DraftKindForward, Answers: &answered}, draft)
+
+	require.Equal(t, id, f.save(t, f.version(&id, "v2@stint.dev", testTime(3))), "the draft can be saved again")
+	assert.Equal(t, []string{"v1@stint.dev"}, f.removals(t))
+}
+
+func TestDraftAndMovePlaceholdersNeverMeet(t *testing.T) {
+	f := newDraftFixture(t)
+	ctx := t.Context()
+	mailboxes := sqlite.NewMailboxStore(f.db, gen.Queries{})
+	inbox := createMailbox(t, mailboxes, domain.Mailbox{
+		AccountID: f.account.ID, Path: "INBOX", Role: new(domain.MailboxRoleInbox), UIDValidity: 1, UIDNext: 1,
+	})
+
+	epoch := time.Unix(0, 0).UTC()
+	received := f.createMessage(t, f.testMessage("Invoice", epoch))
+	require.NoError(t, f.messages.AddLocation(ctx, domain.Location{MailboxID: inbox.ID, UID: 1, MessageID: received}))
+	id := f.save(t, f.version(nil, "v1@stint.dev", epoch))
+	require.Equal(t, domain.MessageID(1), id, "the draft's ID is the move's change ID")
+
+	_, err := f.messages.MoveThreads(ctx, []domain.ThreadID{f.thread.ID}, f.drafts.ID)
+	require.NoError(t, err)
+
+	changes, err := f.messages.ListPendingChanges(ctx, f.account.ID)
+	require.NoError(t, err)
+	require.Len(t, changes, 1)
+	assert.Equal(t, int64(1), changes[0].ID)
+
+	locations, err := f.messages.ListMessageLocations(ctx, received)
+	require.NoError(t, err)
+	assert.Equal(t, []domain.Location{{MailboxID: f.drafts.ID, UID: changes[0].PlaceholderUID(), MessageID: received}}, locations)
+	require.Len(t, f.placeholders(t, id), 1)
+	assert.NotEqual(t, changes[0].PlaceholderUID(), f.placeholders(t, id)[0].UID)
 }

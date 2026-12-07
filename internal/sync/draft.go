@@ -138,7 +138,8 @@ func (a *accountSync) syncDrafts(ctx context.Context, client IMAPClient) error {
 
 // uploadDraft adds a draft's version to the server's Drafts mailbox and records where it
 // went. A version the server refuses stays here and is tried again in the next round. A
-// version not found after the append gives way to the copy the next sync finds.
+// version not found after the append keeps its placeholder until the mailbox sync finds
+// the copy by its Message-ID.
 func (a *accountSync) uploadDraft(ctx context.Context, client IMAPClient, upload domain.DraftUpload) error {
 	logger := a.logger.With(slog.Int64("message_id", int64(upload.MessageID)))
 	appended, err := client.AppendMessage(ctx, imap.AppendParams{
@@ -164,8 +165,7 @@ func (a *accountSync) uploadDraft(ctx context.Context, client IMAPClient, upload
 	}
 
 	if uploaded.Location == nil {
-		logger.InfoContext(ctx, "draft not found on the server, it shows once the mailbox syncs")
-		a.orphans = true
+		logger.InfoContext(ctx, "draft not found on the server yet, the mailbox sync will find it")
 	}
 
 	threads, err := a.s.messageStore.CompleteDraftUpload(ctx, uploaded)

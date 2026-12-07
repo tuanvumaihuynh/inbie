@@ -16,6 +16,7 @@ import (
 
 	"github.com/tuanvumaihuynh/inbie/internal/config"
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
+	"github.com/tuanvumaihuynh/inbie/internal/imap/imaptest"
 	"github.com/tuanvumaihuynh/inbie/internal/service/mail"
 	"github.com/tuanvumaihuynh/inbie/internal/sync"
 )
@@ -162,4 +163,85 @@ func TestFolderNamedDraftsKeepsTheDrafts(t *testing.T) {
 	waitForPhase(t, service.Subscribe(t.Context()), sync.PhaseIdle)
 
 	assert.Equal(t, new(domain.MailboxRoleDrafts), h.mailbox(t, "Drafts").Role, "a server that marks no Drafts mailbox")
+}
+
+func TestGmailDraftFoundLateKeepsItsID(t *testing.T) {
+	h := newHarness(t, nil)
+	g := newFakeGmail()
+	g.mailboxes = append(g.mailboxes, &fakeMailbox{path: "[Gmail]/Drafts", role: role(domain.MailboxRoleDrafts), uidValidity: 1, uidNext: 1})
+	h.dialer = g
+	g.add("[Gmail]/All Mail", 1, 10, `\Inbox`)
+
+	require.NoError(t, h.accounts.DeleteAccount(t.Context(), h.account.ID))
+	h.account.IMAPHost = domain.GmailIMAPHost
+	var err error
+	h.account.ID, err = h.accounts.CreateAccount(t.Context(), h.account)
+	require.NoError(t, err)
+	h.keychain.set(h.account.ID, imaptest.Password)
+
+	cfg := testConfig(t)
+	cfg.PollInterval = 20 * time.Millisecond
+	service, _ := h.start(t, t.Context(), cfg, h.messages)
+	service.SetDraftUploadDelay(10 * time.Millisecond)
+	waitForPhase(t, service.Subscribe(t.Context()), sync.PhaseIdle)
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	mailService := mail.New(logger, h.search, h.messages, h.mailboxes, h.accounts, h.outbox, noConfig{}, service)
+	ctx := t.Context()
+
+	answered, ok := h.messageAt(t, "[Gmail]/All Mail", 1)
+	require.True(t, ok)
+	require.Eventually(t, func() bool { return h.count(t, `SELECT count(*) FROM message_bodies`) == 1 }, waitFor, 10*time.Millisecond)
+
+	save := func(id *domain.MessageID, body string) domain.MessageID {
+		t.Helper()
+
+		draft, err := mailService.SaveDraft(ctx, mail.SaveDraftParams{
+			DraftID:   id,
+			Kind:      mail.SendKindForward,
+			MessageID: &answered.ID,
+			From:      h.account.Email,
+			To:        []domain.Address{{Email: "bo@stint.dev"}},
+			Subject:   "Fwd: Plan",
+			Body:      body,
+		})
+		require.NoError(t, err)
+
+		return draft.Draft.ID
+	}
+
+	// The upload goes up, but All Mail does not show it yet.
+	id := save(nil, "first words")
+	require.Eventually(t, func() bool {
+		return h.count(t, `SELECT count(*) FROM drafts WHERE raw IS NULL`) == 1
+	}, waitFor, 10*time.Millisecond)
+	waitRound := func() {
+		t.Helper()
+
+		since := g.currentModSeq()
+		g.add("INBOX", 99, 99)
+		require.Eventually(t, func() bool { return h.mailbox(t, "[Gmail]/All Mail").HighestModSeq >= since }, waitFor, 10*time.Millisecond)
+	}
+	waitRound()
+	assert.Equal(t, 1, h.count(t, `SELECT count(*) FROM locations WHERE message_rowid = ? AND uid < 0`, id), "listed until the copy is found")
+
+	// All Mail shows the copy: the draft takes its place and keeps what it answers.
+	header := g.mailbox("[Gmail]/Drafts").messages[0].header
+	require.NotEmpty(t, header)
+	g.mu.Lock()
+	g.modSeq++
+	all := g.mailbox("[Gmail]/All Mail")
+	all.messages = append(all.messages, &fakeMessage{uid: all.uidNext, msgID: 50, thrID: 10, labels: []string{`\Draft`}, modSeq: g.modSeq, subject: "Fwd: Plan", header: header})
+	all.uidNext++
+	g.mu.Unlock()
+
+	require.Eventually(t, func() bool {
+		return h.count(t, `SELECT count(*) FROM locations WHERE message_rowid = ? AND uid > 0`, id) == 1
+	}, waitFor, 10*time.Millisecond)
+	assert.Equal(t, 0, h.count(t, `SELECT count(*) FROM locations WHERE message_rowid = ? AND uid < 0`, id))
+	assert.Equal(t, 1, h.count(t, `SELECT count(*) FROM messages WHERE gmail_message_id = 50`))
+
+	got, err := mailService.GetDraft(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, domain.Draft{ID: id, AccountID: h.account.ID, Kind: domain.DraftKindForward, Answers: &answered.ID}, got.Draft)
 }

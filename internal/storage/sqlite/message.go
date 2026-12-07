@@ -614,8 +614,10 @@ func (s *MessageStore) GetThreadByID(ctx context.Context, id domain.ThreadID) (d
 // message ID the account already has gains a location, and its flags and label roles,
 // instead of a second row. A new message joins the thread of its Gmail thread ID, or
 // else the thread of a message it references, that has its Message-ID, or that replies
-// to it; when it links several threads, they merge into the oldest. It returns the IDs
-// of the threads that changed, and domain.ErrMailboxNotFound when the mailbox is gone.
+// to it; when it links several threads, they merge into the oldest. A message with the
+// Message-ID of a draft the mailbox lists at its placeholder is that draft's server
+// copy: the draft takes its UID. It returns the IDs of the threads that changed, and
+// domain.ErrMailboxNotFound when the mailbox is gone.
 func (s *MessageStore) SaveMailboxMessages(ctx context.Context, mailbox domain.Mailbox, messages []domain.LocatedMessage) ([]domain.ThreadID, error) {
 	changed := threadSet{}
 	labels := gmailLabelIndex{}
@@ -682,6 +684,11 @@ func (s *MessageStore) saveMailboxMessage(ctx context.Context, tx *sql.Tx, mailb
 		}
 	}
 
+	adopted, err := s.adoptDraftCopy(ctx, tx, mailbox, m, changed, labels)
+	if err != nil || adopted {
+		return err
+	}
+
 	message.ThreadID, err = s.resolveThread(ctx, tx, message, m.GmailThreadID, changed)
 	if err != nil {
 		return err
@@ -695,6 +702,53 @@ func (s *MessageStore) saveMailboxMessage(ctx context.Context, tx *sql.Tx, mailb
 	changed.add(message.ThreadID)
 
 	return s.addLocation(ctx, tx, mailbox.ID, m.UID, id)
+}
+
+// adoptDraftCopy gives m's UID to the draft the mailbox lists at its placeholder with
+// m's Message-ID, and reports whether there was one.
+func (s *MessageStore) adoptDraftCopy(ctx context.Context, tx *sql.Tx, mailbox domain.Mailbox, m domain.LocatedMessage, changed threadSet, labels gmailLabelIndex) (bool, error) {
+	if m.Message.MessageIDHeader == nil {
+		return false, nil
+	}
+
+	row, err := s.queries.LocationGetDraftPlaceholderByMessageID(ctx, tx, gen.LocationGetDraftPlaceholderByMessageIDParams{
+		MailboxID:           int64(mailbox.ID),
+		DraftPlaceholderMax: domain.DraftPlaceholderMax,
+		AccountID:           int64(mailbox.AccountID),
+		MessageID:           m.Message.MessageIDHeader,
+	})
+	if err != nil {
+		if isNoRowsError(err) {
+			return false, nil
+		}
+
+		return false, fmt.Errorf("get draft placeholder by message id: %w", err)
+	}
+
+	id := domain.MessageID(row.MessageRowid)
+	if _, err := s.queries.LocationDelete(ctx, tx, gen.LocationDeleteParams{MailboxID: int64(mailbox.ID), Uid: row.Uid}); err != nil {
+		return false, fmt.Errorf("delete draft placeholder: %w", err)
+	}
+
+	if m.Message.GmailMessageID != nil {
+		err := s.queries.MessageSetGmailID(ctx, tx, gen.MessageSetGmailIDParams{Rowid: int64(id), GmailMessageID: m.Message.GmailMessageID})
+		if err != nil {
+			return false, fmt.Errorf("set gmail message id: %w", err)
+		}
+	}
+
+	threadID, _, err := s.applyState(ctx, tx, id, domain.MessageState{
+		Flags:       m.Message.Flags,
+		LabelRoles:  m.Message.LabelRoles,
+		GmailLabels: m.Message.GmailLabels,
+	}, labels)
+	if err != nil {
+		return false, err
+	}
+
+	changed.add(threadID)
+
+	return true, s.addLocation(ctx, tx, mailbox.ID, m.UID, id)
 }
 
 func (s *MessageStore) addLocation(ctx context.Context, tx *sql.Tx, mailboxID domain.MailboxID, uid int64, id domain.MessageID) error {
@@ -1055,8 +1109,9 @@ func (s *MessageStore) DeleteLocations(ctx context.Context, mailboxID domain.Mai
 const threadDeleteBatch = 500
 
 // DeleteMessagesWithoutLocation deletes the messages of the account with accountID that
-// no mailbox holds any more, and the threads left empty. It returns the messages it
-// deleted and the threads that lost them.
+// no mailbox holds any more, and the threads left empty. A draft whose latest version
+// waits for the server stays. It returns the messages it deleted and the threads that
+// lost them.
 func (s *MessageStore) DeleteMessagesWithoutLocation(ctx context.Context, accountID domain.AccountID) (domain.DeletedMessages, error) {
 	var deleted domain.DeletedMessages
 	err := s.db.WithTx(ctx, func(tx *sql.Tx) error {
