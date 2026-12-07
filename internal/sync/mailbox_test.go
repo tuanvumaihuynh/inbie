@@ -159,6 +159,21 @@ func readAttachment(t *testing.T, service *sync.Service, attachment domain.Attac
 	return data
 }
 
+func TestStartDeletesCachedFilesOfMissingMessages(t *testing.T) {
+	h := newHarness(t, []goimap.ListData{{Mailbox: "INBOX", Delim: '/'}})
+	cfg := testConfig(t)
+	stale := filepath.Join(cfg.AttachmentDir, strconv.FormatInt(int64(h.account.ID), 10), "12345", "2")
+	require.NoError(t, os.MkdirAll(filepath.Dir(stale), 0o700))
+	require.NoError(t, os.WriteFile(stale, []byte("left by a crash"), 0o600))
+
+	service, _ := h.start(t, t.Context(), cfg, h.messages)
+	sub := service.Subscribe(t.Context())
+	waitForPhase(t, sub, sync.PhaseIdle)
+
+	_, err := os.Stat(filepath.Dir(stale))
+	assert.True(t, os.IsNotExist(err))
+}
+
 func TestOpenAttachmentFetchesAndCaches(t *testing.T) {
 	h := newHarness(t, []goimap.ListData{{Mailbox: "INBOX", Delim: '/'}})
 	h.server.Append(t, "INBOX", attachmentMessage(), receivedBase)

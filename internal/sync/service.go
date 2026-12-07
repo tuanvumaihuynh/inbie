@@ -277,6 +277,7 @@ func (s *Service) Run(ctx context.Context) error {
 	}
 
 	s.bodyBytes.Store(size)
+	s.attachments.deleteMissingMessages(ctx, s.messageStore)
 
 	interrupted, err := s.outboxStore.FailInterruptedSends(ctx)
 	if err != nil {

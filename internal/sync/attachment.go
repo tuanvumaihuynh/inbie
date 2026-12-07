@@ -75,6 +75,47 @@ func (c attachmentCache) deleteAccountsExcept(kept map[domain.AccountID]bool) {
 	}
 }
 
+// deleteMissingMessages deletes the files of messages that no longer exist, such as
+// those left by a crash between deleting a message and its files.
+func (c attachmentCache) deleteMissingMessages(ctx context.Context, messageStore MessageStore) {
+	accounts, err := os.ReadDir(c.dir)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			c.logger.WarnContext(ctx, "read attachment cache failed", slog.Any("error", err))
+		}
+
+		return
+	}
+
+	for _, account := range accounts {
+		accountID, err := strconv.ParseInt(account.Name(), 10, 64)
+		if err != nil {
+			continue
+		}
+
+		messages, err := os.ReadDir(filepath.Join(c.dir, account.Name()))
+		if err != nil {
+			c.logger.WarnContext(ctx, "read attachment cache failed", slog.Any("error", err))
+
+			continue
+		}
+
+		var missing []domain.MessageID
+		for _, message := range messages {
+			id, err := strconv.ParseInt(message.Name(), 10, 64)
+			if err != nil {
+				continue
+			}
+
+			if _, err := messageStore.GetMessageByID(ctx, domain.MessageID(id)); errors.Is(err, domain.ErrMessageNotFound) {
+				missing = append(missing, domain.MessageID(id))
+			}
+		}
+
+		c.deleteMessages(domain.AccountID(accountID), missing)
+	}
+}
+
 // OpenAttachment opens the decoded file of an attachment, fetching its part from the
 // server first when it is not cached. It returns domain.ErrMessageNotFound when the
 // message is gone, and domain.ErrAttachmentNotOnServer when no mailbox on the server
@@ -106,6 +147,14 @@ func (s *Service) OpenAttachment(ctx context.Context, attachment domain.Attachme
 		return nil, err
 	}
 
+	// The message may have been deleted while its part was fetched, and its ID can come
+	// back for another message.
+	if _, err := s.messageStore.GetMessageByID(ctx, message.ID); err != nil {
+		s.attachments.deleteMessages(message.AccountID, []domain.MessageID{message.ID})
+
+		return nil, fmt.Errorf("get message: %w", err)
+	}
+
 	f, err = os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("open fetched attachment: %w", err)
@@ -133,8 +182,10 @@ func (s *Service) fetchAttachment(ctx context.Context, accountID domain.AccountI
 	}
 
 	paths := map[domain.MailboxID]string{}
+	validities := map[domain.MailboxID]int64{}
 	for _, mb := range mailboxes {
 		paths[mb.ID] = mb.Path
+		validities[mb.ID] = mb.UIDValidity
 	}
 
 	var from *domain.Location
@@ -162,8 +213,15 @@ func (s *Service) fetchAttachment(ctx context.Context, accountID domain.AccountI
 	}
 	defer a.disconnect(ctx, client)
 
-	if _, err := client.ExamineMailbox(ctx, paths[from.MailboxID]); err != nil {
+	state, err := client.ExamineMailbox(ctx, paths[from.MailboxID])
+	if err != nil {
 		return err
+	}
+
+	// After a UIDVALIDITY change the stored UID may name another message; the next
+	// sync stores the new one.
+	if int64(state.UIDValidity) != validities[from.MailboxID] {
+		return domain.ErrAttachmentNotOnServer
 	}
 
 	uid := uidFromInt(from.UID)
