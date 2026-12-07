@@ -4,15 +4,14 @@ import SwiftUI
 struct SettingsTile: View {
     let symbol: String
     let color: Color
-
-    private static let size: CGFloat = 22
+    var size: CGFloat = 22
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: 12, weight: .semibold))
+            .font(.system(size: size * 0.55, weight: .semibold))
             .foregroundStyle(.white)
-            .frame(width: Self.size, height: Self.size)
-            .background(color.gradient, in: .rect(cornerRadius: 6, style: .continuous))
+            .frame(width: size, height: size)
+            .background(color.gradient, in: .rect(cornerRadius: size * 0.27, style: .continuous))
             .accessibilityHidden(true)
     }
 }

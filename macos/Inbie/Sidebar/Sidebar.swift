@@ -31,6 +31,7 @@ struct Sidebar: View {
                             count: model.unreadCounts.count(in: .space(space.id))
                         )
                         .tag(MailScope.space(space.id))
+                        .spaceRowMenu(space, model: model)
                     }
                 } header: {
                     SpacesHeader(model: model)

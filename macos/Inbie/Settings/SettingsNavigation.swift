@@ -33,6 +33,12 @@ final class SettingsNavigation {
         history.visit(.account(id: id))
     }
 
+    func openSpace(_ id: String) {
+        // Opening Settings on the page must not go back to the pane used last.
+        isRestored = true
+        history.visit(.space(id: id))
+    }
+
     func goBack() {
         history.goBack()
     }
@@ -43,5 +49,9 @@ final class SettingsNavigation {
 
     func forgetAccounts(where isGone: (String) -> Bool) {
         history.forgetAccounts(where: isGone)
+    }
+
+    func forgetSpaces(where isGone: (String) -> Bool) {
+        history.forgetSpaces(where: isGone)
     }
 }

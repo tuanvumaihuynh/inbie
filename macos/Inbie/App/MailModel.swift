@@ -46,7 +46,6 @@ final class MailModel {
     private(set) var spaces: [Space] = []
     private(set) var labels: [MailLabel] = []
     private(set) var identities: [Identity] = []
-    private(set) var routeCandidates: [RouteCandidate] = []
     private(set) var accounts: [Account] = []
     /// Every account's mailboxes, in the order the store gives them.
     private(set) var mailboxes: [Mailbox] = []
@@ -213,7 +212,6 @@ final class MailModel {
             let spaces = try await store.spaces()
             let labels = try await store.labels()
             let identities = try await store.identities()
-            let routeCandidates = try await store.routeCandidates()
             let accounts = try await store.accounts()
             let mailboxes = try await store.mailboxes()
             let unreadCounts = try await store.unreadCounts()
@@ -224,7 +222,6 @@ final class MailModel {
             self.spaces = spaces
             self.labels = labels
             self.identities = identities
-            self.routeCandidates = routeCandidates
             self.accounts = accounts
             self.mailboxes = mailboxes
             self.unreadCounts = unreadCounts

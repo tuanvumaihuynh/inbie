@@ -13,7 +13,7 @@ struct ReplyHeader: View {
                 ReplyFromPill(draft: draft, identities: model.sendingIdentities, spaces: model.spaces)
                 Text(draft.isFromUnlocked ? "Alias unlocked" : "Locked to receiving alias")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.tertiary)
             }
             if let problem = draft.problem {
                 InlineProblem(text: problem)

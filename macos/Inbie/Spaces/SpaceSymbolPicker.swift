@@ -1,7 +1,8 @@
 import SwiftUI
 
 struct SpaceSymbolPicker: View {
-    @Binding var selection: SpaceSymbol
+    /// An SF Symbol name; one the picker doesn't offer selects nothing.
+    @Binding var selection: String
     let tint: Color
 
     var body: some View {
