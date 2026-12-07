@@ -451,7 +451,8 @@ public actor ConnectMailStore: MailStore {
     private static func keptFile(in folder: URL) -> URL? {
         let contents = try? FileManager.default.contentsOfDirectory(
             at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
-        return contents?.first
+        // The same form of the path as a file just written.
+        return contents?.first.map { folder.appending(path: $0.lastPathComponent) }
     }
 
     /// The attachment's own name, so Quick Look and Finder show it, or one from its type.
