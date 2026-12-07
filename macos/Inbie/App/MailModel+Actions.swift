@@ -30,7 +30,12 @@ extension MailModel {
             canReply: thread?.id != id || thread?.messageToAnswer != nil,
             canArchive: canArchive(id),
             canDelete: listedView.scope != .mailbox(.trash),
-            canRemoveFromSpace: canRemoveFromSpace(summary)
+            canRemoveFromSpace: canRemoveFromSpace(summary),
+            accountID: summary.accountID,
+            isInSpam: isInSpam(id),
+            canChangeSpam: !listsWrittenMail,
+            canMove: !listsWrittenMail && !moveTargets(forAccount: summary.accountID).isEmpty,
+            currentMailboxID: currentMailboxID(ofAccount: summary.accountID)
         )
     }
 
@@ -131,10 +136,6 @@ extension MailModel {
             })
     }
 
-    func copyForAgent() {
-        showToast("Copy for Agent is coming soon")
-    }
-
     subscript(isThread id: MailThread.ID, inSpace spaceID: Space.ID?) -> Bool {
         get { target(for: id).map { $0.spaceID == spaceID } ?? false }
         // Choosing the checked item again asks for the same Space, so the new value says nothing.
@@ -144,13 +145,6 @@ extension MailModel {
     subscript(isThread id: MailThread.ID, labeled labelID: MailLabel.ID) -> Bool {
         get { target(for: id)?.labelIDs.contains(labelID) ?? false }
         set { setLabel(labelID, isOn: newValue, on: id) }
-    }
-
-    private nonisolated static func revert(of move: MailboxMove) -> MailEdit.Revert? {
-        guard !move.previousMailboxes.isEmpty else {
-            return nil
-        }
-        return { try await $0.undo(move) }
     }
 
     /// Outside the inbox's own views only a loaded thread can say that it holds no inbox mail.

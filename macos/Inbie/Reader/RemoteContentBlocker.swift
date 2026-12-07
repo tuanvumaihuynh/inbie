@@ -8,7 +8,8 @@ enum RemoteContentBlocker {
         [
             {"trigger": {"url-filter": ".*"}, "action": {"type": "block"}},
             {"trigger": {"url-filter": "^about:"}, "action": {"type": "ignore-previous-rules"}},
-            {"trigger": {"url-filter": "^data:"}, "action": {"type": "ignore-previous-rules"}}
+            {"trigger": {"url-filter": "^data:"}, "action": {"type": "ignore-previous-rules"}},
+            {"trigger": {"url-filter": "^cid:"}, "action": {"type": "ignore-previous-rules"}}
         ]
         """
 
