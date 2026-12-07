@@ -180,3 +180,36 @@ func TestNewMessageID(t *testing.T) {
 	require.NoError(t, err)
 	assert.Regexp(t, `@inbie\.local$`, c)
 }
+
+func TestComposeLongFileName(t *testing.T) {
+	name := strings.Repeat("ữ", 196) + ".txt"
+
+	raw, err := mime.Compose(mime.ComposeParams{
+		From:        domain.Address{Email: "ana@stint.dev"},
+		To:          []domain.Address{{Email: "bo@stint.dev"}},
+		Date:        time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC),
+		MessageID:   "out-4@stint.dev",
+		Attachments: []mime.ComposeAttachment{{Name: name, MIMEType: "text/plain", Data: []byte("notes")}},
+	})
+	require.NoError(t, err)
+	for line := range strings.SplitSeq(string(raw), "\r\n") {
+		assert.LessOrEqual(t, len(line), 998)
+	}
+
+	r, err := mail.CreateReader(bytes.NewReader(raw))
+	require.NoError(t, err)
+	_, err = r.NextPart()
+	require.NoError(t, err)
+	part, err := r.NextPart()
+	require.NoError(t, err)
+
+	h, ok := part.Header.(*mail.AttachmentHeader)
+	require.True(t, ok)
+	got, err := h.Filename()
+	require.NoError(t, err)
+	assert.Equal(t, name, got)
+
+	_, params, err := h.ContentType()
+	require.NoError(t, err)
+	assert.Equal(t, name, params["name"])
+}

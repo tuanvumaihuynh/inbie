@@ -136,7 +136,7 @@ func writeText(w io.WriteCloser, text string) error {
 func writeAttachment(w *mail.Writer, a ComposeAttachment) error {
 	var h mail.AttachmentHeader
 	h.SetContentType(a.MIMEType, map[string]string{"name": a.Name})
-	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": a.Name}))
+	h.Set("Content-Disposition", attachmentDisposition(a.Name))
 	h.Set("Content-Transfer-Encoding", "base64")
 
 	aw, err := w.CreateAttachment(h)
@@ -153,6 +153,59 @@ func writeAttachment(w *mail.Writer, a ComposeAttachment) error {
 	}
 
 	return nil
+}
+
+// fileNameChunk is how many characters of an encoded file name one RFC 2231
+// continuation holds, so each fits on a folded header line.
+const fileNameChunk = 45
+
+// attachmentDisposition returns the Content-Disposition of an attachment named name. A
+// name too long for one header line is split into RFC 2231 continuations, which the
+// header writer folds between.
+func attachmentDisposition(name string) string {
+	short := mime.FormatMediaType("attachment", map[string]string{"filename": name})
+	if short != "" && len(short) <= fileNameChunk+len("attachment; filename*=utf-8''") {
+		return short
+	}
+
+	var encoded strings.Builder
+	for _, c := range []byte(name) {
+		if isAttrChar(c) {
+			encoded.WriteByte(c)
+		} else {
+			fmt.Fprintf(&encoded, "%%%02X", c)
+		}
+	}
+
+	var b strings.Builder
+	b.WriteString("attachment")
+	rest := encoded.String()
+	for i := 0; rest != ""; i++ {
+		n := min(fileNameChunk, len(rest))
+		if j := strings.LastIndexByte(rest[max(0, n-2):n], '%'); j >= 0 && n < len(rest) {
+			n = max(0, n-2) + j
+		}
+
+		charset := ""
+		if i == 0 {
+			charset = "utf-8''"
+		}
+
+		fmt.Fprintf(&b, "; filename*%d*=%s%s", i, charset, rest[:n])
+		rest = rest[n:]
+	}
+
+	return b.String()
+}
+
+// isAttrChar reports whether c may stand unencoded in an RFC 2231 parameter value.
+func isAttrChar(c byte) bool {
+	switch {
+	case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9':
+		return true
+	}
+
+	return strings.IndexByte("!#$&+-.^_`|~", c) >= 0
 }
 
 // NewMessageID returns a new Message-ID at the domain of the sender's address.
