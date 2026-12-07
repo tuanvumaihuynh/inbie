@@ -9,7 +9,7 @@ struct MessageList: View {
             .id(model.listedView)
             .overlay {
                 if model.hasLoaded && model.rows.isEmpty {
-                    EmptyMessageList(searchText: model.searchText)
+                    EmptyMessageList(searchText: model.searchText, scope: model.scope)
                 }
             }
             .safeAreaBar(edge: .top) {
@@ -22,8 +22,10 @@ struct MessageList: View {
                     OutboxBar(model: model, messages: model.outboxProblems)
                 }
             }
-            .navigationTitle(model.scope.title(among: model.spaces))
-            .navigationSubtitle(ListSubtitle.text(for: model.rows, hasMore: model.hasMoreRows))
+            .navigationTitle(model.listTitle)
+            .navigationSubtitle(
+                ListSubtitle.text(for: model.rows, hasMore: model.hasMoreRows, account: model.listAccount?.email)
+            )
             .toolbar {
                 if let space = model.spaces.first(where: { model.scope == .space($0.id) }) {
                     ToolbarItem(placement: .navigation) {
