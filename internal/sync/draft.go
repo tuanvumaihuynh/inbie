@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -238,7 +239,9 @@ func (a *accountSync) forgetDrafts(ctx context.Context, uids []uint32) error {
 }
 
 // removeDraft deletes a draft's version from the server's Drafts mailbox. One already
-// gone is fine.
+// gone is fine. A removal the server refuses stays queued for the next round. A server
+// without UIDPLUS keeps the version, since its expunge would also take every other
+// message marked deleted there.
 func (a *accountSync) removeDraft(ctx context.Context, client IMAPClient, removal domain.DraftRemoval) error {
 	if err := client.SelectMailbox(ctx, a.draftsPath); err != nil {
 		return err
@@ -250,13 +253,17 @@ func (a *accountSync) removeDraft(ctx context.Context, client IMAPClient, remova
 	}
 
 	if len(uids) > 0 {
-		if err := client.ExpungeMessages(ctx, uids); err != nil {
-			if !imap.IsRefused(err) {
-				return err
-			}
+		err := client.ExpungeMessages(ctx, uids)
+		switch {
+		case errors.Is(err, imap.ErrNoUIDPlus):
+			a.logger.WarnContext(ctx, "server cannot delete one message, keeping the draft's old version")
+		case imap.IsRefused(err):
+			a.logger.WarnContext(ctx, "server refused to delete a draft, trying again later", slog.Any("error", err))
 
-			a.logger.WarnContext(ctx, "server refused to delete a draft", slog.Any("error", err))
-		} else if a.draftsPath == a.draftsHome.Path {
+			return nil
+		case err != nil:
+			return err
+		case a.draftsPath == a.draftsHome.Path:
 			if err := a.forgetDrafts(ctx, uids); err != nil {
 				return err
 			}

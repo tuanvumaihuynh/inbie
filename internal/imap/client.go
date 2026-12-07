@@ -32,6 +32,10 @@ var ErrServerClosed = errors.New("the IMAP server closed the connection")
 // the message is gone.
 var ErrPartNotFound = errors.New("the server sent no such message part")
 
+// ErrNoUIDPlus is returned when deleting single messages needs UIDPLUS and the server
+// lacks it.
+var ErrNoUIDPlus = errors.New("the IMAP server cannot expunge single messages without UIDPLUS")
+
 // IsRefused reports whether err is the server's refusal of a command, a NO or BAD
 // answer, rather than a lost connection.
 func IsRefused(err error) bool {
@@ -1255,10 +1259,15 @@ func (c *Client) SearchMessageID(ctx context.Context, messageID string) ([]uint3
 	return uids, nil
 }
 
-// ExpungeMessages deletes messages of the mailbox SelectMailbox opened for good. Without
-// UIDPLUS the expunge also takes other messages marked deleted there.
+// ExpungeMessages deletes messages of the mailbox SelectMailbox opened for good. It
+// returns ErrNoUIDPlus and changes nothing on a server without UIDPLUS, whose expunge
+// would also take other messages marked deleted there.
 func (c *Client) ExpungeMessages(ctx context.Context, uids []uint32) error {
 	err := c.run(ctx, func() error {
+		if !c.client.Caps().Has(goimap.CapUIDPlus) {
+			return ErrNoUIDPlus
+		}
+
 		err := c.client.Store(uidSet(uids), &goimap.StoreFlags{
 			Op:     goimap.StoreFlagsAdd,
 			Silent: true,
@@ -1268,11 +1277,7 @@ func (c *Client) ExpungeMessages(ctx context.Context, uids []uint32) error {
 			return err
 		}
 
-		if c.client.Caps().Has(goimap.CapUIDPlus) {
-			return c.client.UIDExpunge(uidSet(uids)).Close()
-		}
-
-		return c.client.Expunge().Close()
+		return c.client.UIDExpunge(uidSet(uids)).Close()
 	})
 	if err != nil {
 		return fmt.Errorf("expunge messages: %w", err)

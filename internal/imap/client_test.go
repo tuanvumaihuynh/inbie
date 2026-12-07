@@ -539,3 +539,39 @@ func TestAppendFindAndExpunge(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []uint32{2}, all, "only the expunged draft is gone")
 }
+
+func TestExpungeWithoutUIDPlusKeepsTheMailbox(t *testing.T) {
+	caps := goimap.CapSet{}
+	for c := range imaptest.DefaultCaps {
+		if c != goimap.CapUIDPlus {
+			caps[c] = struct{}{}
+		}
+	}
+
+	server := imaptest.Start(t, imaptest.Options{Caps: caps})
+	require.NoError(t, server.User.Create("Drafts", nil))
+	client := dialAndLogin(t, server.Server, server.TLSConfig)
+	ctx := t.Context()
+
+	for _, id := range []string{"v1@stint.dev", "other@stint.dev"} {
+		_, err := client.AppendMessage(ctx, imap.AppendParams{
+			Path: "Drafts",
+			Raw:  []byte("From: ana@stint.dev\r\nMessage-ID: <" + id + ">\r\n\r\nWords\r\n"),
+			Date: time.Now(),
+		})
+		require.NoError(t, err)
+	}
+
+	require.NoError(t, client.SelectMailbox(ctx, "Drafts"))
+	other, err := client.SearchMessageID(ctx, "other@stint.dev")
+	require.NoError(t, err)
+	require.NoError(t, client.StoreFlag(ctx, imap.StoreFlagParams{UIDs: other, Flag: goimap.FlagDeleted, Value: true}))
+
+	found, err := client.SearchMessageID(ctx, "v1@stint.dev")
+	require.NoError(t, err)
+	require.ErrorIs(t, client.ExpungeMessages(ctx, found), imap.ErrNoUIDPlus)
+
+	all, err := client.SearchUIDs(ctx, 1)
+	require.NoError(t, err)
+	assert.Equal(t, []uint32{1, 2}, all, "another app's deleted message stays")
+}

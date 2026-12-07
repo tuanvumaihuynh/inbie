@@ -244,4 +244,28 @@ func TestGmailDraftFoundLateKeepsItsID(t *testing.T) {
 	got, err := mailService.GetDraft(ctx, id)
 	require.NoError(t, err)
 	assert.Equal(t, domain.Draft{ID: id, AccountID: h.account.ID, Kind: domain.DraftKindForward, Answers: &answered.ID}, got.Draft)
+
+	// A refused removal of the old version stays queued until the server takes it.
+	g.mu.Lock()
+	g.expungeErr = &goimap.Error{Type: goimap.StatusResponseTypeNo, Text: "try later"}
+	g.mu.Unlock()
+	require.Equal(t, id, save(&id, "second words"))
+	require.Eventually(t, func() bool {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+
+		return g.expunges > 0
+	}, waitFor, 10*time.Millisecond)
+	waitRound()
+	assert.Equal(t, 1, h.count(t, `SELECT count(*) FROM draft_removals`))
+
+	g.mu.Lock()
+	g.expungeErr = nil
+	g.mu.Unlock()
+	require.Eventually(t, func() bool { return h.count(t, `SELECT count(*) FROM draft_removals`) == 0 }, waitFor, 10*time.Millisecond)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, m := range g.mailbox("[Gmail]/Drafts").messages {
+		assert.NotEqual(t, header, m.header, "the old version is gone")
+	}
 }
