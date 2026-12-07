@@ -18,6 +18,7 @@ public actor MockMailStore: MailStore {
     private let now: Date
     private let createdAt = Date.now
     private let sendDelay: Duration
+    let signInDelay: Duration
     private var pendingSends: [PendingSend] = []
     let changeBroadcaster = Broadcaster<Void>()
     private let outboxBroadcaster = Broadcaster<[OutboxMessage]>(replaying: [])
@@ -31,10 +32,12 @@ public actor MockMailStore: MailStore {
     }
 
     /// A sent message waits `sendDelay` in the outbox. One to an address at a `.invalid` domain is
-    /// then refused and stays there.
-    public init(now: Date = .now, sendDelay: Duration = .zero) {
+    /// then refused and stays there. Looking up servers and signing in each take `signInDelay`, as
+    /// a real server does.
+    public init(now: Date = .now, sendDelay: Duration = .zero, signInDelay: Duration = .zero) {
         self.now = now
         self.sendDelay = sendDelay
+        self.signInDelay = signInDelay
         storedSpaces = MailFixtures.spaces
         storedLabels = MailFixtures.labels
         storedIdentities = MailFixtures.identities
