@@ -149,6 +149,10 @@ type fakeSyncService struct {
 	draftsSaved []domain.AccountID
 	putFiles    []inbiesync.PutAttachmentsParams
 	discarded   []domain.MessageID
+	// beforePut runs before PutAttachments writes, when it is set.
+	beforePut func(params inbiesync.PutAttachmentsParams)
+	// cacheEvents are the writes and deletes of cached attachments, in order.
+	cacheEvents []string
 }
 
 func (f *fakeSyncService) DraftSaved(accountID domain.AccountID) {
@@ -161,9 +165,14 @@ func (f *fakeSyncService) DraftSaved(accountID domain.AccountID) {
 // PutAttachments records the files and writes them in attachmentDir, where
 // OpenAttachment finds them.
 func (f *fakeSyncService) PutAttachments(params inbiesync.PutAttachmentsParams) error {
+	if f.beforePut != nil {
+		f.beforePut(params)
+	}
+
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
+	f.cacheEvents = append(f.cacheEvents, fmt.Sprintf("put %d", params.MessageID))
 	f.putFiles = append(f.putFiles, params)
 	for part, data := range params.Files {
 		if err := os.WriteFile(filepath.Join(f.attachmentDir, part), data, 0o600); err != nil {
@@ -179,6 +188,9 @@ func (f *fakeSyncService) DeleteAttachments(_ domain.AccountID, ids []domain.Mes
 	defer f.mu.Unlock()
 
 	f.discarded = append(f.discarded, ids...)
+	for _, id := range ids {
+		f.cacheEvents = append(f.cacheEvents, fmt.Sprintf("delete %d", id))
+	}
 }
 
 // OpenAttachment opens the file named for the attachment's part in attachmentDir.

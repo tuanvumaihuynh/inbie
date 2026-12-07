@@ -150,21 +150,9 @@ func (s *Service) SaveDraft(ctx context.Context, params SaveDraftParams) (Draft,
 		})
 	}
 
-	saved, err := s.messageStore.SaveDraft(ctx, version)
+	saved, err := s.saveDraftVersion(ctx, version, files)
 	if err != nil {
-		if errors.Is(err, domain.ErrDraftNotFound) {
-			return Draft{}, ErrDraftNotFound
-		}
-
-		return Draft{}, fmt.Errorf("save draft: %w", err)
-	}
-
-	err = s.syncService.PutAttachments(inbiesync.PutAttachmentsParams{AccountID: account.ID, MessageID: saved.Draft.ID, Files: files})
-	if err != nil {
-		s.logger.WarnContext(ctx, "draft attachments not cached; they open once the server has the draft",
-			slog.Int64("draft_id", int64(saved.Draft.ID)),
-			slog.Any("error", err),
-		)
+		return Draft{}, err
 	}
 
 	s.syncService.PublishThreads(saved.Threads)
@@ -191,6 +179,35 @@ func (s *Service) SaveDraft(ctx context.Context, params SaveDraftParams) (Draft,
 		Attachments: version.Body.Attachments,
 		SavedAt:     now,
 	}, nil
+}
+
+// saveDraftVersion keeps version and caches its files, by part number.
+func (s *Service) saveDraftVersion(ctx context.Context, version domain.DraftVersion, files map[string][]byte) (domain.SavedDraft, error) {
+	s.draftMu.Lock()
+	defer s.draftMu.Unlock()
+
+	saved, err := s.messageStore.SaveDraft(ctx, version)
+	if err != nil {
+		if errors.Is(err, domain.ErrDraftNotFound) {
+			return domain.SavedDraft{}, ErrDraftNotFound
+		}
+
+		return domain.SavedDraft{}, fmt.Errorf("save draft: %w", err)
+	}
+
+	err = s.syncService.PutAttachments(inbiesync.PutAttachmentsParams{
+		AccountID: saved.Draft.AccountID,
+		MessageID: saved.Draft.ID,
+		Files:     files,
+	})
+	if err != nil {
+		s.logger.WarnContext(ctx, "draft attachments not cached; they open once the server has the draft",
+			slog.Int64("draft_id", int64(saved.Draft.ID)),
+			slog.Any("error", err),
+		)
+	}
+
+	return saved, nil
 }
 
 // draftToReplace returns the draft a save replaces: id when it is a draft of the
@@ -350,6 +367,9 @@ func (s *Service) GetDraft(ctx context.Context, id domain.MessageID) (Draft, err
 
 // DeleteDraft deletes a draft here, and from the server through the account's sync.
 func (s *Service) DeleteDraft(ctx context.Context, id domain.MessageID) error {
+	s.draftMu.Lock()
+	defer s.draftMu.Unlock()
+
 	change, err := s.messageStore.DeleteDraft(ctx, id)
 	if err != nil {
 		if errors.Is(err, domain.ErrDraftNotFound) {

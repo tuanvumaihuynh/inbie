@@ -1,6 +1,7 @@
 package mail_test
 
 import (
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/tuanvumaihuynh/inbie/internal/service/mail"
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite"
 	"github.com/tuanvumaihuynh/inbie/internal/storage/sqlite/gen"
+	inbiesync "github.com/tuanvumaihuynh/inbie/internal/sync"
 )
 
 type draftFixture struct {
@@ -388,4 +390,30 @@ func TestDeleteThreadKeepsADraftTheServerHasNot(t *testing.T) {
 	_, err = f.service.Delete(t.Context(), []domain.ThreadID{earlier.ThreadID})
 	require.NoError(t, err)
 	assert.Equal(t, []domain.MessageID{draft.Draft.ID}, f.draftsView(t), "the draft waits for the server")
+}
+
+func TestDeleteDraftWhileSavingLeavesNoFiles(t *testing.T) {
+	f := newDraftFixture(t)
+	ctx := t.Context()
+	plan := writeFile(t, "plan.pdf", []byte("%PDF plan"))
+
+	deleted := make(chan error, 1)
+	f.sync.beforePut = func(params inbiesync.PutAttachmentsParams) {
+		f.sync.beforePut = nil
+		go func() { deleted <- f.service.DeleteDraft(ctx, params.MessageID) }()
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	saved, err := f.service.SaveDraft(ctx, mail.SaveDraftParams{
+		Kind:        mail.SendKindNew,
+		From:        "ana@stint.dev",
+		To:          []domain.Address{{Email: "bo@stint.dev"}},
+		Subject:     "Plan",
+		Attachments: []mail.OutgoingAttachment{{Path: plan}},
+	})
+	require.NoError(t, err)
+	require.NoError(t, <-deleted)
+
+	id := saved.Draft.ID
+	assert.Equal(t, []string{fmt.Sprintf("put %d", id), fmt.Sprintf("delete %d", id)}, f.sync.cacheEvents, "the delete takes the files the save wrote")
 }

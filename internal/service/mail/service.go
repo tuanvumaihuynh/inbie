@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/tuanvumaihuynh/inbie/internal/apperr"
@@ -133,6 +134,9 @@ type Service struct {
 	// reply quotes.
 	location *time.Location
 	now      func() time.Time
+	// draftMu keeps a draft's save and the caching of its files apart from its delete,
+	// so a delete never runs between the two and leaves the files behind.
+	draftMu sync.Mutex
 }
 
 // New creates the mail service.
