@@ -12,6 +12,7 @@ import (
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/imap"
+	"github.com/tuanvumaihuynh/inbie/internal/keychain"
 	"github.com/tuanvumaihuynh/inbie/internal/mime"
 )
 
@@ -33,26 +34,33 @@ func (a *accountSync) runBodies(ctx context.Context) {
 			return
 		}
 
-		wait := a.s.cfg.PollInterval
+		// A refused keychain waits for a restart or new headers, which wake bodiesWanted.
+		var retry <-chan time.Time
 		if err != nil {
-			a.logger.WarnContext(ctx, "body fetch failed",
-				slog.Any("error", err),
-				slog.Duration("retry_in", delay),
-			)
-			wait = delay
-			delay = min(delay*2, a.s.cfg.MaxRetryDelay)
+			if errors.Is(err, keychain.ErrRefused) {
+				a.logger.WarnContext(ctx, "body fetch failed, waiting for a restart", slog.Any("error", err))
+			} else {
+				a.logger.WarnContext(ctx, "body fetch failed",
+					slog.Any("error", err),
+					slog.Duration("retry_in", delay),
+				)
+				retry = time.After(delay)
+				delay = min(delay*2, a.s.cfg.MaxRetryDelay)
+			}
 		} else {
 			delay = a.s.cfg.MinRetryDelay
 			if fetched {
 				continue
 			}
+
+			retry = time.After(a.s.cfg.PollInterval)
 		}
 
 		select {
 		case <-ctx.Done():
 			return
 		case <-a.bodiesWanted:
-		case <-time.After(wait):
+		case <-retry:
 		}
 	}
 }
