@@ -124,8 +124,8 @@ const (
 	SyncStateSyncing SyncState = "syncing"
 	// SyncStateOK is a sync that is up to date and waits for new mail.
 	SyncStateOK SyncState = "ok"
-	// SyncStateAuthFailed is a sync the server refused the password of. It waits for the
-	// person to sign in again.
+	// SyncStateAuthFailed is a sync the server or the keychain refused the password of, or
+	// that has none. It waits for the person to sign in again.
 	SyncStateAuthFailed SyncState = "auth_failed"
 	// SyncStateConnectionError is a sync that failed to reach or talk to the server, and
 	// tries again.
