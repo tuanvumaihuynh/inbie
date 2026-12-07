@@ -2,7 +2,7 @@ import InbieMail
 
 extension MailScope {
     static let mailboxRows: [MailScope] = [
-        .flagged, .mailbox(.sent), .mailbox(.drafts), .mailbox(.archive), .mailbox(.trash),
+        .flagged, .mailbox(.drafts), .mailbox(.sent), .mailbox(.archive), .mailbox(.junk), .mailbox(.trash),
     ]
 
     func title(among spaces: [Space]) -> String {

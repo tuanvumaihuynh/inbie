@@ -4,6 +4,9 @@ import WebKit
 final class HTMLWebViewCoordinator: NSObject, WKNavigationDelegate {
     var heightDidChange: (CGFloat) -> Void = { _ in }
     var loadingDidFail: () -> Void = {}
+    var opensLinks = true
+    /// Serves the `cid:` images of the message.
+    let inlineParts = InlinePartSchemeHandler()
 
     private var document: HTMLDocument?
     private var latestNavigation: WKNavigation?
@@ -60,7 +63,7 @@ final class HTMLWebViewCoordinator: NSObject, WKNavigationDelegate {
     ) async -> WKNavigationActionPolicy {
         let url = navigationAction.request.url
         if navigationAction.navigationType == .linkActivated {
-            if let url, let scheme = url.scheme?.lowercased(), Self.linkSchemes.contains(scheme) {
+            if opensLinks, let url, let scheme = url.scheme?.lowercased(), Self.linkSchemes.contains(scheme) {
                 NSWorkspace.shared.open(url)
             }
             return .cancel

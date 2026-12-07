@@ -21,6 +21,8 @@ mkdir -p "$helper/Contents/MacOS"
 cp "$repository/bin/inbie" "$helper/Contents/MacOS/inbie"
 cp "$SRCROOT/Helper/Info.plist" "$helper/Contents/Info.plist"
 
+# Sign with the app's identity and a fixed identifier, so a signed build keeps the same
+# designated requirement and the Keychain keeps trusting the core across builds.
 if [ "${CODE_SIGNING_ALLOWED:-NO}" = "YES" ]; then
-    codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$helper"
+    codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --identifier dev.vumht.inbie.core "$helper"
 fi

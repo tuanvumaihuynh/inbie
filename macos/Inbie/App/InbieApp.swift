@@ -8,6 +8,8 @@ struct InbieApp: App {
     var body: some Scene {
         Window("Inbie", id: "main") {
             MainView(model: delegate.mail)
+                // A Space's row in the sidebar opens its page in Settings.
+                .environment(delegate.settings)
                 .addAccountSheet(accounts: delegate.accounts, mail: delegate.mail)
         }
         .defaultSize(width: 1280, height: 800)
@@ -19,7 +21,12 @@ struct InbieApp: App {
         }
 
         Settings {
-            SettingsView(core: delegate.model, accounts: delegate.accounts, navigation: delegate.settings)
+            SettingsView(
+                core: delegate.model,
+                accounts: delegate.accounts,
+                mail: delegate.mail,
+                navigation: delegate.settings
+            )
         }
         .defaultSize(width: 715, height: 560)
         .windowResizability(.contentMinSize)

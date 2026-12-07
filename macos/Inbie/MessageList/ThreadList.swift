@@ -22,6 +22,9 @@ struct ThreadList: View {
                         )
                     )
                     .contentShape(.rect)
+                    .onDrag {
+                        model.dragProvider(for: summary)
+                    }
                     // The selection does not change on a click on the selected row, which still opens it.
                     .simultaneousGesture(
                         TapGesture().onEnded {

@@ -32,11 +32,18 @@ const waitFor = 20 * time.Second
 type passwords struct {
 	mu        gosync.Mutex
 	passwords map[string]string
+	refuse    bool
+	reads     int
 }
 
 func (p *passwords) ReadPassword(account string) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
+	p.reads++
+	if p.refuse {
+		return "", fmt.Errorf("read password of %s: %w", account, keychain.ErrRefused)
+	}
 
 	password, ok := p.passwords[account]
 	if !ok {
@@ -44,6 +51,20 @@ func (p *passwords) ReadPassword(account string) (string, error) {
 	}
 
 	return password, nil
+}
+
+func (p *passwords) setRefuse(refuse bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.refuse = refuse
+}
+
+func (p *passwords) readCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	return p.reads
 }
 
 func (p *passwords) set(id domain.AccountID, password string) {
@@ -602,6 +623,33 @@ func TestMissingPasswordIsAuthFailure(t *testing.T) {
 
 	status, _ := waitForStatus(t, sub, domain.SyncStateAuthFailed)
 	assert.Equal(t, "Inbie has no password for this account. Sign in again.", status.Message)
+}
+
+func TestRefusedKeychainWaitsForRestart(t *testing.T) {
+	h := newHarness(t, []goimap.ListData{{Mailbox: "INBOX", Delim: '/'}})
+	appendMessages(t, h.server, "INBOX", 0, 2)
+	h.keychain.setRefuse(true)
+
+	service, _ := h.start(t, t.Context(), testConfig(t), h.messages)
+	sub := service.Subscribe(t.Context())
+
+	status, _ := waitForStatus(t, sub, domain.SyncStateAuthFailed)
+	assert.Equal(t, domain.AccountStatus{
+		AccountID: h.account.ID,
+		State:     domain.SyncStateAuthFailed,
+		Message:   "macOS did not let Inbie read this account's password from the keychain. Enter the password again.",
+	}, status)
+
+	require.Never(t, func() bool {
+		return h.keychain.readCount() > 1
+	}, 500*time.Millisecond, 10*time.Millisecond, "a refused keychain is asked once until a restart")
+
+	h.keychain.setRefuse(false)
+	service.RestartAccount(h.account.ID)
+
+	status, _ = waitForStatus(t, sub, domain.SyncStateOK)
+	assert.Equal(t, domain.AccountStatus{AccountID: h.account.ID, State: domain.SyncStateOK}, status)
+	assert.Greater(t, h.keychain.readCount(), 1)
 }
 
 func TestUnreachableServerIsConnectionError(t *testing.T) {

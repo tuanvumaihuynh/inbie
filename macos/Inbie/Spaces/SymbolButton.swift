@@ -3,7 +3,7 @@ import SwiftUI
 struct SymbolButton: View {
     let symbol: SpaceSymbol
     let tint: Color
-    @Binding var selection: SpaceSymbol
+    @Binding var selection: String
 
     private static let side: CGFloat = 30
 
@@ -35,10 +35,10 @@ struct SymbolButton: View {
     }
 
     private var isSelected: Bool {
-        selection == symbol
+        selection == symbol.rawValue
     }
 
     private func select() {
-        selection = symbol
+        selection = symbol.rawValue
     }
 }

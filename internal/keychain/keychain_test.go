@@ -16,8 +16,9 @@ func TestStatusError(t *testing.T) {
 		{status: -25299, want: errDuplicateItem},
 		{status: -34018, want: ErrMissingEntitlement},
 		{status: -25308, want: ErrInteractionNotAllowed},
-		{status: -25293, want: ErrAuthFailed},
-		{status: -128, want: ErrAuthFailed},
+		{status: -25308, want: ErrRefused},
+		{status: -25293, want: ErrRefused},
+		{status: -128, want: ErrRefused},
 	}
 
 	for _, tt := range tests {
