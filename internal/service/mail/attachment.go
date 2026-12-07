@@ -120,11 +120,26 @@ func (s *Service) readAttachments(ctx context.Context, attachments []OutgoingAtt
 	return files, nil
 }
 
-// readFile reads the file at a.Path, or fails with ErrAttachmentsTooLarge when it has
-// more than room bytes.
+// readFile reads the file at a.Path, which must be an absolute path to a regular file,
+// or fails with ErrAttachmentsTooLarge when it has more than room bytes.
 func readFile(a OutgoingAttachment, room int64) (mime.ComposeAttachment, error) {
 	unreadable := apperr.Invalid(fmt.Sprintf("the file %q cannot be read", a.Path))
-	info, err := os.Stat(a.Path)
+	if !filepath.IsAbs(a.Path) {
+		return mime.ComposeAttachment{}, apperr.Invalid(fmt.Sprintf("the file path %q is not absolute", a.Path))
+	}
+
+	// Opening a pipe would wait for a writer, so only a regular file is opened.
+	if info, err := os.Stat(a.Path); err != nil || !info.Mode().IsRegular() {
+		return mime.ComposeAttachment{}, unreadable
+	}
+
+	f, err := os.Open(a.Path)
+	if err != nil {
+		return mime.ComposeAttachment{}, unreadable
+	}
+	defer f.Close()
+
+	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		return mime.ComposeAttachment{}, unreadable
 	}
@@ -133,7 +148,7 @@ func readFile(a OutgoingAttachment, room int64) (mime.ComposeAttachment, error) 
 		return mime.ComposeAttachment{}, ErrAttachmentsTooLarge
 	}
 
-	data, err := os.ReadFile(a.Path)
+	data, err := io.ReadAll(io.LimitReader(f, room+1))
 	if err != nil {
 		return mime.ComposeAttachment{}, unreadable
 	}

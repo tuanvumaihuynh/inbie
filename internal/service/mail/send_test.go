@@ -598,6 +598,7 @@ func TestSendRefusesLargeOrMissingAttachments(t *testing.T) {
 	f := newSendFixture()
 	big := writeFile(t, "big.bin", make([]byte, 15<<20))
 	bigger := writeFile(t, "bigger.bin", make([]byte, 11<<20))
+	t.Chdir(filepath.Dir(writeFile(t, "notes.txt", []byte("notes"))))
 
 	for _, tt := range []struct {
 		name        string
@@ -607,6 +608,7 @@ func TestSendRefusesLargeOrMissingAttachments(t *testing.T) {
 		{"over 25 MB in all", []mail.OutgoingAttachment{{Path: big}, {Path: bigger}}, apperr.KindInvalid},
 		{"missing file", []mail.OutgoingAttachment{{Path: filepath.Join(t.TempDir(), "gone.pdf")}}, apperr.KindInvalid},
 		{"a folder", []mail.OutgoingAttachment{{Path: t.TempDir()}}, apperr.KindInvalid},
+		{"a relative path", []mail.OutgoingAttachment{{Path: "notes.txt"}}, apperr.KindInvalid},
 		{"no source", []mail.OutgoingAttachment{{Name: "x.pdf"}}, apperr.KindInvalid},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
