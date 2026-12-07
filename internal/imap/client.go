@@ -32,6 +32,10 @@ var ErrServerClosed = errors.New("the IMAP server closed the connection")
 // the message is gone.
 var ErrPartNotFound = errors.New("the server sent no such message part")
 
+// ErrNoUIDPlus is returned when deleting single messages needs UIDPLUS and the server
+// lacks it.
+var ErrNoUIDPlus = errors.New("the IMAP server cannot expunge single messages without UIDPLUS")
+
 // IsRefused reports whether err is the server's refusal of a command, a NO or BAD
 // answer, rather than a lost connection.
 func IsRefused(err error) bool {
@@ -1185,9 +1189,18 @@ type AppendParams struct {
 	Date  time.Time
 }
 
+// AppendResult is where an append put the message, when the server says.
+type AppendResult struct {
+	// UID is the message's UID in the mailbox, 0 when the server named none.
+	UID uint32
+	// UIDValidity is the mailbox's, 0 when the server named no UID.
+	UIDValidity uint32
+}
+
 // AppendMessage adds a message to the mailbox at params.Path, as a client files the mail
 // it sent.
-func (c *Client) AppendMessage(ctx context.Context, params AppendParams) error {
+func (c *Client) AppendMessage(ctx context.Context, params AppendParams) (AppendResult, error) {
+	var data *goimap.AppendData
 	err := c.run(ctx, func() error {
 		cmd := c.client.Append(params.Path, int64(len(params.Raw)), &goimap.AppendOptions{
 			Flags: params.Flags,
@@ -1203,12 +1216,71 @@ func (c *Client) AppendMessage(ctx context.Context, params AppendParams) error {
 			return err
 		}
 
-		_, err := cmd.Wait()
+		var err error
+		data, err = cmd.Wait()
 
 		return err
 	})
 	if err != nil {
-		return fmt.Errorf("append to %q: %w", params.Path, err)
+		return AppendResult{}, fmt.Errorf("append to %q: %w", params.Path, err)
+	}
+
+	if data == nil || data.UIDValidity == 0 {
+		return AppendResult{}, nil
+	}
+
+	return AppendResult{UID: uint32(data.UID), UIDValidity: data.UIDValidity}, nil
+}
+
+// SearchMessageID returns the UIDs of the messages in the open mailbox whose Message-ID
+// is messageID, given without angle brackets, in ascending order.
+func (c *Client) SearchMessageID(ctx context.Context, messageID string) ([]uint32, error) {
+	criteria := goimap.SearchCriteria{Header: []goimap.SearchCriteriaHeaderField{{Key: "Message-ID", Value: "<" + messageID + ">"}}}
+
+	var data *goimap.SearchData
+	err := c.run(ctx, func() error {
+		var err error
+		data, err = c.client.UIDSearch(&criteria, nil).Wait()
+
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("search message id: %w", err)
+	}
+
+	all := data.AllUIDs()
+	uids := make([]uint32, len(all))
+	for i, uid := range all {
+		uids[i] = uint32(uid)
+	}
+
+	slices.Sort(uids)
+
+	return uids, nil
+}
+
+// ExpungeMessages deletes messages of the mailbox SelectMailbox opened for good. It
+// returns ErrNoUIDPlus and changes nothing on a server without UIDPLUS, whose expunge
+// would also take other messages marked deleted there.
+func (c *Client) ExpungeMessages(ctx context.Context, uids []uint32) error {
+	err := c.run(ctx, func() error {
+		if !c.client.Caps().Has(goimap.CapUIDPlus) {
+			return ErrNoUIDPlus
+		}
+
+		err := c.client.Store(uidSet(uids), &goimap.StoreFlags{
+			Op:     goimap.StoreFlagsAdd,
+			Silent: true,
+			Flags:  []goimap.Flag{goimap.FlagDeleted},
+		}, nil).Close()
+		if err != nil {
+			return err
+		}
+
+		return c.client.UIDExpunge(uidSet(uids)).Close()
+	})
+	if err != nil {
+		return fmt.Errorf("expunge messages: %w", err)
 	}
 
 	return nil

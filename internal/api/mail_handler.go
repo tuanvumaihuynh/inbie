@@ -316,13 +316,21 @@ func (h mailHandler) Send(ctx context.Context, req *inbiev1.SendRequest) (*inbie
 		Subject: req.GetSubject(),
 		Body:    req.GetBody(),
 	}
-	if req.GetMessageId() != "" {
-		id, err := messageIDFromProto(req.GetMessageId())
-		if err != nil {
-			return nil, err
-		}
 
-		params.MessageID = &id
+	var err error
+	params.MessageID, err = optionalMessageIDFromProto(req.GetMessageId())
+	if err != nil {
+		return nil, err
+	}
+
+	params.DraftID, err = optionalMessageIDFromProto(req.GetDraftId())
+	if err != nil {
+		return nil, err
+	}
+
+	params.Attachments, err = outgoingAttachmentsFromProto(req.GetAttachments())
+	if err != nil {
+		return nil, err
 	}
 
 	res, err := h.mailService.Send(ctx, params)
@@ -344,6 +352,140 @@ func (h mailHandler) CancelSend(ctx context.Context, req *inbiev1.CancelSendRequ
 	}
 
 	return &inbiev1.CancelSendResponse{}, nil
+}
+
+func (h mailHandler) SaveDraft(ctx context.Context, req *inbiev1.SaveDraftRequest) (*inbiev1.SaveDraftResponse, error) {
+	params := mail.SaveDraftParams{
+		Kind:    sendKinds[req.GetKind()],
+		From:    req.GetFrom(),
+		To:      addressesFromProto(req.GetTo()),
+		Cc:      addressesFromProto(req.GetCc()),
+		Bcc:     addressesFromProto(req.GetBcc()),
+		Subject: req.GetSubject(),
+		Body:    req.GetBody(),
+	}
+
+	var err error
+	params.DraftID, err = optionalMessageIDFromProto(req.GetDraftId())
+	if err != nil {
+		return nil, err
+	}
+
+	params.MessageID, err = optionalMessageIDFromProto(req.GetMessageId())
+	if err != nil {
+		return nil, err
+	}
+
+	params.Attachments, err = outgoingAttachmentsFromProto(req.GetAttachments())
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := h.mailService.SaveDraft(ctx, params)
+	if err != nil {
+		return nil, serviceError(ctx, h.logger, "save draft", err)
+	}
+
+	return &inbiev1.SaveDraftResponse{Draft: draftToProto(res)}, nil
+}
+
+func (h mailHandler) GetDraft(ctx context.Context, req *inbiev1.GetDraftRequest) (*inbiev1.GetDraftResponse, error) {
+	id, err := messageIDFromProto(req.GetDraftId())
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := h.mailService.GetDraft(ctx, id)
+	if err != nil {
+		return nil, serviceError(ctx, h.logger, "get draft", err)
+	}
+
+	return &inbiev1.GetDraftResponse{Draft: draftToProto(res)}, nil
+}
+
+func (h mailHandler) DeleteDraft(ctx context.Context, req *inbiev1.DeleteDraftRequest) (*inbiev1.DeleteDraftResponse, error) {
+	id, err := messageIDFromProto(req.GetDraftId())
+	if err != nil {
+		return nil, err
+	}
+
+	if err := h.mailService.DeleteDraft(ctx, id); err != nil {
+		return nil, serviceError(ctx, h.logger, "delete draft", err)
+	}
+
+	return &inbiev1.DeleteDraftResponse{}, nil
+}
+
+// optionalMessageIDFromProto reads a message ID that may be empty, which is nil.
+func optionalMessageIDFromProto(id string) (*domain.MessageID, error) {
+	if id == "" {
+		return nil, nil
+	}
+
+	n, err := messageIDFromProto(id)
+	if err != nil {
+		return nil, err
+	}
+
+	return &n, nil
+}
+
+func outgoingAttachmentsFromProto(attachments []*inbiev1.OutgoingAttachment) ([]mail.OutgoingAttachment, error) {
+	var out []mail.OutgoingAttachment
+	for _, a := range attachments {
+		messageID, err := optionalMessageIDFromProto(a.GetMessageId())
+		if err != nil {
+			return nil, err
+		}
+
+		out = append(out, mail.OutgoingAttachment{
+			Path:      a.GetPath(),
+			Name:      strings.TrimSpace(a.GetName()),
+			MessageID: messageID,
+			Part:      a.GetAttachmentId(),
+		})
+	}
+
+	return out, nil
+}
+
+var draftKindsToProto = map[domain.DraftKind]inbiev1.SendRequest_Kind{
+	domain.DraftKindNew:     inbiev1.SendRequest_KIND_NEW,
+	domain.DraftKindReply:   inbiev1.SendRequest_KIND_REPLY,
+	domain.DraftKindForward: inbiev1.SendRequest_KIND_FORWARD,
+}
+
+func draftToProto(d mail.Draft) *inbiev1.Draft {
+	res := &inbiev1.Draft{
+		Id:        strconv.FormatInt(int64(d.Draft.ID), 10),
+		AccountId: strconv.FormatInt(int64(d.Draft.AccountID), 10),
+		Kind:      draftKindsToProto[d.Draft.Kind],
+		From:      d.From,
+		To:        addressesToProto(d.To),
+		Cc:        addressesToProto(d.Cc),
+		Bcc:       addressesToProto(d.Bcc),
+		Subject:   d.Subject,
+		Body:      d.Body,
+		SavedAt:   timestamppb.New(d.SavedAt),
+	}
+	if d.Draft.Answers != nil {
+		res.MessageId = strconv.FormatInt(int64(*d.Draft.Answers), 10)
+	}
+
+	for _, a := range d.Attachments {
+		res.Attachments = append(res.Attachments, attachmentToProto(a))
+	}
+
+	return res
+}
+
+func addressesToProto(addresses []domain.Address) []*inbiev1.Address {
+	out := make([]*inbiev1.Address, len(addresses))
+	for i, a := range addresses {
+		out[i] = addressToProto(a)
+	}
+
+	return out
 }
 
 func addressesFromProto(addresses []*inbiev1.Address) []domain.Address {

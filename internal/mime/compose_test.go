@@ -97,6 +97,76 @@ func TestComposeNewMessage(t *testing.T) {
 	assert.NotContains(t, s, "Cc:")
 }
 
+func TestComposeAttachments(t *testing.T) {
+	pdf := bytes.Repeat([]byte{0, 1, 2, 0xff}, 5000)
+	raw, err := mime.Compose(mime.ComposeParams{
+		From:      domain.Address{Email: "ana@stint.dev"},
+		To:        []domain.Address{{Email: "bo@stint.dev"}},
+		Bcc:       []domain.Address{{Email: "cy@stint.dev"}},
+		Subject:   "Files",
+		Body:      "Two files\nattached",
+		Date:      time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC),
+		MessageID: "out-3@stint.dev",
+		Attachments: []mime.ComposeAttachment{
+			{Name: "plan.pdf", MIMEType: "application/pdf", Data: pdf},
+			{Name: "Bữa trưa.txt", MIMEType: "text/plain", Data: []byte("phở\n")},
+		},
+	})
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `filename*=utf-8''B%E1%BB%AFa%20tr%C6%B0a.txt`)
+	for line := range strings.SplitSeq(string(raw), "\r\n") {
+		assert.LessOrEqual(t, len(line), 998)
+	}
+
+	r, err := mail.CreateReader(bytes.NewReader(raw))
+	require.NoError(t, err)
+
+	contentType, _, err := r.Header.ContentType()
+	require.NoError(t, err)
+	assert.Equal(t, "multipart/mixed", contentType)
+
+	bcc, err := r.Header.AddressList("Bcc")
+	require.NoError(t, err)
+	assert.Equal(t, []*mail.Address{{Address: "cy@stint.dev"}}, bcc)
+
+	part, err := r.NextPart()
+	require.NoError(t, err)
+	require.IsType(t, &mail.InlineHeader{}, part.Header)
+	text, err := io.ReadAll(part.Body)
+	require.NoError(t, err)
+	assert.Equal(t, "Two files\r\nattached", string(text))
+
+	type file struct {
+		name, mimeType string
+		data           []byte
+	}
+
+	var files []file
+	for {
+		part, err := r.NextPart()
+		if err == io.EOF {
+			break
+		}
+		require.NoError(t, err)
+
+		h, ok := part.Header.(*mail.AttachmentHeader)
+		require.True(t, ok)
+		name, err := h.Filename()
+		require.NoError(t, err)
+		mimeType, _, err := h.ContentType()
+		require.NoError(t, err)
+		data, err := io.ReadAll(part.Body)
+		require.NoError(t, err)
+		files = append(files, file{name: name, mimeType: mimeType, data: data})
+	}
+
+	assert.Equal(t, []file{
+		{name: "plan.pdf", mimeType: "application/pdf", data: pdf},
+		{name: "Bữa trưa.txt", mimeType: "text/plain", data: []byte("phở\n")},
+	}, files)
+	assert.Equal(t, "2", mime.ComposedPart(0))
+}
+
 func TestNewMessageID(t *testing.T) {
 	a, err := mime.NewMessageID("ana@stint.dev")
 	require.NoError(t, err)
@@ -109,4 +179,37 @@ func TestNewMessageID(t *testing.T) {
 	c, err := mime.NewMessageID("ana")
 	require.NoError(t, err)
 	assert.Regexp(t, `@inbie\.local$`, c)
+}
+
+func TestComposeLongFileName(t *testing.T) {
+	name := strings.Repeat("ữ", 196) + ".txt"
+
+	raw, err := mime.Compose(mime.ComposeParams{
+		From:        domain.Address{Email: "ana@stint.dev"},
+		To:          []domain.Address{{Email: "bo@stint.dev"}},
+		Date:        time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC),
+		MessageID:   "out-4@stint.dev",
+		Attachments: []mime.ComposeAttachment{{Name: name, MIMEType: "text/plain", Data: []byte("notes")}},
+	})
+	require.NoError(t, err)
+	for line := range strings.SplitSeq(string(raw), "\r\n") {
+		assert.LessOrEqual(t, len(line), 998)
+	}
+
+	r, err := mail.CreateReader(bytes.NewReader(raw))
+	require.NoError(t, err)
+	_, err = r.NextPart()
+	require.NoError(t, err)
+	part, err := r.NextPart()
+	require.NoError(t, err)
+
+	h, ok := part.Header.(*mail.AttachmentHeader)
+	require.True(t, ok)
+	got, err := h.Filename()
+	require.NoError(t, err)
+	assert.Equal(t, name, got)
+
+	_, params, err := h.ContentType()
+	require.NoError(t, err)
+	assert.Equal(t, name, params["name"])
 }

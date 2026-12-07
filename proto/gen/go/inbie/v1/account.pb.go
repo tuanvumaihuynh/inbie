@@ -318,6 +318,8 @@ type Account struct {
 	Status       AccountStatus          `protobuf:"varint,11,opt,name=status,proto3,enum=inbie.v1.AccountStatus" json:"status,omitempty"`
 	// What went wrong, in words for people; empty while the sync goes well.
 	StatusMessage string `protobuf:"bytes,12,opt,name=status_message,json=statusMessage,proto3" json:"status_message,omitempty"`
+	// Plain text the app puts below a new message's body; the core never adds it.
+	Signature     string `protobuf:"bytes,13,opt,name=signature,proto3" json:"signature,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -432,6 +434,13 @@ func (x *Account) GetStatus() AccountStatus {
 func (x *Account) GetStatusMessage() string {
 	if x != nil {
 		return x.StatusMessage
+	}
+	return ""
+}
+
+func (x *Account) GetSignature() string {
+	if x != nil {
+		return x.Signature
 	}
 	return ""
 }
@@ -1000,11 +1009,107 @@ func (x *UpdateAccountPasswordResponse) GetAccount() *Account {
 	return nil
 }
 
+type UpdateAccountSignatureRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Signature     string                 `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateAccountSignatureRequest) Reset() {
+	*x = UpdateAccountSignatureRequest{}
+	mi := &file_inbie_v1_account_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateAccountSignatureRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateAccountSignatureRequest) ProtoMessage() {}
+
+func (x *UpdateAccountSignatureRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_account_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateAccountSignatureRequest.ProtoReflect.Descriptor instead.
+func (*UpdateAccountSignatureRequest) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_account_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *UpdateAccountSignatureRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *UpdateAccountSignatureRequest) GetSignature() string {
+	if x != nil {
+		return x.Signature
+	}
+	return ""
+}
+
+type UpdateAccountSignatureResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Account       *Account               `protobuf:"bytes,1,opt,name=account,proto3" json:"account,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateAccountSignatureResponse) Reset() {
+	*x = UpdateAccountSignatureResponse{}
+	mi := &file_inbie_v1_account_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateAccountSignatureResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateAccountSignatureResponse) ProtoMessage() {}
+
+func (x *UpdateAccountSignatureResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_account_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateAccountSignatureResponse.ProtoReflect.Descriptor instead.
+func (*UpdateAccountSignatureResponse) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_account_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *UpdateAccountSignatureResponse) GetAccount() *Account {
+	if x != nil {
+		return x.Account
+	}
+	return nil
+}
+
 var File_inbie_v1_account_proto protoreflect.FileDescriptor
 
 const file_inbie_v1_account_proto_rawDesc = "" +
 	"\n" +
-	"\x16inbie/v1/account.proto\x12\binbie.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xcc\x03\n" +
+	"\x16inbie/v1/account.proto\x12\binbie.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xea\x03\n" +
 	"\aAccount\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05email\x18\x02 \x01(\tR\x05email\x12\x1b\n" +
@@ -1019,7 +1124,8 @@ const file_inbie_v1_account_proto_rawDesc = "" +
 	"\rsmtp_security\x18\n" +
 	" \x01(\x0e2\x16.inbie.v1.SmtpSecurityR\fsmtpSecurity\x12/\n" +
 	"\x06status\x18\v \x01(\x0e2\x17.inbie.v1.AccountStatusR\x06status\x12%\n" +
-	"\x0estatus_message\x18\f \x01(\tR\rstatusMessage\"\x15\n" +
+	"\x0estatus_message\x18\f \x01(\tR\rstatusMessage\x12\x1c\n" +
+	"\tsignature\x18\r \x01(\tR\tsignature\"\x15\n" +
 	"\x13ListAccountsRequest\"E\n" +
 	"\x14ListAccountsResponse\x12-\n" +
 	"\baccounts\x18\x01 \x03(\v2\x11.inbie.v1.AccountR\baccounts\"\xcf\x02\n" +
@@ -1067,6 +1173,11 @@ const file_inbie_v1_account_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bpassword\x18\x02 \x01(\tR\bpassword\"L\n" +
 	"\x1dUpdateAccountPasswordResponse\x12+\n" +
+	"\aaccount\x18\x01 \x01(\v2\x11.inbie.v1.AccountR\aaccount\"M\n" +
+	"\x1dUpdateAccountSignatureRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
+	"\tsignature\x18\x02 \x01(\tR\tsignature\"M\n" +
+	"\x1eUpdateAccountSignatureResponse\x12+\n" +
 	"\aaccount\x18\x01 \x01(\v2\x11.inbie.v1.AccountR\aaccount*`\n" +
 	"\fImapSecurity\x12\x1d\n" +
 	"\x19IMAP_SECURITY_UNSPECIFIED\x10\x00\x12\x15\n" +
@@ -1082,14 +1193,15 @@ const file_inbie_v1_account_proto_rawDesc = "" +
 	"\x11ACCOUNT_STATUS_OK\x10\x02\x12\x1e\n" +
 	"\x1aACCOUNT_STATUS_AUTH_FAILED\x10\x03\x12#\n" +
 	"\x1fACCOUNT_STATUS_CONNECTION_ERROR\x10\x04\x12\x19\n" +
-	"\x15ACCOUNT_STATUS_PAUSED\x10\x052\xbc\x03\n" +
+	"\x15ACCOUNT_STATUS_PAUSED\x10\x052\xa9\x04\n" +
 	"\x0eAccountService\x12M\n" +
 	"\fListAccounts\x12\x1d.inbie.v1.ListAccountsRequest\x1a\x1e.inbie.v1.ListAccountsResponse\x12G\n" +
 	"\n" +
 	"AddAccount\x12\x1b.inbie.v1.AddAccountRequest\x1a\x1c.inbie.v1.AddAccountResponse\x12P\n" +
 	"\rRemoveAccount\x12\x1e.inbie.v1.RemoveAccountRequest\x1a\x1f.inbie.v1.RemoveAccountResponse\x12V\n" +
 	"\x0fDiscoverServers\x12 .inbie.v1.DiscoverServersRequest\x1a!.inbie.v1.DiscoverServersResponse\x12h\n" +
-	"\x15UpdateAccountPassword\x12&.inbie.v1.UpdateAccountPasswordRequest\x1a'.inbie.v1.UpdateAccountPasswordResponseB\x9c\x01\n" +
+	"\x15UpdateAccountPassword\x12&.inbie.v1.UpdateAccountPasswordRequest\x1a'.inbie.v1.UpdateAccountPasswordResponse\x12k\n" +
+	"\x16UpdateAccountSignature\x12'.inbie.v1.UpdateAccountSignatureRequest\x1a(.inbie.v1.UpdateAccountSignatureResponseB\x9c\x01\n" +
 	"\fcom.inbie.v1B\fAccountProtoP\x01Z=github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1;inbiev1\xa2\x02\x03IXX\xaa\x02\bInbie.V1\xca\x02\bInbie\\V1\xe2\x02\x14Inbie\\V1\\GPBMetadata\xea\x02\tInbie::V1b\x06proto3"
 
 var (
@@ -1105,29 +1217,31 @@ func file_inbie_v1_account_proto_rawDescGZIP() []byte {
 }
 
 var file_inbie_v1_account_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_inbie_v1_account_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_inbie_v1_account_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_inbie_v1_account_proto_goTypes = []any{
-	(ImapSecurity)(0),                     // 0: inbie.v1.ImapSecurity
-	(SmtpSecurity)(0),                     // 1: inbie.v1.SmtpSecurity
-	(AccountStatus)(0),                    // 2: inbie.v1.AccountStatus
-	(DiscoverServersResponse_Provider)(0), // 3: inbie.v1.DiscoverServersResponse.Provider
-	(DiscoverServersResponse_Source)(0),   // 4: inbie.v1.DiscoverServersResponse.Source
-	(*Account)(nil),                       // 5: inbie.v1.Account
-	(*ListAccountsRequest)(nil),           // 6: inbie.v1.ListAccountsRequest
-	(*ListAccountsResponse)(nil),          // 7: inbie.v1.ListAccountsResponse
-	(*AddAccountRequest)(nil),             // 8: inbie.v1.AddAccountRequest
-	(*AddAccountResponse)(nil),            // 9: inbie.v1.AddAccountResponse
-	(*RemoveAccountRequest)(nil),          // 10: inbie.v1.RemoveAccountRequest
-	(*RemoveAccountResponse)(nil),         // 11: inbie.v1.RemoveAccountResponse
-	(*DiscoverServersRequest)(nil),        // 12: inbie.v1.DiscoverServersRequest
-	(*DiscoverServersResponse)(nil),       // 13: inbie.v1.DiscoverServersResponse
-	(*UpdateAccountPasswordRequest)(nil),  // 14: inbie.v1.UpdateAccountPasswordRequest
-	(*UpdateAccountPasswordResponse)(nil), // 15: inbie.v1.UpdateAccountPasswordResponse
-	(*timestamppb.Timestamp)(nil),         // 16: google.protobuf.Timestamp
+	(ImapSecurity)(0),                      // 0: inbie.v1.ImapSecurity
+	(SmtpSecurity)(0),                      // 1: inbie.v1.SmtpSecurity
+	(AccountStatus)(0),                     // 2: inbie.v1.AccountStatus
+	(DiscoverServersResponse_Provider)(0),  // 3: inbie.v1.DiscoverServersResponse.Provider
+	(DiscoverServersResponse_Source)(0),    // 4: inbie.v1.DiscoverServersResponse.Source
+	(*Account)(nil),                        // 5: inbie.v1.Account
+	(*ListAccountsRequest)(nil),            // 6: inbie.v1.ListAccountsRequest
+	(*ListAccountsResponse)(nil),           // 7: inbie.v1.ListAccountsResponse
+	(*AddAccountRequest)(nil),              // 8: inbie.v1.AddAccountRequest
+	(*AddAccountResponse)(nil),             // 9: inbie.v1.AddAccountResponse
+	(*RemoveAccountRequest)(nil),           // 10: inbie.v1.RemoveAccountRequest
+	(*RemoveAccountResponse)(nil),          // 11: inbie.v1.RemoveAccountResponse
+	(*DiscoverServersRequest)(nil),         // 12: inbie.v1.DiscoverServersRequest
+	(*DiscoverServersResponse)(nil),        // 13: inbie.v1.DiscoverServersResponse
+	(*UpdateAccountPasswordRequest)(nil),   // 14: inbie.v1.UpdateAccountPasswordRequest
+	(*UpdateAccountPasswordResponse)(nil),  // 15: inbie.v1.UpdateAccountPasswordResponse
+	(*UpdateAccountSignatureRequest)(nil),  // 16: inbie.v1.UpdateAccountSignatureRequest
+	(*UpdateAccountSignatureResponse)(nil), // 17: inbie.v1.UpdateAccountSignatureResponse
+	(*timestamppb.Timestamp)(nil),          // 18: google.protobuf.Timestamp
 }
 var file_inbie_v1_account_proto_depIdxs = []int32{
 	0,  // 0: inbie.v1.Account.imap_security:type_name -> inbie.v1.ImapSecurity
-	16, // 1: inbie.v1.Account.created_at:type_name -> google.protobuf.Timestamp
+	18, // 1: inbie.v1.Account.created_at:type_name -> google.protobuf.Timestamp
 	1,  // 2: inbie.v1.Account.smtp_security:type_name -> inbie.v1.SmtpSecurity
 	2,  // 3: inbie.v1.Account.status:type_name -> inbie.v1.AccountStatus
 	5,  // 4: inbie.v1.ListAccountsResponse.accounts:type_name -> inbie.v1.Account
@@ -1139,21 +1253,24 @@ var file_inbie_v1_account_proto_depIdxs = []int32{
 	3,  // 10: inbie.v1.DiscoverServersResponse.provider:type_name -> inbie.v1.DiscoverServersResponse.Provider
 	4,  // 11: inbie.v1.DiscoverServersResponse.source:type_name -> inbie.v1.DiscoverServersResponse.Source
 	5,  // 12: inbie.v1.UpdateAccountPasswordResponse.account:type_name -> inbie.v1.Account
-	6,  // 13: inbie.v1.AccountService.ListAccounts:input_type -> inbie.v1.ListAccountsRequest
-	8,  // 14: inbie.v1.AccountService.AddAccount:input_type -> inbie.v1.AddAccountRequest
-	10, // 15: inbie.v1.AccountService.RemoveAccount:input_type -> inbie.v1.RemoveAccountRequest
-	12, // 16: inbie.v1.AccountService.DiscoverServers:input_type -> inbie.v1.DiscoverServersRequest
-	14, // 17: inbie.v1.AccountService.UpdateAccountPassword:input_type -> inbie.v1.UpdateAccountPasswordRequest
-	7,  // 18: inbie.v1.AccountService.ListAccounts:output_type -> inbie.v1.ListAccountsResponse
-	9,  // 19: inbie.v1.AccountService.AddAccount:output_type -> inbie.v1.AddAccountResponse
-	11, // 20: inbie.v1.AccountService.RemoveAccount:output_type -> inbie.v1.RemoveAccountResponse
-	13, // 21: inbie.v1.AccountService.DiscoverServers:output_type -> inbie.v1.DiscoverServersResponse
-	15, // 22: inbie.v1.AccountService.UpdateAccountPassword:output_type -> inbie.v1.UpdateAccountPasswordResponse
-	18, // [18:23] is the sub-list for method output_type
-	13, // [13:18] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	5,  // 13: inbie.v1.UpdateAccountSignatureResponse.account:type_name -> inbie.v1.Account
+	6,  // 14: inbie.v1.AccountService.ListAccounts:input_type -> inbie.v1.ListAccountsRequest
+	8,  // 15: inbie.v1.AccountService.AddAccount:input_type -> inbie.v1.AddAccountRequest
+	10, // 16: inbie.v1.AccountService.RemoveAccount:input_type -> inbie.v1.RemoveAccountRequest
+	12, // 17: inbie.v1.AccountService.DiscoverServers:input_type -> inbie.v1.DiscoverServersRequest
+	14, // 18: inbie.v1.AccountService.UpdateAccountPassword:input_type -> inbie.v1.UpdateAccountPasswordRequest
+	16, // 19: inbie.v1.AccountService.UpdateAccountSignature:input_type -> inbie.v1.UpdateAccountSignatureRequest
+	7,  // 20: inbie.v1.AccountService.ListAccounts:output_type -> inbie.v1.ListAccountsResponse
+	9,  // 21: inbie.v1.AccountService.AddAccount:output_type -> inbie.v1.AddAccountResponse
+	11, // 22: inbie.v1.AccountService.RemoveAccount:output_type -> inbie.v1.RemoveAccountResponse
+	13, // 23: inbie.v1.AccountService.DiscoverServers:output_type -> inbie.v1.DiscoverServersResponse
+	15, // 24: inbie.v1.AccountService.UpdateAccountPassword:output_type -> inbie.v1.UpdateAccountPasswordResponse
+	17, // 25: inbie.v1.AccountService.UpdateAccountSignature:output_type -> inbie.v1.UpdateAccountSignatureResponse
+	20, // [20:26] is the sub-list for method output_type
+	14, // [14:20] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_inbie_v1_account_proto_init() }
@@ -1167,7 +1284,7 @@ func file_inbie_v1_account_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_inbie_v1_account_proto_rawDesc), len(file_inbie_v1_account_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   11,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -95,6 +95,23 @@ func (h accountHandler) UpdateAccountPassword(ctx context.Context, req *inbiev1.
 	return &inbiev1.UpdateAccountPasswordResponse{Account: accountToProto(res.Account, res.Status)}, nil
 }
 
+func (h accountHandler) UpdateAccountSignature(ctx context.Context, req *inbiev1.UpdateAccountSignatureRequest) (*inbiev1.UpdateAccountSignatureResponse, error) {
+	id, err := accountIDFromProto(req.GetId())
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := h.accountService.UpdateAccountSignature(ctx, account.UpdateAccountSignatureParams{
+		ID:        id,
+		Signature: req.GetSignature(),
+	})
+	if err != nil {
+		return nil, serviceError(ctx, h.logger, "update account signature", err)
+	}
+
+	return &inbiev1.UpdateAccountSignatureResponse{Account: accountToProto(res.Account, res.Status)}, nil
+}
+
 func accountIDFromProto(id string) (domain.AccountID, error) {
 	n, err := idFromProto("account", id)
 
@@ -125,6 +142,7 @@ func accountToProto(a domain.Account, status domain.AccountStatus) *inbiev1.Acco
 		SmtpSecurity:  smtpSecurityToProto(a.SMTPSecurity),
 		Status:        syncStates[status.State],
 		StatusMessage: status.Message,
+		Signature:     a.Signature,
 	}
 }
 

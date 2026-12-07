@@ -31,6 +31,17 @@ func (f *fakeMailboxStore) ListMailboxSummaries(context.Context) ([]domain.Mailb
 	return f.mailboxes, nil
 }
 
+func (f *fakeMailboxStore) ListMailboxesByAccount(_ context.Context, accountID domain.AccountID) ([]domain.Mailbox, error) {
+	var out []domain.Mailbox
+	for _, s := range f.mailboxes {
+		if s.Mailbox.AccountID == accountID {
+			out = append(out, s.Mailbox)
+		}
+	}
+
+	return out, nil
+}
+
 func newMailboxService(search *fakeSearchStore, messages *fakeMessageStore, mailboxes *fakeMailboxStore) *mail.Service {
 	return mail.New(discardLogger(), search, messages, mailboxes, nil, nil, nil, &fakeSyncService{})
 }

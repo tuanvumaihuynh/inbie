@@ -69,10 +69,16 @@ func (q *Queries) LocationDelete(ctx context.Context, db DBTX, arg LocationDelet
 const locationDeleteByMailbox = `-- name: LocationDeleteByMailbox :exec
 DELETE FROM locations
 WHERE mailbox_id = ?1
+  AND uid > ?2
 `
 
-func (q *Queries) LocationDeleteByMailbox(ctx context.Context, db DBTX, mailboxID int64) error {
-	_, err := db.ExecContext(ctx, locationDeleteByMailbox, mailboxID)
+type LocationDeleteByMailboxParams struct {
+	MailboxID           int64
+	DraftPlaceholderMax int64
+}
+
+func (q *Queries) LocationDeleteByMailbox(ctx context.Context, db DBTX, arg LocationDeleteByMailboxParams) error {
+	_, err := db.ExecContext(ctx, locationDeleteByMailbox, arg.MailboxID, arg.DraftPlaceholderMax)
 	return err
 }
 
@@ -300,6 +306,16 @@ func (q *Queries) MessageAddressCreate(ctx context.Context, db DBTX, arg Message
 		arg.Email,
 		arg.Name,
 	)
+	return err
+}
+
+const messageAddressDeleteByMessage = `-- name: MessageAddressDeleteByMessage :exec
+DELETE FROM message_addresses
+WHERE message_rowid = ?1
+`
+
+func (q *Queries) MessageAddressDeleteByMessage(ctx context.Context, db DBTX, messageRowid int64) error {
+	_, err := db.ExecContext(ctx, messageAddressDeleteByMessage, messageRowid)
 	return err
 }
 
@@ -887,6 +903,7 @@ const messageDeleteWithoutLocation = `-- name: MessageDeleteWithoutLocation :man
 DELETE FROM messages
 WHERE messages.account_id = ?1
   AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.message_rowid = messages.rowid)
+  AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.message_rowid = messages.rowid AND d.raw IS NOT NULL)
 RETURNING rowid, thread_id
 `
 
@@ -1159,6 +1176,25 @@ func (q *Queries) MessageGmailLabelListByThread(ctx context.Context, db DBTX, th
 		return nil, err
 	}
 	return items, nil
+}
+
+const messageIsDraft = `-- name: MessageIsDraft :one
+SELECT EXISTS (SELECT 1 FROM drafts d WHERE d.message_rowid = ?1)
+    OR EXISTS (SELECT 1 FROM message_label_roles r WHERE r.message_rowid = ?1 AND r.role = 'drafts')
+    OR EXISTS (
+        SELECT 1
+        FROM locations l
+        JOIN mailboxes mb ON mb.id = l.mailbox_id
+        WHERE l.message_rowid = ?1
+          AND mb.role = 'drafts'
+    ) AS draft
+`
+
+func (q *Queries) MessageIsDraft(ctx context.Context, db DBTX, rowid int64) (*bool, error) {
+	row := db.QueryRowContext(ctx, messageIsDraft, rowid)
+	var draft *bool
+	err := row.Scan(&draft)
+	return draft, err
 }
 
 const messageLabelRoleCreate = `-- name: MessageLabelRoleCreate :exec
@@ -1715,6 +1751,71 @@ func (q *Queries) MessageRoleListByThread(ctx context.Context, db DBTX, threadID
 		return nil, err
 	}
 	return items, nil
+}
+
+const messageSetGmailID = `-- name: MessageSetGmailID :exec
+UPDATE messages
+SET gmail_message_id = ?1
+WHERE rowid = ?2
+`
+
+type MessageSetGmailIDParams struct {
+	GmailMessageID *int64
+	Rowid          int64
+}
+
+func (q *Queries) MessageSetGmailID(ctx context.Context, db DBTX, arg MessageSetGmailIDParams) error {
+	_, err := db.ExecContext(ctx, messageSetGmailID, arg.GmailMessageID, arg.Rowid)
+	return err
+}
+
+const messageUpdateDraft = `-- name: MessageUpdateDraft :execrows
+UPDATE messages
+SET message_id = ?1,
+    in_reply_to = ?2,
+    reference_ids = ?3,
+    subject = ?4,
+    from_text = ?5,
+    to_text = ?6,
+    sent_at = ?7,
+    received_at = ?8,
+    size = ?9,
+    has_attachments = ?10
+WHERE rowid = ?11
+`
+
+type MessageUpdateDraftParams struct {
+	MessageID      *string
+	InReplyTo      *string
+	ReferenceIds   string
+	Subject        string
+	FromText       string
+	ToText         string
+	SentAt         *sqltype.Time
+	ReceivedAt     sqltype.Time
+	Size           int64
+	HasAttachments bool
+	Rowid          int64
+}
+
+func (q *Queries) MessageUpdateDraft(ctx context.Context, db DBTX, arg MessageUpdateDraftParams) (int64, error) {
+	result, err := db.ExecContext(ctx, messageUpdateDraft,
+		arg.MessageID,
+		arg.InReplyTo,
+		arg.ReferenceIds,
+		arg.Subject,
+		arg.FromText,
+		arg.ToText,
+		arg.SentAt,
+		arg.ReceivedAt,
+		arg.Size,
+		arg.HasAttachments,
+		arg.Rowid,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const messageUpdateFlags = `-- name: MessageUpdateFlags :execrows

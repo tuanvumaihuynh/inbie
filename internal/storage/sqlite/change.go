@@ -381,8 +381,10 @@ func (w *localWrite) moveMessage(ctx context.Context, m *writeMessage, from doma
 			return false, err
 		}
 	case isNoRowsError(err):
+		// A placeholder without a move is a draft the server does not have yet; it
+		// stays until it does.
 		if from.UID < 0 {
-			return false, fmt.Errorf("message %d has a placeholder location without a pending move", m.id)
+			return false, nil
 		}
 
 		id, err := w.s.queries.PendingChangeCreate(ctx, w.tx, gen.PendingChangeCreateParams{

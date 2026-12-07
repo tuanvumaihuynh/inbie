@@ -86,6 +86,20 @@ func (s *memoryAccountService) AddAccount(_ context.Context, params account.AddA
 	return a, nil
 }
 
+func (s *memoryAccountService) UpdateAccountSignature(_ context.Context, params account.UpdateAccountSignatureParams) (account.AccountWithStatus, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for i, a := range s.accounts {
+		if a.ID == params.ID {
+			s.accounts[i].Signature = params.Signature
+			return account.AccountWithStatus{Account: s.accounts[i], Status: domain.AccountStatus{AccountID: a.ID, State: domain.SyncStateOK}}, nil
+		}
+	}
+
+	return account.AccountWithStatus{}, account.ErrAccountNotFound
+}
+
 func (s *memoryAccountService) RemoveAccount(_ context.Context, id domain.AccountID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

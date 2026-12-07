@@ -40,6 +40,8 @@ type Account struct {
 	SMTPHost     string
 	SMTPPort     int
 	SMTPSecurity SMTPSecurity
+	// Signature is plain text the app puts below a new message's body.
+	Signature string
 }
 
 // The servers of every Gmail account.

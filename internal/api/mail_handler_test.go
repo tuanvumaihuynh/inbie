@@ -380,6 +380,10 @@ type fakeSendService struct {
 
 	sent     []mail.SendParams
 	canceled []domain.OutboxID
+	saved    []mail.SaveDraftParams
+	got      []domain.MessageID
+	deleted  []domain.MessageID
+	draft    mail.Draft
 	err      error
 }
 
@@ -400,6 +404,29 @@ func (f *fakeSendService) Send(_ context.Context, params mail.SendParams) (domai
 
 func (f *fakeSendService) CancelSend(_ context.Context, id domain.OutboxID) error {
 	f.canceled = append(f.canceled, id)
+	return f.err
+}
+
+func (f *fakeSendService) SaveDraft(_ context.Context, params mail.SaveDraftParams) (mail.Draft, error) {
+	f.saved = append(f.saved, params)
+	if f.err != nil {
+		return mail.Draft{}, f.err
+	}
+
+	return f.draft, nil
+}
+
+func (f *fakeSendService) GetDraft(_ context.Context, id domain.MessageID) (mail.Draft, error) {
+	f.got = append(f.got, id)
+	if f.err != nil {
+		return mail.Draft{}, f.err
+	}
+
+	return f.draft, nil
+}
+
+func (f *fakeSendService) DeleteDraft(_ context.Context, id domain.MessageID) error {
+	f.deleted = append(f.deleted, id)
 	return f.err
 }
 
@@ -629,4 +656,133 @@ func TestListMailboxes(t *testing.T) {
 		{Id: "3", AccountId: "2", Name: "Work", Path: "Work", TotalCount: 1},
 		{Id: "4", AccountId: "2", Name: "Clients", Path: "Work/Clients", ParentId: "3", UnreadCount: 1, TotalCount: 2},
 	}}, res), res)
+}
+
+func TestSendWithAttachmentsFromADraft(t *testing.T) {
+	service := &fakeSendService{}
+	handler := mailHandler{logger: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), mailService: service}
+
+	_, err := handler.Send(t.Context(), &inbiev1.SendRequest{
+		Kind:    inbiev1.SendRequest_KIND_NEW,
+		From:    "ana@stint.dev",
+		To:      []*inbiev1.Address{{Email: "bo@stint.dev"}},
+		DraftId: "42",
+		Attachments: []*inbiev1.OutgoingAttachment{
+			{Path: "/tmp/plan.pdf", Name: " Plan.pdf "},
+			{MessageId: "42", AttachmentId: "2"},
+		},
+	})
+	require.NoError(t, err)
+
+	draftID := domain.MessageID(42)
+	require.Len(t, service.sent, 1)
+	assert.Equal(t, &draftID, service.sent[0].DraftID)
+	assert.Equal(t, []mail.OutgoingAttachment{
+		{Path: "/tmp/plan.pdf", Name: "Plan.pdf"},
+		{MessageID: &draftID, Part: "2"},
+	}, service.sent[0].Attachments)
+
+	_, err = handler.Send(t.Context(), &inbiev1.SendRequest{Kind: inbiev1.SendRequest_KIND_NEW, DraftId: "x"})
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+	_, err = handler.Send(t.Context(), &inbiev1.SendRequest{
+		Kind:        inbiev1.SendRequest_KIND_NEW,
+		Attachments: []*inbiev1.OutgoingAttachment{{MessageId: "x", AttachmentId: "2"}},
+	})
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+	service.err = mail.ErrAttachmentsTooLarge
+	_, err = handler.Send(t.Context(), &inbiev1.SendRequest{Kind: inbiev1.SendRequest_KIND_NEW})
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	assert.Contains(t, err.Error(), "Attachments can be up to 25 MB in all.")
+}
+
+func TestDrafts(t *testing.T) {
+	answers := domain.MessageID(-12)
+	savedAt := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
+	service := &fakeSendService{draft: mail.Draft{
+		Draft:   domain.Draft{ID: 42, AccountID: 1, Kind: domain.DraftKindReply, Answers: &answers},
+		From:    "ana@stint.dev",
+		To:      []domain.Address{{Kind: domain.AddressKindTo, Email: "bo@stint.dev", Name: "Bo"}},
+		Bcc:     []domain.Address{{Kind: domain.AddressKindBcc, Email: "dee@stint.dev"}},
+		Subject: "Re: Lunch",
+		Body:    "Yes.",
+		Attachments: []domain.Attachment{
+			{MessageID: 42, Part: "2", Name: "menu.pdf", MIMEType: "application/pdf", Size: 4},
+		},
+		SavedAt: savedAt,
+	}}
+	handler := mailHandler{logger: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), mailService: service}
+
+	want := &inbiev1.Draft{
+		Id:        "42",
+		AccountId: "1",
+		Kind:      inbiev1.SendRequest_KIND_REPLY,
+		MessageId: "-12",
+		From:      "ana@stint.dev",
+		To:        []*inbiev1.Address{{Email: "bo@stint.dev", Name: "Bo"}},
+		Cc:        []*inbiev1.Address{},
+		Bcc:       []*inbiev1.Address{{Email: "dee@stint.dev"}},
+		Subject:   "Re: Lunch",
+		Body:      "Yes.",
+		Attachments: []*inbiev1.Attachment{
+			{Id: "2", Name: "menu.pdf", MimeType: "application/pdf", Size: 4},
+		},
+		SavedAt: timestamppb.New(savedAt),
+	}
+
+	saved, err := handler.SaveDraft(t.Context(), &inbiev1.SaveDraftRequest{
+		DraftId:     "42",
+		Kind:        inbiev1.SendRequest_KIND_REPLY,
+		MessageId:   "-12",
+		From:        "ana@stint.dev",
+		To:          []*inbiev1.Address{{Email: "bo@stint.dev", Name: "Bo"}},
+		Bcc:         []*inbiev1.Address{{Email: "dee@stint.dev"}},
+		Subject:     "Re: Lunch",
+		Body:        "Yes.",
+		Attachments: []*inbiev1.OutgoingAttachment{{MessageId: "42", AttachmentId: "2"}},
+	})
+	require.NoError(t, err)
+	assert.True(t, proto.Equal(want, saved.GetDraft()), saved.GetDraft())
+
+	draftID := domain.MessageID(42)
+	assert.Equal(t, []mail.SaveDraftParams{{
+		DraftID:     &draftID,
+		Kind:        mail.SendKindReply,
+		MessageID:   &answers,
+		From:        "ana@stint.dev",
+		To:          []domain.Address{{Email: "bo@stint.dev", Name: "Bo"}},
+		Cc:          []domain.Address{},
+		Bcc:         []domain.Address{{Email: "dee@stint.dev"}},
+		Subject:     "Re: Lunch",
+		Body:        "Yes.",
+		Attachments: []mail.OutgoingAttachment{{MessageID: &draftID, Part: "2"}},
+	}}, service.saved)
+
+	got, err := handler.GetDraft(t.Context(), &inbiev1.GetDraftRequest{DraftId: "42"})
+	require.NoError(t, err)
+	assert.True(t, proto.Equal(want, got.GetDraft()), got.GetDraft())
+
+	_, err = handler.DeleteDraft(t.Context(), &inbiev1.DeleteDraftRequest{DraftId: "42"})
+	require.NoError(t, err)
+	assert.Equal(t, []domain.MessageID{42}, service.got)
+	assert.Equal(t, []domain.MessageID{42}, service.deleted)
+
+	_, err = handler.GetDraft(t.Context(), &inbiev1.GetDraftRequest{DraftId: "draft"})
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+	for _, tt := range []struct {
+		err  error
+		code connect.Code
+	}{
+		{err: mail.ErrDraftNotFound, code: connect.CodeNotFound},
+		{err: mail.ErrNoDraftsMailbox, code: connect.CodeFailedPrecondition},
+		{err: mail.ErrDraftNotDownloaded, code: connect.CodeUnavailable},
+	} {
+		service.err = tt.err
+		_, err = handler.SaveDraft(t.Context(), &inbiev1.SaveDraftRequest{Kind: inbiev1.SendRequest_KIND_NEW})
+		assert.Equal(t, tt.code, connect.CodeOf(err), tt.err)
+		_, err = handler.DeleteDraft(t.Context(), &inbiev1.DeleteDraftRequest{DraftId: "42"})
+		assert.Equal(t, tt.code, connect.CodeOf(err), tt.err)
+	}
 }

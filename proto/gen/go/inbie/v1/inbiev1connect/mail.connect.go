@@ -58,6 +58,12 @@ const (
 	MailServiceSendProcedure = "/inbie.v1.MailService/Send"
 	// MailServiceCancelSendProcedure is the procedure name of the MailService's CancelSend RPC.
 	MailServiceCancelSendProcedure = "/inbie.v1.MailService/CancelSend"
+	// MailServiceSaveDraftProcedure is the procedure name of the MailService's SaveDraft RPC.
+	MailServiceSaveDraftProcedure = "/inbie.v1.MailService/SaveDraft"
+	// MailServiceGetDraftProcedure is the procedure name of the MailService's GetDraft RPC.
+	MailServiceGetDraftProcedure = "/inbie.v1.MailService/GetDraft"
+	// MailServiceDeleteDraftProcedure is the procedure name of the MailService's DeleteDraft RPC.
+	MailServiceDeleteDraftProcedure = "/inbie.v1.MailService/DeleteDraft"
 )
 
 var (
@@ -173,6 +179,27 @@ var (
 			Procedure:  MailServiceCancelSendProcedure,
 		}
 	})
+	mailServiceSaveDraftSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_inbie_v1_mail_proto.Services().ByName("MailService").Methods().ByName("SaveDraft"),
+			Procedure:  MailServiceSaveDraftProcedure,
+		}
+	})
+	mailServiceGetDraftSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_inbie_v1_mail_proto.Services().ByName("MailService").Methods().ByName("GetDraft"),
+			Procedure:  MailServiceGetDraftProcedure,
+		}
+	})
+	mailServiceDeleteDraftSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_inbie_v1_mail_proto.Services().ByName("MailService").Methods().ByName("DeleteDraft"),
+			Procedure:  MailServiceDeleteDraftProcedure,
+		}
+	})
 )
 
 // MailServiceClient is a client for the inbie.v1.MailService service.
@@ -231,6 +258,15 @@ type MailServiceClient interface {
 	// CancelSend takes a message out of the outbox before it leaves. It fails with
 	// FAILED_PRECONDITION once the message is being sent, and with NOT_FOUND after.
 	CancelSend(context.Context, *v1.CancelSendRequest) (*v1.CancelSendResponse, error)
+	// SaveDraft keeps a message being written in its account's Drafts mailbox, replacing
+	// the draft's earlier version. The Drafts view lists it at once; the server gets it
+	// once saves pause for a few seconds, so it can be called while the person types.
+	SaveDraft(context.Context, *v1.SaveDraftRequest) (*v1.SaveDraftResponse, error)
+	// GetDraft returns what can be edited of a draft, also one another app wrote. A
+	// message that is not a draft fails with NOT_FOUND.
+	GetDraft(context.Context, *v1.GetDraftRequest) (*v1.GetDraftResponse, error)
+	// DeleteDraft deletes a draft here and on the server.
+	DeleteDraft(context.Context, *v1.DeleteDraftRequest) (*v1.DeleteDraftResponse, error)
 }
 
 // NewMailServiceClient constructs a client for the inbie.v1.MailService service. Multiple service
@@ -316,6 +352,15 @@ type MailServiceHandler interface {
 	// CancelSend takes a message out of the outbox before it leaves. It fails with
 	// FAILED_PRECONDITION once the message is being sent, and with NOT_FOUND after.
 	CancelSend(context.Context, *v1.CancelSendRequest) (*v1.CancelSendResponse, error)
+	// SaveDraft keeps a message being written in its account's Drafts mailbox, replacing
+	// the draft's earlier version. The Drafts view lists it at once; the server gets it
+	// once saves pause for a few seconds, so it can be called while the person types.
+	SaveDraft(context.Context, *v1.SaveDraftRequest) (*v1.SaveDraftResponse, error)
+	// GetDraft returns what can be edited of a draft, also one another app wrote. A
+	// message that is not a draft fails with NOT_FOUND.
+	GetDraft(context.Context, *v1.GetDraftRequest) (*v1.GetDraftResponse, error)
+	// DeleteDraft deletes a draft here and on the server.
+	DeleteDraft(context.Context, *v1.DeleteDraftRequest) (*v1.DeleteDraftResponse, error)
 }
 
 // RegisterMailServiceHandler registers svc as the inbie.v1.MailService implementation on server.
@@ -338,6 +383,9 @@ func RegisterMailServiceHandler(server *connect.Server, svc MailServiceHandler) 
 		connect.Method{Spec: mailServiceUndoSpec(), Handler: adapter.undo},
 		connect.Method{Spec: mailServiceSendSpec(), Handler: adapter.send},
 		connect.Method{Spec: mailServiceCancelSendSpec(), Handler: adapter.cancelSend},
+		connect.Method{Spec: mailServiceSaveDraftSpec(), Handler: adapter.saveDraft},
+		connect.Method{Spec: mailServiceGetDraftSpec(), Handler: adapter.getDraft},
+		connect.Method{Spec: mailServiceDeleteDraftSpec(), Handler: adapter.deleteDraft},
 	)
 }
 
@@ -422,6 +470,18 @@ func (UnimplementedMailServiceHandler) Send(context.Context, *v1.SendRequest) (*
 
 func (UnimplementedMailServiceHandler) CancelSend(context.Context, *v1.CancelSendRequest) (*v1.CancelSendResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.CancelSend is not implemented")
+}
+
+func (UnimplementedMailServiceHandler) SaveDraft(context.Context, *v1.SaveDraftRequest) (*v1.SaveDraftResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.SaveDraft is not implemented")
+}
+
+func (UnimplementedMailServiceHandler) GetDraft(context.Context, *v1.GetDraftRequest) (*v1.GetDraftResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.GetDraft is not implemented")
+}
+
+func (UnimplementedMailServiceHandler) DeleteDraft(context.Context, *v1.DeleteDraftRequest) (*v1.DeleteDraftResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.DeleteDraft is not implemented")
 }
 
 type mailServiceClient struct {
@@ -551,6 +611,30 @@ func (c *mailServiceClient) Send(ctx context.Context, req *v1.SendRequest) (*v1.
 func (c *mailServiceClient) CancelSend(ctx context.Context, req *v1.CancelSendRequest) (*v1.CancelSendResponse, error) {
 	var res v1.CancelSendResponse
 	if err := c.client.CallUnary(ctx, mailServiceCancelSendSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *mailServiceClient) SaveDraft(ctx context.Context, req *v1.SaveDraftRequest) (*v1.SaveDraftResponse, error) {
+	var res v1.SaveDraftResponse
+	if err := c.client.CallUnary(ctx, mailServiceSaveDraftSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *mailServiceClient) GetDraft(ctx context.Context, req *v1.GetDraftRequest) (*v1.GetDraftResponse, error) {
+	var res v1.GetDraftResponse
+	if err := c.client.CallUnary(ctx, mailServiceGetDraftSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *mailServiceClient) DeleteDraft(ctx context.Context, req *v1.DeleteDraftRequest) (*v1.DeleteDraftResponse, error) {
+	var res v1.DeleteDraftResponse
+	if err := c.client.CallUnary(ctx, mailServiceDeleteDraftSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -740,6 +824,42 @@ func (h mailServiceHandler) cancelSend(ctx context.Context, _ connect.Spec, stre
 		return err
 	}
 	res, err := h.svc.CancelSend(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h mailServiceHandler) saveDraft(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SaveDraftRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SaveDraft(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h mailServiceHandler) getDraft(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetDraftRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetDraft(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h mailServiceHandler) deleteDraft(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeleteDraftRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DeleteDraft(ctx, &req)
 	if err != nil {
 		return err
 	}

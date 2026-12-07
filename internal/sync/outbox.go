@@ -197,10 +197,12 @@ func (a *accountSync) fileSent(ctx context.Context, message domain.OutboxMessage
 	}
 	defer a.disconnect(ctx, client)
 
-	return client.AppendMessage(ctx, imap.AppendParams{
+	_, err = client.AppendMessage(ctx, imap.AppendParams{
 		Path:  path,
 		Raw:   message.Raw,
 		Flags: []goimap.Flag{goimap.FlagSeen},
 		Date:  time.Now(),
 	})
+
+	return err
 }

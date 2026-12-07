@@ -44,6 +44,7 @@ type AccountService interface {
 	RemoveAccount(ctx context.Context, id domain.AccountID) error
 	DiscoverServers(ctx context.Context, email string) (domain.MailServers, error)
 	UpdateAccountPassword(ctx context.Context, params account.UpdateAccountPasswordParams) (account.AccountWithStatus, error)
+	UpdateAccountSignature(ctx context.Context, params account.UpdateAccountSignatureParams) (account.AccountWithStatus, error)
 }
 
 // MailService lists, opens, searches and changes the mail.
@@ -65,6 +66,9 @@ type MailService interface {
 	Send(ctx context.Context, params mail.SendParams) (domain.OutboxMessage, error)
 	CancelSend(ctx context.Context, id domain.OutboxID) error
 	ListOutbox(ctx context.Context) ([]domain.OutboxMessage, error)
+	SaveDraft(ctx context.Context, params mail.SaveDraftParams) (mail.Draft, error)
+	GetDraft(ctx context.Context, id domain.MessageID) (mail.Draft, error)
+	DeleteDraft(ctx context.Context, id domain.MessageID) error
 }
 
 // SyncService reports how the sync of the accounts goes.

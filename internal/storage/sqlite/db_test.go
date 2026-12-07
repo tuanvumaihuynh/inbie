@@ -122,7 +122,7 @@ func TestMigrateFreshFile(t *testing.T) {
 	require.NoError(t, rows.Close())
 
 	require.Equal(t, []string{
-		"accounts", "goose_db_version", "locations", "mailboxes", "message_addresses", "message_attachments",
+		"accounts", "draft_removals", "drafts", "goose_db_version", "locations", "mailboxes", "message_addresses", "message_attachments",
 		"message_bodies", "message_gmail_labels", "message_label_roles", "messages", "messages_fts", "outbox",
 		"pending_changes", "threads",
 	}, tables)

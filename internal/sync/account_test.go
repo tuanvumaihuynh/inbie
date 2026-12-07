@@ -27,6 +27,8 @@ type fakeMessage struct {
 	flags   domain.MessageFlags
 	modSeq  uint64
 	subject string
+	// header is the Message-ID, without angle brackets.
+	header string
 }
 
 type fakeMailbox struct {
@@ -49,6 +51,9 @@ type fakeGmail struct {
 	// stores are the writes, as "mailbox [uids] flag=value" or "mailbox [uids] -> dest".
 	stores []string
 	woken  chan struct{}
+	// expungeErr is what an expunge returns; nil deletes the messages.
+	expungeErr error
+	expunges   int
 }
 
 func ptr[T any](v T) *T {
@@ -230,9 +235,10 @@ func (c *fakeClient) FetchHeaders(_ context.Context, uids []uint32) ([]imap.Mess
 			InternalDate: gmailReceived.Add(time.Duration(m.msgID) * time.Minute),
 			Size:         100,
 			Envelope: mime.Envelope{
-				Subject: m.subject,
-				From:    []mime.Address{{Name: "Lena", Email: "lena@nordicstudio.co"}},
-				To:      []mime.Address{{Email: "ana@gmail.com"}},
+				Subject:   m.subject,
+				From:      []mime.Address{{Name: "Lena", Email: "lena@nordicstudio.co"}},
+				To:        []mime.Address{{Email: "ana@gmail.com"}},
+				MessageID: m.header,
 			},
 			Structure: textPart,
 			Gmail:     &imap.GmailItems{MessageID: m.msgID, ThreadID: m.thrID, Labels: slices.Clone(m.labels)},
@@ -428,11 +434,53 @@ func (c *fakeClient) CreateMailbox(_ context.Context, path string) error {
 	return nil
 }
 
-func (c *fakeClient) AppendMessage(_ context.Context, params imap.AppendParams) error {
+func (c *fakeClient) AppendMessage(_ context.Context, params imap.AppendParams) (imap.AppendResult, error) {
 	c.g.mu.Lock()
 	defer c.g.mu.Unlock()
 
 	c.g.stores = append(c.g.stores, "append "+params.Path)
+	mb := c.g.mailbox(params.Path)
+	if mb == nil {
+		return imap.AppendResult{}, nil
+	}
+
+	header := ""
+	if _, rest, ok := strings.Cut(string(params.Raw), "Message-Id: <"); ok {
+		header, _, _ = strings.Cut(rest, ">")
+	}
+
+	c.g.modSeq++
+	mb.messages = append(mb.messages, &fakeMessage{uid: mb.uidNext, header: header, modSeq: c.g.modSeq})
+	mb.uidNext++
+
+	return imap.AppendResult{}, nil
+}
+
+// SearchMessageID finds the messages of the selected mailbox with the Message-ID.
+func (c *fakeClient) SearchMessageID(_ context.Context, messageID string) ([]uint32, error) {
+	c.g.mu.Lock()
+	defer c.g.mu.Unlock()
+
+	var uids []uint32
+	for _, m := range c.selected.messages {
+		if m.header == messageID {
+			uids = append(uids, m.uid)
+		}
+	}
+
+	return uids, nil
+}
+
+func (c *fakeClient) ExpungeMessages(_ context.Context, uids []uint32) error {
+	c.g.mu.Lock()
+	defer c.g.mu.Unlock()
+
+	c.g.expunges++
+	if c.g.expungeErr != nil {
+		return c.g.expungeErr
+	}
+
+	c.selected.messages = slices.DeleteFunc(c.selected.messages, func(m *fakeMessage) bool { return slices.Contains(uids, m.uid) })
 
 	return nil
 }

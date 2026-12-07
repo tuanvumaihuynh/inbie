@@ -60,7 +60,7 @@ func (q *Queries) AccountDelete(ctx context.Context, db DBTX, id int64) (int64, 
 }
 
 const accountGetByID = `-- name: AccountGetByID :one
-SELECT id, email, imap_host, imap_port, imap_security, username, created_at, smtp_host, smtp_port, smtp_security
+SELECT id, email, imap_host, imap_port, imap_security, username, created_at, smtp_host, smtp_port, smtp_security, signature
 FROM accounts
 WHERE id = ?1
 `
@@ -79,12 +79,13 @@ func (q *Queries) AccountGetByID(ctx context.Context, db DBTX, id int64) (Accoun
 		&i.SmtpHost,
 		&i.SmtpPort,
 		&i.SmtpSecurity,
+		&i.Signature,
 	)
 	return i, err
 }
 
 const accountList = `-- name: AccountList :many
-SELECT id, email, imap_host, imap_port, imap_security, username, created_at, smtp_host, smtp_port, smtp_security
+SELECT id, email, imap_host, imap_port, imap_security, username, created_at, smtp_host, smtp_port, smtp_security, signature
 FROM accounts
 ORDER BY email
 `
@@ -109,6 +110,7 @@ func (q *Queries) AccountList(ctx context.Context, db DBTX) ([]Account, error) {
 			&i.SmtpHost,
 			&i.SmtpPort,
 			&i.SmtpSecurity,
+			&i.Signature,
 		); err != nil {
 			return nil, err
 		}
@@ -121,4 +123,23 @@ func (q *Queries) AccountList(ctx context.Context, db DBTX) ([]Account, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const accountUpdateSignature = `-- name: AccountUpdateSignature :execrows
+UPDATE accounts
+SET signature = ?1
+WHERE id = ?2
+`
+
+type AccountUpdateSignatureParams struct {
+	Signature string
+	ID        int64
+}
+
+func (q *Queries) AccountUpdateSignature(ctx context.Context, db DBTX, arg AccountUpdateSignatureParams) (int64, error) {
+	result, err := db.ExecContext(ctx, accountUpdateSignature, arg.Signature, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

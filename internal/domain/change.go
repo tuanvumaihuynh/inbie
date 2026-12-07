@@ -34,7 +34,8 @@ type PendingChange struct {
 }
 
 // PlaceholderUID is the UID a moved message has locally until the server names its new
-// one. It is negative, so it never matches a server's UID.
+// one. It is negative, so it never matches a server's UID, and above
+// DraftPlaceholderMax, so it never matches a draft's placeholder.
 func (c PendingChange) PlaceholderUID() int64 {
 	return -c.ID
 }

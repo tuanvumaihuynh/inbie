@@ -196,6 +196,9 @@ public nonisolated struct Inbie_V1_Account: Sendable {
   /// What went wrong, in words for people; empty while the sync goes well.
   public var statusMessage: String = String()
 
+  /// Plain text the app puts below a new message's body; the core never adds it.
+  public var signature: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -479,6 +482,41 @@ public nonisolated struct Inbie_V1_UpdateAccountPasswordResponse: Sendable {
   fileprivate var _account: Inbie_V1_Account? = nil
 }
 
+public nonisolated struct Inbie_V1_UpdateAccountSignatureRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var id: String = String()
+
+  public var signature: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Inbie_V1_UpdateAccountSignatureResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var account: Inbie_V1_Account {
+    get {_account ?? Inbie_V1_Account()}
+    set {_account = newValue}
+  }
+  /// Returns true if `account` has been explicitly set.
+  public var hasAccount: Bool {self._account != nil}
+  /// Clears the value of `account`. Subsequent reads from it will return its default value.
+  public mutating func clearAccount() {self._account = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _account: Inbie_V1_Account? = nil
+}
+
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
 
 fileprivate nonisolated let _protobuf_package = "inbie.v1"
@@ -497,7 +535,7 @@ nonisolated extension Inbie_V1_AccountStatus: SwiftProtobuf._ProtoNameProviding 
 
 nonisolated extension Inbie_V1_Account: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Account"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}email\0\u{3}imap_host\0\u{3}imap_port\0\u{3}imap_security\0\u{1}username\0\u{3}created_at\0\u{3}smtp_host\0\u{3}smtp_port\0\u{3}smtp_security\0\u{1}status\0\u{3}status_message\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}email\0\u{3}imap_host\0\u{3}imap_port\0\u{3}imap_security\0\u{1}username\0\u{3}created_at\0\u{3}smtp_host\0\u{3}smtp_port\0\u{3}smtp_security\0\u{1}status\0\u{3}status_message\0\u{1}signature\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -517,6 +555,7 @@ nonisolated extension Inbie_V1_Account: SwiftProtobuf.Message, SwiftProtobuf._Me
       case 10: try { try decoder.decodeSingularEnumField(value: &self.smtpSecurity) }()
       case 11: try { try decoder.decodeSingularEnumField(value: &self.status) }()
       case 12: try { try decoder.decodeSingularStringField(value: &self.statusMessage) }()
+      case 13: try { try decoder.decodeSingularStringField(value: &self.signature) }()
       default: break
       }
     }
@@ -563,6 +602,9 @@ nonisolated extension Inbie_V1_Account: SwiftProtobuf.Message, SwiftProtobuf._Me
     if !self.statusMessage.isEmpty {
       try visitor.visitSingularStringField(value: self.statusMessage, fieldNumber: 12)
     }
+    if !self.signature.isEmpty {
+      try visitor.visitSingularStringField(value: self.signature, fieldNumber: 13)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -579,6 +621,7 @@ nonisolated extension Inbie_V1_Account: SwiftProtobuf.Message, SwiftProtobuf._Me
     if lhs.smtpSecurity != rhs.smtpSecurity {return false}
     if lhs.status != rhs.status {return false}
     if lhs.statusMessage != rhs.statusMessage {return false}
+    if lhs.signature != rhs.signature {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -957,6 +1000,75 @@ nonisolated extension Inbie_V1_UpdateAccountPasswordResponse: SwiftProtobuf.Mess
   }
 
   public static func ==(lhs: Inbie_V1_UpdateAccountPasswordResponse, rhs: Inbie_V1_UpdateAccountPasswordResponse) -> Bool {
+    if lhs._account != rhs._account {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_UpdateAccountSignatureRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".UpdateAccountSignatureRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}signature\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.signature) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    }
+    if !self.signature.isEmpty {
+      try visitor.visitSingularStringField(value: self.signature, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_UpdateAccountSignatureRequest, rhs: Inbie_V1_UpdateAccountSignatureRequest) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.signature != rhs.signature {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_UpdateAccountSignatureResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".UpdateAccountSignatureResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}account\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._account) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._account {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_UpdateAccountSignatureResponse, rhs: Inbie_V1_UpdateAccountSignatureResponse) -> Bool {
     if lhs._account != rhs._account {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true

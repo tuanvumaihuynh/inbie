@@ -100,6 +100,10 @@ type MessageStore interface {
 	ListThreadMessagesWithoutBody(ctx context.Context, threadID domain.ThreadID) ([]domain.Location, error)
 	ListLocationsWithoutBodyByUIDs(ctx context.Context, mailboxID domain.MailboxID, uids []int64) ([]domain.Location, error)
 	ListThreadIDsByMessageIDs(ctx context.Context, ids []domain.MessageID) ([]domain.ThreadID, error)
+	ListDraftUploads(ctx context.Context, accountID domain.AccountID, savedBefore time.Time) ([]domain.DraftUpload, error)
+	CompleteDraftUpload(ctx context.Context, uploaded domain.DraftUploaded) ([]domain.ThreadID, error)
+	ListDraftRemovals(ctx context.Context, accountID domain.AccountID) ([]domain.DraftRemoval, error)
+	DeleteDraftRemoval(ctx context.Context, id int64) error
 	ListPendingChanges(ctx context.Context, accountID domain.AccountID) ([]domain.PendingChange, error)
 	ListMessageLocations(ctx context.Context, id domain.MessageID) ([]domain.Location, error)
 	ListPendingMoveUIDs(ctx context.Context, mailboxID domain.MailboxID) ([]int64, error)
@@ -153,7 +157,9 @@ type IMAPClient interface {
 	StoreGmailLabel(ctx context.Context, params imap.StoreGmailLabelParams) error
 	MoveMessages(ctx context.Context, uids []uint32, dest string) (imap.MoveResult, error)
 	CreateMailbox(ctx context.Context, path string) error
-	AppendMessage(ctx context.Context, params imap.AppendParams) error
+	AppendMessage(ctx context.Context, params imap.AppendParams) (imap.AppendResult, error)
+	SearchMessageID(ctx context.Context, messageID string) ([]uint32, error)
+	ExpungeMessages(ctx context.Context, uids []uint32) error
 	Logout(ctx context.Context) error
 	Close() error
 }
@@ -209,10 +215,16 @@ type Service struct {
 	// attachmentFetches holds a value for each attachment being fetched.
 	attachmentFetches chan struct{}
 
+	// draftUploadDelay is how long a draft waits after its last save before it goes to
+	// the server.
+	draftUploadDelay time.Duration
+
 	mu            sync.Mutex
 	running       map[domain.AccountID]*accountSync
 	statuses      map[domain.AccountID]*accountStatus
 	subscriptions map[*Subscription]struct{}
+	// draftTimers wake an account's loop once its drafts' saves pause.
+	draftTimers map[domain.AccountID]*time.Timer
 	// cancelSearch stops the server search that runs, nil when none was started.
 	cancelSearch context.CancelFunc
 }
@@ -248,6 +260,8 @@ func New(
 		attachments:  attachmentCache{dir: cfg.AttachmentDir, logger: logger},
 
 		attachmentFetches: make(chan struct{}, attachmentFetches),
+		draftUploadDelay:  draftUploadDelay,
+		draftTimers:       map[domain.AccountID]*time.Timer{},
 		running:           map[domain.AccountID]*accountSync{},
 		statuses:          map[domain.AccountID]*accountStatus{},
 		subscriptions:     map[*Subscription]struct{}{},

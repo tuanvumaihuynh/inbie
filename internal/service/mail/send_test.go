@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tuanvumaihuynh/inbie/internal/apperr"
 	"github.com/tuanvumaihuynh/inbie/internal/config"
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/service/mail"
@@ -506,4 +509,202 @@ func TestCancelSend(t *testing.T) {
 	f.outbox.deleteErr = domain.ErrOutboxMessageNotFound
 	require.ErrorIs(t, f.service.CancelSend(t.Context(), 4), mail.ErrOutboxMessageNotFound)
 	assert.Equal(t, 1, f.sync.outboxPublished)
+}
+
+func (f *sendMessages) GetAttachment(_ context.Context, messageID domain.MessageID, part string) (domain.Attachment, error) {
+	for _, a := range f.bodies[messageID].Attachments {
+		if a.Part == part {
+			return a, nil
+		}
+	}
+
+	return domain.Attachment{}, domain.ErrAttachmentNotFound
+}
+
+type sentFile struct {
+	name, mimeType string
+	data           []byte
+}
+
+// attachmentsOf returns the files a sent message carries, after its text.
+func attachmentsOf(t *testing.T, raw []byte) []sentFile {
+	t.Helper()
+
+	r, err := gomail.CreateReader(bytes.NewReader(raw))
+	require.NoError(t, err)
+
+	var files []sentFile
+	for {
+		part, err := r.NextPart()
+		if errors.Is(err, io.EOF) {
+			return files
+		}
+		require.NoError(t, err)
+
+		h, ok := part.Header.(*gomail.AttachmentHeader)
+		if !ok {
+			continue
+		}
+
+		name, err := h.Filename()
+		require.NoError(t, err)
+		mimeType, _, err := h.ContentType()
+		require.NoError(t, err)
+		data, err := io.ReadAll(part.Body)
+		require.NoError(t, err)
+		files = append(files, sentFile{name: name, mimeType: mimeType, data: data})
+	}
+}
+
+func writeFile(t *testing.T, name string, data []byte) string {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), name)
+	require.NoError(t, os.WriteFile(path, data, 0o600))
+
+	return path
+}
+
+func TestSendAttachments(t *testing.T) {
+	f := newSendFixture()
+	pdf := bytes.Repeat([]byte{0x25, 0x50, 0x44, 0x46, 0}, 1000)
+	report := writeFile(t, "report.pdf", pdf)
+	notes := writeFile(t, "notes", []byte("raw notes"))
+
+	message, err := f.service.Send(t.Context(), mail.SendParams{
+		Kind: mail.SendKindNew,
+		From: "ana@stint.dev",
+		To:   []domain.Address{{Email: "bo@stint.dev"}},
+		Body: "Two files.",
+		Attachments: []mail.OutgoingAttachment{
+			{Path: report},
+			{Path: notes, Name: "Ghi chú.txt"},
+		},
+	})
+	require.NoError(t, err)
+
+	m := parse(t, message.Raw)
+	assert.Equal(t, "Two files.", m.body)
+	contentType, _, err := m.header.ContentType()
+	require.NoError(t, err)
+	assert.Equal(t, "multipart/mixed", contentType)
+	assert.Equal(t, []sentFile{
+		{name: "report.pdf", mimeType: "application/pdf", data: pdf},
+		{name: "Ghi chú.txt", mimeType: "text/plain", data: []byte("raw notes")},
+	}, attachmentsOf(t, message.Raw))
+}
+
+func TestSendRefusesLargeOrMissingAttachments(t *testing.T) {
+	f := newSendFixture()
+	big := writeFile(t, "big.bin", make([]byte, 15<<20))
+	bigger := writeFile(t, "bigger.bin", make([]byte, 11<<20))
+	t.Chdir(filepath.Dir(writeFile(t, "notes.txt", []byte("notes"))))
+
+	for _, tt := range []struct {
+		name        string
+		attachments []mail.OutgoingAttachment
+		kind        apperr.Kind
+	}{
+		{"over 25 MB in all", []mail.OutgoingAttachment{{Path: big}, {Path: bigger}}, apperr.KindInvalid},
+		{"missing file", []mail.OutgoingAttachment{{Path: filepath.Join(t.TempDir(), "gone.pdf")}}, apperr.KindInvalid},
+		{"a folder", []mail.OutgoingAttachment{{Path: t.TempDir()}}, apperr.KindInvalid},
+		{"a relative path", []mail.OutgoingAttachment{{Path: "notes.txt"}}, apperr.KindInvalid},
+		{"no source", []mail.OutgoingAttachment{{Name: "x.pdf"}}, apperr.KindInvalid},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := f.service.Send(t.Context(), mail.SendParams{
+				Kind:        mail.SendKindNew,
+				From:        "ana@stint.dev",
+				To:          []domain.Address{{Email: "bo@stint.dev"}},
+				Attachments: tt.attachments,
+			})
+			appErr, ok := errors.AsType[*apperr.Error](err)
+			require.True(t, ok, "%v", err)
+			assert.Equal(t, tt.kind, appErr.Kind)
+		})
+	}
+
+	_, err := f.service.Send(t.Context(), mail.SendParams{
+		Kind:        mail.SendKindNew,
+		From:        "ana@stint.dev",
+		To:          []domain.Address{{Email: "bo@stint.dev"}},
+		Attachments: []mail.OutgoingAttachment{{Path: big}, {Path: bigger}},
+	})
+	require.ErrorIs(t, err, mail.ErrAttachmentsTooLarge)
+	assert.Empty(t, f.outbox.created)
+}
+
+// earlierWithFiles gives the earlier message a file and an inline image, both in the
+// attachment cache.
+func (f *sendFixture) earlierWithFiles(t *testing.T) domain.MessageID {
+	t.Helper()
+
+	id := f.earlier("ana@stint.dev")
+	m := f.messages.messages[id]
+	m.HasAttachments = true
+	f.messages.messages[id] = m
+
+	logo := "logo@stint.dev"
+	body := f.messages.bodies[id]
+	body.Attachments = []domain.Attachment{
+		{MessageID: id, Part: "2", Name: "menu.pdf", MIMEType: "application/pdf", Size: 4},
+		{MessageID: id, Part: "3", Name: "logo.png", MIMEType: "image/png", Size: 3, ContentID: &logo, Inline: true},
+	}
+	f.messages.bodies[id] = body
+
+	f.sync.attachmentDir = t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(f.sync.attachmentDir, "2"), []byte("menu"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(f.sync.attachmentDir, "3"), []byte("png"), 0o600))
+
+	return id
+}
+
+func TestSendForwardCarriesTheAttachments(t *testing.T) {
+	f := newSendFixture()
+	id := f.earlierWithFiles(t)
+	extra := writeFile(t, "extra.txt", []byte("more"))
+
+	message, err := f.service.Send(t.Context(), mail.SendParams{
+		Kind:        mail.SendKindForward,
+		MessageID:   &id,
+		From:        "ana@stint.dev",
+		To:          []domain.Address{{Email: "dee@stint.dev"}},
+		Body:        "See below.",
+		Attachments: []mail.OutgoingAttachment{{Path: extra}},
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, []sentFile{
+		{name: "extra.txt", mimeType: "text/plain", data: []byte("more")},
+		{name: "menu.pdf", mimeType: "application/pdf", data: []byte("menu")},
+	}, attachmentsOf(t, message.Raw), "the inline image stays behind")
+}
+
+func TestSendReplyCarriesNoAttachments(t *testing.T) {
+	f := newSendFixture()
+	id := f.earlierWithFiles(t)
+
+	message, err := f.service.Send(t.Context(), mail.SendParams{
+		Kind:      mail.SendKindReply,
+		MessageID: &id,
+		From:      "ana@stint.dev",
+		To:        []domain.Address{{Email: "bo@stint.dev"}},
+		Body:      "Yes.",
+	})
+	require.NoError(t, err)
+	assert.Empty(t, attachmentsOf(t, message.Raw))
+}
+
+func TestSendForwardWaitsForAttachmentsNotDownloaded(t *testing.T) {
+	f := newSendFixture()
+	id := f.earlierWithFiles(t)
+	delete(f.messages.bodies, id)
+
+	_, err := f.service.Send(t.Context(), mail.SendParams{
+		Kind:      mail.SendKindForward,
+		MessageID: &id,
+		From:      "ana@stint.dev",
+		To:        []domain.Address{{Email: "dee@stint.dev"}},
+	})
+	require.ErrorIs(t, err, mail.ErrForwardedNotFetched)
 }
