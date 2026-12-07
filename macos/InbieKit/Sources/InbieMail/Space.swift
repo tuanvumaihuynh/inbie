@@ -21,4 +21,14 @@ public struct Space: Sendable, Hashable, Identifiable {
         }
         return first(wildcard: false) ?? first(wildcard: true)
     }
+
+    /// The Space that lists the address, or the pattern, as a route of its own, other than the one
+    /// with `excluded`'s ID. The core refuses a route two Spaces list; an address another Space only
+    /// covers with a `*@domain` route stays free, as an exact route wins over the pattern.
+    public static func listing(_ pattern: String, among spaces: [Space], except excluded: Space.ID? = nil) -> Space? {
+        spaces.first { space in
+            space.id != excluded
+                && space.routes.contains { $0.pattern.caseInsensitiveCompare(pattern) == .orderedSame }
+        }
+    }
 }

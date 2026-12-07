@@ -60,7 +60,7 @@ struct ComposeHeader: View {
                 )
                 Text(lock.wrappedValue.isUnlocked ? "Alias unlocked" : "Locked to receiving alias")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.tertiary)
             }
             .padding(.vertical, 4)
         } else {

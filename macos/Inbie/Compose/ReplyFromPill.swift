@@ -9,7 +9,7 @@ struct ReplyFromPill: View {
     let spaces: [Space]
     let accountAddresses: Set<String>
 
-    private static let height: CGFloat = 24
+    private static let height: CGFloat = 22
 
     var body: some View {
         if lock.isUnlocked {
@@ -45,8 +45,10 @@ struct ReplyFromPill: View {
                     systemImage: "lock.fill"
                 )
                 .labelStyle(.titleAndIcon)
-                .fontWeight(.medium)
+                .font(.subheadline.weight(.medium))
+                .imageScale(.small)
                 .lineLimit(1)
+                .truncationMode(.middle)
                 .padding(.horizontal, 10)
                 .frame(height: Self.height)
                 .background(.tint.quaternary, in: .capsule)

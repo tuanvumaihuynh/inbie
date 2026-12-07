@@ -5,12 +5,13 @@ import (
 	"fmt"
 )
 
-// The outcomes a keychain call reports.
+// The outcomes a keychain call reports. ErrRefused covers every way the person or macOS
+// keeps the item closed: a denied or cancelled prompt, or a prompt that cannot be shown.
 var (
 	ErrNotFound              = errors.New("keychain item not found")
 	ErrMissingEntitlement    = errors.New("the data protection keychain needs a signed build with a keychain access group")
-	ErrInteractionNotAllowed = errors.New("the keychain is locked or needs a prompt that is not allowed")
-	ErrAuthFailed            = errors.New("the keychain refused access")
+	ErrRefused               = errors.New("the keychain refused access")
+	ErrInteractionNotAllowed = fmt.Errorf("%w: it is locked or needs a prompt that is not allowed", ErrRefused)
 	ErrUnsupported           = errors.New("the keychain is only available on macOS")
 
 	errDuplicateItem = errors.New("keychain item already exists")
@@ -55,7 +56,7 @@ func statusError(status int32) error {
 	case statusInteractionNotAllowed:
 		return ErrInteractionNotAllowed
 	case statusAuthFailed, statusUserCanceled:
-		return ErrAuthFailed
+		return ErrRefused
 	default:
 		return &StatusError{Status: status}
 	}

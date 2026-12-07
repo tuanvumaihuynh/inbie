@@ -29,6 +29,10 @@ const archiveMailboxName = "Archive"
 // logoutTimeout limits how long a polite logout may take.
 const logoutTimeout = 10 * time.Second
 
+// errPasswordRefused is a password read skipped because the keychain refused the last
+// one.
+var errPasswordRefused = fmt.Errorf("read password: skipped until a restart: %w", keychain.ErrRefused)
+
 // pauseError stops an account's sync until the person changes something on the server.
 type pauseError struct {
 	reason string
@@ -133,14 +137,15 @@ func (a *accountSync) runHeaders(ctx context.Context) {
 			continue
 		}
 
-		wait := delay
+		// A refused keychain waits for a restart: asking again shows the prompt again.
+		var retry <-chan time.Time
 		if pause, ok := errors.AsType[*pauseError](err); ok {
 			a.s.updateStatus(a.account.ID, func(st *accountStatus) {
 				st.connected = false
 				st.paused = pause.reason
 			})
 			a.logger.WarnContext(ctx, "account sync paused", slog.String("reason", pause.reason))
-			wait = a.s.cfg.MaxRetryDelay
+			retry = time.After(a.s.cfg.MaxRetryDelay)
 		} else {
 			problem, authFailed := a.describeError(err)
 			a.s.updateStatus(a.account.ID, func(st *accountStatus) {
@@ -151,16 +156,22 @@ func (a *accountSync) runHeaders(ctx context.Context) {
 				st.authFailed = authFailed
 			})
 
-			if authFailed {
-				wait = a.s.cfg.MaxRetryDelay
+			if errors.Is(err, keychain.ErrRefused) {
+				a.logger.WarnContext(ctx, "account sync failed, waiting for a restart", slog.Any("error", err))
 			} else {
-				delay = min(delay*2, a.s.cfg.MaxRetryDelay)
-			}
+				wait := delay
+				if authFailed {
+					wait = a.s.cfg.MaxRetryDelay
+				} else {
+					delay = min(delay*2, a.s.cfg.MaxRetryDelay)
+				}
 
-			a.logger.WarnContext(ctx, "account sync failed",
-				slog.Any("error", err),
-				slog.Duration("retry_in", wait),
-			)
+				a.logger.WarnContext(ctx, "account sync failed",
+					slog.Any("error", err),
+					slog.Duration("retry_in", wait),
+				)
+				retry = time.After(wait)
+			}
 		}
 
 		select {
@@ -168,16 +179,20 @@ func (a *accountSync) runHeaders(ctx context.Context) {
 			return
 		case <-a.restartWanted:
 			delay = a.s.cfg.MinRetryDelay
-		case <-time.After(wait):
+		case <-retry:
 		}
 	}
 }
 
 // describeError says in plain words why the header loop failed, and whether the server
-// refused the password or the keychain has none.
+// refused the password or the keychain has none or refused it.
 func (a *accountSync) describeError(err error) (string, bool) {
 	if errors.Is(err, keychain.ErrNotFound) {
 		return "Inbie has no password for this account. Sign in again.", true
+	}
+
+	if errors.Is(err, keychain.ErrRefused) {
+		return "macOS did not let Inbie read this account's password from the keychain. Enter the password again.", true
 	}
 
 	failure, ok := account.DescribeLoginError(err, a.account.Provider(), a.account.IMAPHost)
@@ -331,10 +346,34 @@ func (a *accountSync) idleMailbox(mailboxes []*domain.Mailbox) *domain.Mailbox {
 	return nil
 }
 
-func (a *accountSync) connect(ctx context.Context) (IMAPClient, error) {
+// readPassword reads the account's password. After the keychain refused it, it returns
+// errPasswordRefused without asking again until the account restarts: each read may show
+// a prompt.
+func (a *accountSync) readPassword() (string, error) {
+	read := a.s.passwordRead(a.account.ID)
+	read.mu.Lock()
+	defer read.mu.Unlock()
+
+	if read.refused.Load() {
+		return "", errPasswordRefused
+	}
+
 	password, err := a.s.keychain.ReadPassword(account.KeychainAccount(a.account.ID))
 	if err != nil {
-		return nil, fmt.Errorf("read password: %w", err)
+		if errors.Is(err, keychain.ErrRefused) {
+			read.refused.Store(true)
+		}
+
+		return "", fmt.Errorf("read password: %w", err)
+	}
+
+	return password, nil
+}
+
+func (a *accountSync) connect(ctx context.Context) (IMAPClient, error) {
+	password, err := a.readPassword()
+	if err != nil {
+		return nil, err
 	}
 
 	client, err := a.s.dialer.Dial(ctx, imap.Server{

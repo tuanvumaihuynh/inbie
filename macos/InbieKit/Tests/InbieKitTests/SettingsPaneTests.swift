@@ -13,6 +13,8 @@ struct SettingsPaneTests {
         ("inbie core", [.core]),
         ("status", [.core, .accounts]),
         ("outgoing", [.accounts]),
+        ("wildcard", [.spaces]),
+        ("new space", [.spaces]),
         ("signature", []),
     ])
     func searchFindsPanesByTitleAndRowLabels(search: String, expected: [SettingsPane]) {
@@ -21,6 +23,6 @@ struct SettingsPaneTests {
 
     @Test
     func groupsListEveryPaneButTheCore() {
-        #expect(SettingsPane.groups.flatMap(\.self) == [.accounts, .reading])
+        #expect(SettingsPane.groups.flatMap(\.self) == [.accounts, .spaces, .reading])
     }
 }

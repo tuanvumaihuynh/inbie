@@ -11,7 +11,6 @@ import (
 
 	"github.com/tuanvumaihuynh/inbie/internal/domain"
 	"github.com/tuanvumaihuynh/inbie/internal/imap"
-	"github.com/tuanvumaihuynh/inbie/internal/service/account"
 	"github.com/tuanvumaihuynh/inbie/internal/smtp"
 )
 
@@ -150,9 +149,9 @@ func (a *accountSync) deliver(ctx context.Context, message domain.OutboxMessage)
 		return errNoSMTPServer
 	}
 
-	password, err := a.s.keychain.ReadPassword(account.KeychainAccount(a.account.ID))
+	password, err := a.readPassword()
 	if err != nil {
-		return fmt.Errorf("read password: %w", err)
+		return err
 	}
 
 	return a.s.smtpSender.Send(ctx, smtp.SendParams{

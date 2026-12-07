@@ -10,4 +10,9 @@ public struct NewSpace: Sendable, Hashable {
         self.symbol = symbol
         self.routes = routes
     }
+
+    /// Create Space waits for a name and at least one route.
+    public var isReady: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !routes.isEmpty
+    }
 }

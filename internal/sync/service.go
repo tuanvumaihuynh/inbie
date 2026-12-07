@@ -39,7 +39,7 @@ type Config struct {
 	BodyLimit int64
 	// MinRetryDelay and MaxRetryDelay bound the wait before connecting again after an
 	// error; the wait doubles after each failure. A refused login or a paused account
-	// waits MaxRetryDelay.
+	// waits MaxRetryDelay, and a refused keychain waits for RestartAccount.
 	MinRetryDelay time.Duration
 	MaxRetryDelay time.Duration
 	// AttachmentDir keeps the attachments fetched from the servers. It has no key: main
@@ -222,6 +222,7 @@ type Service struct {
 	mu            sync.Mutex
 	running       map[domain.AccountID]*accountSync
 	statuses      map[domain.AccountID]*accountStatus
+	passwordReads map[domain.AccountID]*passwordRead
 	subscriptions map[*Subscription]struct{}
 	// draftTimers wake an account's loop once its drafts' saves pause.
 	draftTimers map[domain.AccountID]*time.Timer
@@ -264,6 +265,7 @@ func New(
 		draftTimers:       map[domain.AccountID]*time.Timer{},
 		running:           map[domain.AccountID]*accountSync{},
 		statuses:          map[domain.AccountID]*accountStatus{},
+		passwordReads:     map[domain.AccountID]*passwordRead{},
 		subscriptions:     map[*Subscription]struct{}{},
 	}
 }
@@ -444,6 +446,7 @@ func (s *Service) startAndStopAccounts(ctx context.Context, wg *sync.WaitGroup) 
 		a.cancel()
 		delete(s.running, id)
 		delete(s.statuses, id)
+		delete(s.passwordReads, id)
 		s.logger.InfoContext(ctx, "account sync stopped", slog.Int64("account_id", int64(id)))
 	}
 
@@ -619,17 +622,25 @@ func (s *Service) AccountStatus(id domain.AccountID) domain.AccountStatus {
 }
 
 // RestartAccount connects the sync of the account with id again now, with the password
-// the keychain holds, instead of after the wait that follows a failure. A sync that is
+// the keychain holds, instead of after the wait that follows a failure, and lets it read
+// the keychain again after a refusal. A sync that is
 // connected keeps its connection. It never blocks.
 func (s *Service) RestartAccount(id domain.AccountID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if read, ok := s.passwordReads[id]; ok {
+		read.refused.Store(false)
+	}
 
 	a, ok := s.running[id]
 	if !ok {
 		return
 	}
 
+	// A connected header loop keeps its connection, but the body and outbox loops may
+	// wait on a refused keychain.
+	a.restart()
 	if st, ok := s.statuses[id]; ok && st.connected {
 		return
 	}
@@ -640,7 +651,26 @@ func (s *Service) RestartAccount(id domain.AccountID) {
 		st.authFailed = false
 		st.paused = ""
 	})
-	a.restart()
+}
+
+// passwordRead serializes an account's keychain reads, so its loops never show two
+// prompts at once, and remembers a refusal, so none asks again before a restart.
+type passwordRead struct {
+	mu      sync.Mutex
+	refused atomic.Bool
+}
+
+func (s *Service) passwordRead(id domain.AccountID) *passwordRead {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	read, ok := s.passwordReads[id]
+	if !ok {
+		read = &passwordRead{}
+		s.passwordReads[id] = read
+	}
+
+	return read
 }
 
 // ChangesQueued tells the loop of each account that local writes wait for its server,

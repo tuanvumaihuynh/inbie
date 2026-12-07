@@ -300,7 +300,7 @@ func TestAddAccountRollsBackWhenTheKeychainFails(t *testing.T) {
 
 func TestAddAccountReportsAFailedRollBack(t *testing.T) {
 	f := newFixture()
-	f.keychain.writeErr = keychain.ErrAuthFailed
+	f.keychain.writeErr = keychain.ErrRefused
 	f.store.deleteErr = errors.New("disk I/O error")
 
 	_, err := f.service.AddAccount(t.Context(), AddAccountParams{Email: "ana@gmail.com", Password: "app-password"})
