@@ -100,7 +100,7 @@ func TestOutboxSendsAndFilesInSent(t *testing.T) {
 	})
 	appendMessages(t, h.server, "INBOX", 0, 1)
 
-	service, _ := h.start(t, t.Context(), testConfig(), h.messages)
+	service, _ := h.start(t, t.Context(), testConfig(t), h.messages)
 	sub := service.Subscribe(t.Context())
 	waitForPhase(t, sub, sync.PhaseIdle)
 
@@ -152,7 +152,7 @@ func TestOutboxRecordsFailures(t *testing.T) {
 		&smtp.RefusedError{Code: 550, Text: "5.1.1 No such user"},
 	}
 
-	service, _ := h.start(t, t.Context(), testConfig(), h.messages)
+	service, _ := h.start(t, t.Context(), testConfig(t), h.messages)
 	sub := service.Subscribe(t.Context())
 	waitForPhase(t, sub, sync.PhaseIdle)
 
@@ -197,7 +197,7 @@ func TestOutboxFailsInterruptedSends(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, id, claimed.ID)
 
-	service, _ := h.start(t, t.Context(), testConfig(), h.messages)
+	service, _ := h.start(t, t.Context(), testConfig(t), h.messages)
 	sub := service.Subscribe(t.Context())
 	waitForPhase(t, sub, sync.PhaseIdle)
 
@@ -224,7 +224,7 @@ func TestGmailOutboxLeavesSentToGmail(t *testing.T) {
 	require.NoError(t, err)
 	h.keychain.set(h.account.ID, "pass")
 
-	service, _ := h.start(t, t.Context(), testConfig(), h.messages)
+	service, _ := h.start(t, t.Context(), testConfig(t), h.messages)
 	sub := service.Subscribe(t.Context())
 	waitForPhase(t, sub, sync.PhaseIdle)
 

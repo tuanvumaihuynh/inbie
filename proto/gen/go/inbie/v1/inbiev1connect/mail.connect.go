@@ -36,6 +36,10 @@ const (
 	// MailServiceListReceivedAddressesProcedure is the procedure name of the MailService's
 	// ListReceivedAddresses RPC.
 	MailServiceListReceivedAddressesProcedure = "/inbie.v1.MailService/ListReceivedAddresses"
+	// MailServiceListMailboxesProcedure is the procedure name of the MailService's ListMailboxes RPC.
+	MailServiceListMailboxesProcedure = "/inbie.v1.MailService/ListMailboxes"
+	// MailServiceGetAttachmentProcedure is the procedure name of the MailService's GetAttachment RPC.
+	MailServiceGetAttachmentProcedure = "/inbie.v1.MailService/GetAttachment"
 	// MailServiceSetSeenProcedure is the procedure name of the MailService's SetSeen RPC.
 	MailServiceSetSeenProcedure = "/inbie.v1.MailService/SetSeen"
 	// MailServiceSetFlaggedProcedure is the procedure name of the MailService's SetFlagged RPC.
@@ -44,6 +48,10 @@ const (
 	MailServiceArchiveProcedure = "/inbie.v1.MailService/Archive"
 	// MailServiceDeleteProcedure is the procedure name of the MailService's Delete RPC.
 	MailServiceDeleteProcedure = "/inbie.v1.MailService/Delete"
+	// MailServiceMoveProcedure is the procedure name of the MailService's Move RPC.
+	MailServiceMoveProcedure = "/inbie.v1.MailService/Move"
+	// MailServiceSetJunkProcedure is the procedure name of the MailService's SetJunk RPC.
+	MailServiceSetJunkProcedure = "/inbie.v1.MailService/SetJunk"
 	// MailServiceUndoProcedure is the procedure name of the MailService's Undo RPC.
 	MailServiceUndoProcedure = "/inbie.v1.MailService/Undo"
 	// MailServiceSendProcedure is the procedure name of the MailService's Send RPC.
@@ -88,6 +96,20 @@ var (
 			Procedure:  MailServiceListReceivedAddressesProcedure,
 		}
 	})
+	mailServiceListMailboxesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_inbie_v1_mail_proto.Services().ByName("MailService").Methods().ByName("ListMailboxes"),
+			Procedure:  MailServiceListMailboxesProcedure,
+		}
+	})
+	mailServiceGetAttachmentSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeServer,
+			Schema:     v1.File_inbie_v1_mail_proto.Services().ByName("MailService").Methods().ByName("GetAttachment"),
+			Procedure:  MailServiceGetAttachmentProcedure,
+		}
+	})
 	mailServiceSetSeenSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -114,6 +136,20 @@ var (
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_inbie_v1_mail_proto.Services().ByName("MailService").Methods().ByName("Delete"),
 			Procedure:  MailServiceDeleteProcedure,
+		}
+	})
+	mailServiceMoveSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_inbie_v1_mail_proto.Services().ByName("MailService").Methods().ByName("Move"),
+			Procedure:  MailServiceMoveProcedure,
+		}
+	})
+	mailServiceSetJunkSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_inbie_v1_mail_proto.Services().ByName("MailService").Methods().ByName("SetJunk"),
+			Procedure:  MailServiceSetJunkProcedure,
 		}
 	})
 	mailServiceUndoSpec = sync.OnceValue(func() connect.Spec {
@@ -155,6 +191,13 @@ type MailServiceClient interface {
 	// ListReceivedAddresses returns the addresses mail was received at, the one with the
 	// most mail first, each with the Space that holds its mail. Sent mail does not count.
 	ListReceivedAddresses(context.Context, *v1.ListReceivedAddressesRequest) (*v1.ListReceivedAddressesResponse, error)
+	// ListMailboxes returns every account's mailboxes in sidebar order: by account, the
+	// mailboxes with a role first, then the folders by path.
+	ListMailboxes(context.Context, *v1.ListMailboxesRequest) (*v1.ListMailboxesResponse, error)
+	// GetAttachment streams an attachment's decoded bytes: the first response carries the
+	// attachment, the ones after it the data. A part not downloaded yet is fetched from
+	// the server first. An unknown message or attachment fails with NOT_FOUND.
+	GetAttachment(context.Context, *v1.GetAttachmentRequest) (MailServiceGetAttachmentClientStream, error)
 	// SetSeen marks threads read or unread. Read covers every message of a thread; unread
 	// marks its newest received message.
 	SetSeen(context.Context, *v1.SetSeenRequest) (*v1.SetSeenResponse, error)
@@ -165,7 +208,16 @@ type MailServiceClient interface {
 	Archive(context.Context, *v1.ArchiveRequest) (*v1.ArchiveResponse, error)
 	// Delete moves the threads' messages outside the trash to the trash.
 	Delete(context.Context, *v1.DeleteRequest) (*v1.DeleteResponse, error)
-	// Undo puts the messages of an Archive or a Delete back where they were.
+	// Move moves the threads' messages that their list shows to a mailbox of their
+	// account; mail you sent or drafted stays. On Gmail, moving to a label adds the label
+	// and takes the messages out of the inbox. A mailbox of another account fails with
+	// INVALID_ARGUMENT, an unknown one with NOT_FOUND.
+	Move(context.Context, *v1.MoveRequest) (*v1.MoveResponse, error)
+	// SetJunk moves the threads' messages to the junk mailbox, or, with junk unset, their
+	// messages in the junk mailbox back to the inbox.
+	SetJunk(context.Context, *v1.SetJunkRequest) (*v1.SetJunkResponse, error)
+	// Undo puts the messages of an Archive, a Delete, a Move or a SetJunk back where they
+	// were.
 	Undo(context.Context, *v1.UndoRequest) (*v1.UndoResponse, error)
 	// Send puts a message in the outbox, where it waits for the send delay before it
 	// leaves. From is an account's own address or an address a Space covers. A reply or
@@ -187,6 +239,27 @@ func NewMailServiceClient(client *connect.Client) MailServiceClient {
 	return &mailServiceClient{client: client}
 }
 
+// MailServiceGetAttachmentClientStream is the client stream for the MailService's GetAttachment
+// RPC.
+type MailServiceGetAttachmentClientStream struct {
+	stream connect.ClientStream
+}
+
+// Receive returns the next response message from the server.
+func (s MailServiceGetAttachmentClientStream) Receive() (*v1.GetAttachmentResponse, error) {
+	var res v1.GetAttachmentResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s MailServiceGetAttachmentClientStream) Close() error {
+	return s.stream.Close()
+}
+
 // MailServiceHandler is an implementation of the inbie.v1.MailService service.
 type MailServiceHandler interface {
 	// ListThreads returns the threads with mail that the view and the query select, each
@@ -203,6 +276,13 @@ type MailServiceHandler interface {
 	// ListReceivedAddresses returns the addresses mail was received at, the one with the
 	// most mail first, each with the Space that holds its mail. Sent mail does not count.
 	ListReceivedAddresses(context.Context, *v1.ListReceivedAddressesRequest) (*v1.ListReceivedAddressesResponse, error)
+	// ListMailboxes returns every account's mailboxes in sidebar order: by account, the
+	// mailboxes with a role first, then the folders by path.
+	ListMailboxes(context.Context, *v1.ListMailboxesRequest) (*v1.ListMailboxesResponse, error)
+	// GetAttachment streams an attachment's decoded bytes: the first response carries the
+	// attachment, the ones after it the data. A part not downloaded yet is fetched from
+	// the server first. An unknown message or attachment fails with NOT_FOUND.
+	GetAttachment(context.Context, *v1.GetAttachmentRequest, MailServiceGetAttachmentServerStream) error
 	// SetSeen marks threads read or unread. Read covers every message of a thread; unread
 	// marks its newest received message.
 	SetSeen(context.Context, *v1.SetSeenRequest) (*v1.SetSeenResponse, error)
@@ -213,7 +293,16 @@ type MailServiceHandler interface {
 	Archive(context.Context, *v1.ArchiveRequest) (*v1.ArchiveResponse, error)
 	// Delete moves the threads' messages outside the trash to the trash.
 	Delete(context.Context, *v1.DeleteRequest) (*v1.DeleteResponse, error)
-	// Undo puts the messages of an Archive or a Delete back where they were.
+	// Move moves the threads' messages that their list shows to a mailbox of their
+	// account; mail you sent or drafted stays. On Gmail, moving to a label adds the label
+	// and takes the messages out of the inbox. A mailbox of another account fails with
+	// INVALID_ARGUMENT, an unknown one with NOT_FOUND.
+	Move(context.Context, *v1.MoveRequest) (*v1.MoveResponse, error)
+	// SetJunk moves the threads' messages to the junk mailbox, or, with junk unset, their
+	// messages in the junk mailbox back to the inbox.
+	SetJunk(context.Context, *v1.SetJunkRequest) (*v1.SetJunkResponse, error)
+	// Undo puts the messages of an Archive, a Delete, a Move or a SetJunk back where they
+	// were.
 	Undo(context.Context, *v1.UndoRequest) (*v1.UndoResponse, error)
 	// Send puts a message in the outbox, where it waits for the send delay before it
 	// leaves. From is an account's own address or an address a Space covers. A reply or
@@ -238,14 +327,34 @@ func RegisterMailServiceHandler(server *connect.Server, svc MailServiceHandler) 
 		connect.Method{Spec: mailServiceSuggestSearchSpec(), Handler: adapter.suggestSearch},
 		connect.Method{Spec: mailServiceGetUnreadCountsSpec(), Handler: adapter.getUnreadCounts},
 		connect.Method{Spec: mailServiceListReceivedAddressesSpec(), Handler: adapter.listReceivedAddresses},
+		connect.Method{Spec: mailServiceListMailboxesSpec(), Handler: adapter.listMailboxes},
+		connect.Method{Spec: mailServiceGetAttachmentSpec(), Handler: adapter.getAttachment},
 		connect.Method{Spec: mailServiceSetSeenSpec(), Handler: adapter.setSeen},
 		connect.Method{Spec: mailServiceSetFlaggedSpec(), Handler: adapter.setFlagged},
 		connect.Method{Spec: mailServiceArchiveSpec(), Handler: adapter.archive},
 		connect.Method{Spec: mailServiceDeleteSpec(), Handler: adapter.delete},
+		connect.Method{Spec: mailServiceMoveSpec(), Handler: adapter.move},
+		connect.Method{Spec: mailServiceSetJunkSpec(), Handler: adapter.setJunk},
 		connect.Method{Spec: mailServiceUndoSpec(), Handler: adapter.undo},
 		connect.Method{Spec: mailServiceSendSpec(), Handler: adapter.send},
 		connect.Method{Spec: mailServiceCancelSendSpec(), Handler: adapter.cancelSend},
 	)
+}
+
+// MailServiceGetAttachmentServerStream is the server stream for the MailService's GetAttachment
+// RPC.
+type MailServiceGetAttachmentServerStream struct {
+	stream connect.ServerStream
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s MailServiceGetAttachmentServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s MailServiceGetAttachmentServerStream) Send(res *v1.GetAttachmentResponse) error {
+	return s.stream.Send(res)
 }
 
 // UnimplementedMailServiceHandler returns CodeUnimplemented from all methods.
@@ -271,6 +380,14 @@ func (UnimplementedMailServiceHandler) ListReceivedAddresses(context.Context, *v
 	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.ListReceivedAddresses is not implemented")
 }
 
+func (UnimplementedMailServiceHandler) ListMailboxes(context.Context, *v1.ListMailboxesRequest) (*v1.ListMailboxesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.ListMailboxes is not implemented")
+}
+
+func (UnimplementedMailServiceHandler) GetAttachment(context.Context, *v1.GetAttachmentRequest, MailServiceGetAttachmentServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.GetAttachment is not implemented")
+}
+
 func (UnimplementedMailServiceHandler) SetSeen(context.Context, *v1.SetSeenRequest) (*v1.SetSeenResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.SetSeen is not implemented")
 }
@@ -285,6 +402,14 @@ func (UnimplementedMailServiceHandler) Archive(context.Context, *v1.ArchiveReque
 
 func (UnimplementedMailServiceHandler) Delete(context.Context, *v1.DeleteRequest) (*v1.DeleteResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.Delete is not implemented")
+}
+
+func (UnimplementedMailServiceHandler) Move(context.Context, *v1.MoveRequest) (*v1.MoveResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.Move is not implemented")
+}
+
+func (UnimplementedMailServiceHandler) SetJunk(context.Context, *v1.SetJunkRequest) (*v1.SetJunkResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.SetJunk is not implemented")
 }
 
 func (UnimplementedMailServiceHandler) Undo(context.Context, *v1.UndoRequest) (*v1.UndoResponse, error) {
@@ -343,6 +468,22 @@ func (c *mailServiceClient) ListReceivedAddresses(ctx context.Context, req *v1.L
 	return &res, nil
 }
 
+func (c *mailServiceClient) ListMailboxes(ctx context.Context, req *v1.ListMailboxesRequest) (*v1.ListMailboxesResponse, error) {
+	var res v1.ListMailboxesResponse
+	if err := c.client.CallUnary(ctx, mailServiceListMailboxesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *mailServiceClient) GetAttachment(ctx context.Context, req *v1.GetAttachmentRequest) (MailServiceGetAttachmentClientStream, error) {
+	stream, err := c.client.CallServerStream(ctx, mailServiceGetAttachmentSpec(), req)
+	if err != nil {
+		return MailServiceGetAttachmentClientStream{}, err
+	}
+	return MailServiceGetAttachmentClientStream{stream: stream}, nil
+}
+
 func (c *mailServiceClient) SetSeen(ctx context.Context, req *v1.SetSeenRequest) (*v1.SetSeenResponse, error) {
 	var res v1.SetSeenResponse
 	if err := c.client.CallUnary(ctx, mailServiceSetSeenSpec(), req, &res); err != nil {
@@ -370,6 +511,22 @@ func (c *mailServiceClient) Archive(ctx context.Context, req *v1.ArchiveRequest)
 func (c *mailServiceClient) Delete(ctx context.Context, req *v1.DeleteRequest) (*v1.DeleteResponse, error) {
 	var res v1.DeleteResponse
 	if err := c.client.CallUnary(ctx, mailServiceDeleteSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *mailServiceClient) Move(ctx context.Context, req *v1.MoveRequest) (*v1.MoveResponse, error) {
+	var res v1.MoveResponse
+	if err := c.client.CallUnary(ctx, mailServiceMoveSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *mailServiceClient) SetJunk(ctx context.Context, req *v1.SetJunkRequest) (*v1.SetJunkResponse, error) {
+	var res v1.SetJunkResponse
+	if err := c.client.CallUnary(ctx, mailServiceSetJunkSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -461,6 +618,26 @@ func (h mailServiceHandler) listReceivedAddresses(ctx context.Context, _ connect
 	return stream.Send(res)
 }
 
+func (h mailServiceHandler) listMailboxes(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListMailboxesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListMailboxes(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h mailServiceHandler) getAttachment(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetAttachmentRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	return h.svc.GetAttachment(ctx, &req, MailServiceGetAttachmentServerStream{stream: stream})
+}
+
 func (h mailServiceHandler) setSeen(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
 	var req v1.SetSeenRequest
 	if err := stream.Receive(&req); err != nil {
@@ -503,6 +680,30 @@ func (h mailServiceHandler) delete(ctx context.Context, _ connect.Spec, stream c
 		return err
 	}
 	res, err := h.svc.Delete(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h mailServiceHandler) move(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.MoveRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Move(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h mailServiceHandler) setJunk(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SetJunkRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SetJunk(ctx, &req)
 	if err != nil {
 		return err
 	}

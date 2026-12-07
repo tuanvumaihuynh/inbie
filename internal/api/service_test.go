@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -14,7 +15,9 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/tuanvumaihuynh/inbie/internal/api"
 	"github.com/tuanvumaihuynh/inbie/internal/build"
@@ -122,6 +125,21 @@ func (memoryMailService) SuggestSearch(context.Context, string) ([]mail.Suggesti
 
 func (memoryMailService) ListOutbox(context.Context) ([]domain.OutboxMessage, error) {
 	return nil, nil
+}
+
+// attachmentData is the attachment memoryMailService serves, longer than one response.
+var attachmentData = bytes.Repeat([]byte("0123456789abcdef"), 40_000)
+
+func (memoryMailService) GetAttachment(_ context.Context, params mail.GetAttachmentParams) (mail.AttachmentFile, error) {
+	if params.MessageID != 70 || (params.Part == nil && params.ContentID != "logo@x") || (params.Part != nil && *params.Part != "2") {
+		return mail.AttachmentFile{}, mail.ErrAttachmentNotFound
+	}
+
+	return mail.AttachmentFile{
+		Attachment: domain.Attachment{MessageID: 70, Part: "2", Name: "cv.pdf", MIMEType: "application/pdf", Size: 600_000},
+		Size:       int64(len(attachmentData)),
+		Data:       io.NopCloser(bytes.NewReader(attachmentData)),
+	}, nil
 }
 
 // startCore serves the API on a socket, with a config service for a file holding data
@@ -539,4 +557,58 @@ func TestMailServiceOverSocket(t *testing.T) {
 
 	_, err = client.SuggestSearch(context.Background(), &inbiev1.SuggestSearchRequest{Query: "from:le"})
 	require.NoError(t, err)
+}
+
+func TestGetAttachmentStreamsTheFile(t *testing.T) {
+	core := startCore(t, "")
+	client := inbiev1connect.NewMailServiceClient(core.client)
+
+	for _, req := range []*inbiev1.GetAttachmentRequest{
+		{MessageId: "70", Part: &inbiev1.GetAttachmentRequest_AttachmentId{AttachmentId: "2"}},
+		{MessageId: "70", Part: &inbiev1.GetAttachmentRequest_ContentId{ContentId: "<logo@x>"}},
+	} {
+		stream, err := client.GetAttachment(t.Context(), req)
+		require.NoError(t, err)
+
+		var (
+			first *inbiev1.Attachment
+			data  []byte
+			count int
+		)
+		for {
+			res, err := stream.Receive()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+
+			require.NoError(t, err)
+			count++
+			if count == 1 {
+				first = res.GetAttachment()
+				assert.Empty(t, res.GetData())
+
+				continue
+			}
+
+			assert.Nil(t, res.GetAttachment())
+			data = append(data, res.GetData()...)
+		}
+		require.NoError(t, stream.Close())
+
+		assert.True(t, proto.Equal(&inbiev1.Attachment{Id: "2", Name: "cv.pdf", MimeType: "application/pdf", Size: int64(len(attachmentData))}, first), first)
+		assert.Equal(t, attachmentData, data)
+		assert.Greater(t, count, 2, "the data comes in several responses")
+	}
+
+	stream, err := client.GetAttachment(t.Context(), &inbiev1.GetAttachmentRequest{MessageId: "70", Part: &inbiev1.GetAttachmentRequest_AttachmentId{AttachmentId: "9"}})
+	require.NoError(t, err)
+	_, err = stream.Receive()
+	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+	require.NoError(t, stream.Close())
+
+	stream, err = client.GetAttachment(t.Context(), &inbiev1.GetAttachmentRequest{MessageId: "70"})
+	require.NoError(t, err)
+	_, err = stream.Receive()
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	require.NoError(t, stream.Close())
 }

@@ -197,9 +197,10 @@ func TestSaveMailboxMessagesGmail(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []domain.ThreadID{first.ThreadID}, threads)
 
-	threads, err = f.messages.DeleteMessagesWithoutLocation(t.Context(), f.account.ID)
+	deleted, err := f.messages.DeleteMessagesWithoutLocation(t.Context(), f.account.ID)
 	require.NoError(t, err)
-	assert.Empty(t, threads, "the moved message still has a location")
+	assert.Empty(t, deleted.Threads, "the moved message still has a location")
+	assert.Empty(t, deleted.Messages)
 
 	body, err := f.messages.GetMessageBody(t.Context(), first.ID)
 	require.NoError(t, err)
@@ -256,9 +257,10 @@ func TestDeleteLocationsAndOrphans(t *testing.T) {
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []domain.ThreadID{one.ThreadID, three.ThreadID}, threads)
 
-	threads, err = f.messages.DeleteMessagesWithoutLocation(t.Context(), f.account.ID)
+	deleted, err := f.messages.DeleteMessagesWithoutLocation(t.Context(), f.account.ID)
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []domain.ThreadID{one.ThreadID, three.ThreadID}, threads)
+	assert.ElementsMatch(t, []domain.ThreadID{one.ThreadID, three.ThreadID}, deleted.Threads)
+	assert.Equal(t, []domain.MessageID{two.ID, three.ID}, deleted.Messages)
 
 	_, err = f.messages.GetMessageByID(t.Context(), two.ID)
 	require.ErrorIs(t, err, domain.ErrMessageNotFound)

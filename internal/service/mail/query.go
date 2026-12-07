@@ -181,6 +181,8 @@ var inRoles = map[string]domain.MailboxRole{
 	"draft":   domain.MailboxRoleDrafts,
 	"archive": domain.MailboxRoleArchive,
 	"trash":   domain.MailboxRoleTrash,
+	"junk":    domain.MailboxRoleJunk,
+	"spam":    domain.MailboxRoleJunk,
 }
 
 var dayLayouts = []string{"2006-1-2", "2006/1/2"}

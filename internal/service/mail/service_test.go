@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -140,6 +141,23 @@ type fakeSyncService struct {
 
 	outbox          []domain.AccountID
 	outboxPublished int
+
+	attachmentDir string
+	opened        []domain.Attachment
+	openErr       error
+}
+
+// OpenAttachment opens the file named for the attachment's part in attachmentDir.
+func (f *fakeSyncService) OpenAttachment(_ context.Context, attachment domain.Attachment) (*os.File, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.opened = append(f.opened, attachment)
+	if f.openErr != nil {
+		return nil, f.openErr
+	}
+
+	return os.Open(filepath.Join(f.attachmentDir, attachment.Part))
 }
 
 func (f *fakeSyncService) FetchThreadBodies(ctx context.Context, id domain.ThreadID) error {
@@ -182,7 +200,7 @@ func (f *fakeSyncService) PublishOutbox() {
 }
 
 func newService(search *fakeSearchStore, messages *fakeMessageStore, syncService *fakeSyncService) *mail.Service {
-	return mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), search, messages, nil, nil, nil, syncService)
+	return mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), search, messages, &fakeMailboxStore{}, nil, nil, &fakeConfig{}, syncService)
 }
 
 func role(r domain.MailboxRole) *domain.MailboxRole {
@@ -583,7 +601,7 @@ func TestListThreadsOnTheStore(t *testing.T) {
 		}
 	}
 
-	service := mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), sqlite.NewSearchStore(db), messages, nil, nil, nil, &fakeSyncService{})
+	service := mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), sqlite.NewSearchStore(db), messages, sqlite.NewMailboxStore(db, gen.Queries{}), nil, nil, nil, &fakeSyncService{})
 	for _, tt := range []struct {
 		query string
 		want  map[domain.ThreadID]domain.MessageID

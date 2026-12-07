@@ -279,6 +279,20 @@ func (c *fakeClient) FetchParts(_ context.Context, params imap.FetchPartsParams)
 	return parts, nil
 }
 
+func (c *fakeClient) WritePart(_ context.Context, params imap.WritePartParams) error {
+	c.g.mu.Lock()
+	defer c.g.mu.Unlock()
+
+	m := c.message(params.UID)
+	if m == nil {
+		return imap.ErrPartNotFound
+	}
+
+	_, err := fmt.Fprintf(params.Writer, "gmailbody%d", m.msgID)
+
+	return err
+}
+
 func (c *fakeClient) Idle(ctx context.Context, timeout time.Duration) error {
 	c.g.mu.Lock()
 	woken := c.g.woken
@@ -458,7 +472,7 @@ func TestGmailSync(t *testing.T) {
 	g.add("[Gmail]/All Mail", 3, 11)
 	g.add("[Gmail]/Trash", 4, 12)
 
-	cfg := testConfig()
+	cfg := testConfig(t)
 	cfg.PollInterval = 20 * time.Millisecond
 	service, _ := h.start(t, t.Context(), cfg, h.messages)
 	sub := service.Subscribe(t.Context())
@@ -543,7 +557,7 @@ func TestGmailServerSearch(t *testing.T) {
 	g.add("[Gmail]/All Mail", 3, 11)
 	g.add("[Gmail]/Trash", 4, 12)
 
-	cfg := testConfig()
+	cfg := testConfig(t)
 	cfg.BodyLimit = 0
 	service, _ := h.start(t, t.Context(), cfg, h.messages)
 	sub := service.Subscribe(t.Context())

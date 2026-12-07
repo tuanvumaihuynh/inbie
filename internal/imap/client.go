@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	gomime "mime"
 	"net"
 	"slices"
@@ -26,6 +27,10 @@ var ErrConnect = errors.New("connect to the IMAP server")
 // ErrServerClosed is returned when the server closed the connection while the client
 // waited, as servers do to IDLE connections after a while.
 var ErrServerClosed = errors.New("the IMAP server closed the connection")
+
+// ErrPartNotFound is returned when the server sends no data for a message part, as when
+// the message is gone.
+var ErrPartNotFound = errors.New("the server sent no such message part")
 
 // IsRefused reports whether err is the server's refusal of a command, a NO or BAD
 // answer, rather than a lost connection.
@@ -59,15 +64,15 @@ func (s Server) address() string {
 // Mailbox is a mailbox the server lists.
 type Mailbox struct {
 	Path string
+	// Delimiter separates the levels of Path, empty when the server keeps a flat list.
+	Delimiter string
 	// Role is nil for a mailbox with no special use the core keeps.
 	Role *domain.MailboxRole
 	// NoSelect is set for a name that holds no mail, such as a parent folder.
 	NoSelect bool
-	// Junk is set for the spam mailbox, which the core does not sync.
-	Junk bool
-	// Flagged is set for a virtual mailbox of the flagged mail, which holds copies of
-	// mail from other mailboxes.
-	Flagged bool
+	// Virtual is set for a mailbox that holds copies of mail from other mailboxes: the
+	// flagged mail, or Gmail's Important.
+	Virtual bool
 }
 
 const defaultDialTimeout = 30 * time.Second
@@ -347,18 +352,21 @@ var roles = map[goimap.MailboxAttr]domain.MailboxRole{
 	goimap.MailboxAttrArchive: domain.MailboxRoleArchive,
 	goimap.MailboxAttrTrash:   domain.MailboxRoleTrash,
 	goimap.MailboxAttrAll:     domain.MailboxRoleAll,
+	goimap.MailboxAttrJunk:    domain.MailboxRoleJunk,
 }
 
 func mailboxFromList(data *goimap.ListData) Mailbox {
 	mailbox := Mailbox{Path: data.Mailbox}
+	if data.Delim != 0 {
+		mailbox.Delimiter = string(data.Delim)
+	}
+
 	for _, attr := range data.Attrs {
 		switch attr {
 		case goimap.MailboxAttrNoSelect, goimap.MailboxAttrNonExistent:
 			mailbox.NoSelect = true
-		case goimap.MailboxAttrJunk:
-			mailbox.Junk = true
-		case goimap.MailboxAttrFlagged:
-			mailbox.Flagged = true
+		case goimap.MailboxAttrFlagged, goimap.MailboxAttrImportant:
+			mailbox.Virtual = true
 		}
 	}
 
@@ -808,6 +816,58 @@ func (c *Client) FetchParts(ctx context.Context, params FetchPartsParams) (map[u
 	return parts, nil
 }
 
+// WritePartParams names one part of a message in the open mailbox and where its data
+// goes.
+type WritePartParams struct {
+	UID    uint32
+	Path   []int
+	Writer io.Writer
+}
+
+// WritePart copies a part of a message in the open mailbox to params.Writer without
+// marking the message read, still in its transfer encoding. It returns
+// ErrPartNotFound when the server sends no such part.
+func (c *Client) WritePart(ctx context.Context, params WritePartParams) error {
+	err := c.run(ctx, func() error {
+		cmd := c.client.Fetch(uidSet([]uint32{params.UID}), &goimap.FetchOptions{
+			UID:         true,
+			BodySection: []*goimap.FetchItemBodySection{{Part: params.Path, Peek: true}},
+		})
+
+		found := false
+		for msg := cmd.Next(); msg != nil; msg = cmd.Next() {
+			for item := msg.Next(); item != nil; item = msg.Next() {
+				section, ok := item.(imapclient.FetchItemDataBodySection)
+				if !ok || found || section.Literal == nil {
+					continue
+				}
+
+				found = true
+				if _, err := io.Copy(params.Writer, section.Literal); err != nil {
+					_ = cmd.Close()
+
+					return fmt.Errorf("copy part: %w", err)
+				}
+			}
+		}
+
+		if err := cmd.Close(); err != nil {
+			return err
+		}
+
+		if !found {
+			return ErrPartNotFound
+		}
+
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("fetch part %v of uid %d: %w", params.Path, params.UID, err)
+	}
+
+	return nil
+}
+
 func (c *Client) fetch(ctx context.Context, uids goimap.UIDSet, options *goimap.FetchOptions) ([]*imapclient.FetchMessageBuffer, error) {
 	var bufs []*imapclient.FetchMessageBuffer
 	err := c.run(ctx, func() error {
@@ -959,6 +1019,7 @@ func singlePartFromIMAP(bs *goimap.BodyStructureSinglePart, path []int) mime.Par
 		Params:    lowerKeys(bs.Params),
 		Encoding:  strings.ToLower(bs.Encoding),
 		Filename:  bs.Filename(),
+		ContentID: strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(bs.ID), "<"), ">"),
 		Size:      int64(bs.Size),
 	}
 	if d := bs.Disposition(); d != nil {
@@ -1033,7 +1094,8 @@ func (c *Client) StoreFlag(ctx context.Context, params StoreFlagParams) error {
 }
 
 // StoreGmailLabelParams adds or removes one Gmail label of messages in the selected
-// mailbox. A system label keeps its backslash, such as \Inbox.
+// mailbox. A system label keeps its backslash, such as \Inbox; another is its name as
+// the mailbox list shows it.
 type StoreGmailLabelParams struct {
 	UIDs  []uint32
 	Label string
@@ -1052,7 +1114,7 @@ func (c *Client) StoreGmailLabel(ctx context.Context, params StoreGmailLabelPara
 		return c.client.StoreGmailLabels(uidSet(params.UIDs), &goimap.StoreGmailLabels{
 			Op:     op,
 			Silent: true,
-			Labels: []string{params.Label},
+			Labels: []string{encodeGmailLabel(params.Label)},
 		}).Close()
 	})
 	if err != nil {

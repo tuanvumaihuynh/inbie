@@ -17,7 +17,8 @@ type Thread struct {
 }
 
 // TrashScope says which messages of a thread count: a list of mail outside the trash
-// counts the thread's messages outside it, and the trash counts those in it.
+// and the junk mailbox counts the thread's messages outside both, the trash counts those
+// in it, and junk those in the junk mailbox.
 type TrashScope int
 
 // The trash scopes.
@@ -25,7 +26,22 @@ const (
 	TrashScopeOutside TrashScope = iota
 	TrashScopeOnly
 	TrashScopeAll
+	TrashScopeJunk
 )
+
+// Includes reports whether a message in the trash or in junk counts in the scope.
+func (s TrashScope) Includes(trashed, junk bool) bool {
+	switch s {
+	case TrashScopeAll:
+		return true
+	case TrashScopeOnly:
+		return trashed
+	case TrashScopeJunk:
+		return junk
+	default:
+		return !trashed && !junk
+	}
+}
 
 // ThreadSummary is a thread as a row of the list shows it: the message that placed it
 // in the list, and what its messages in scope add up to.

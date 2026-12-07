@@ -399,7 +399,7 @@ func TestMessageBody(t *testing.T) {
 		MessageID:   id,
 		Text:        "macbook",
 		Quoted:      "> earlier",
-		Attachments: []string{"invoice.pdf", "photo.jpg"},
+		Attachments: files(id, "invoice.pdf", "photo.jpg"),
 		HTML:        &html,
 	}
 	require.NoError(t, f.messages.PutMessageBody(ctx, body))
@@ -550,7 +550,7 @@ ON CONFLICT (rowid) DO UPDATE SET subject = excluded.subject`, id)
 				MessageID:   id,
 				Text:        "oldbody",
 				Quoted:      "oldquote",
-				Attachments: []string{"oldfile.pdf"},
+				Attachments: files(id, "oldfile.pdf"),
 			}))
 
 			require.NoError(t, tt.write(ctx, f, id))
@@ -771,7 +771,7 @@ func TestListThreadMessages(t *testing.T) {
 	require.NoError(t, f.messages.PutMessageBody(ctx, domain.MessageBody{
 		MessageID:   firstID,
 		Text:        "Hi",
-		Attachments: []string{"a.pdf", "b.png"},
+		Attachments: files(firstID, "a.pdf", "b.png"),
 		HTML:        &html,
 	}))
 
@@ -785,7 +785,7 @@ func TestListThreadMessages(t *testing.T) {
 	assert.Equal(t, "Invoice", messages[0].Message.Subject)
 	assert.ElementsMatch(t, first.Addresses, messages[0].Message.Addresses)
 	require.NotNil(t, messages[0].Body)
-	assert.Equal(t, domain.MessageBody{MessageID: firstID, Text: "Hi", Attachments: []string{"a.pdf", "b.png"}, HTML: &html}, *messages[0].Body)
+	assert.Equal(t, domain.MessageBody{MessageID: firstID, Text: "Hi", Attachments: files(firstID, "a.pdf", "b.png"), HTML: &html}, *messages[0].Body)
 
 	assert.Equal(t, replyID, messages[1].Message.ID)
 	assert.Nil(t, messages[1].Body)
@@ -935,4 +935,48 @@ func TestReceivedAddresses(t *testing.T) {
 
 	_, err = f.messages.GetLatestReceivingAccountID(ctx, "nobody@app2.com")
 	require.ErrorIs(t, err, domain.ErrNoMailReceivedAt)
+}
+
+func TestGetAttachment(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+
+	id := f.createMessage(t, f.testMessage("Brand", testTime(0)))
+	logo := domain.Attachment{
+		MessageID: id,
+		Part:      "1.2",
+		Name:      "logo.png",
+		MIMEType:  "image/png",
+		Size:      2048,
+		ContentID: new("logo@stint.dev"),
+		Inline:    true,
+	}
+	body := domain.MessageBody{MessageID: id, Text: "Hi", Attachments: append([]domain.Attachment{logo}, files(id, "plan.pdf")...)}
+	require.NoError(t, f.messages.PutMessageBody(ctx, body))
+
+	got, err := f.messages.GetAttachment(ctx, id, "2")
+	require.NoError(t, err)
+	assert.Equal(t, files(id, "plan.pdf")[0], got)
+
+	got, err = f.messages.GetAttachmentByContentID(ctx, id, "logo@stint.dev")
+	require.NoError(t, err)
+	assert.Equal(t, logo, got)
+
+	_, err = f.messages.GetAttachment(ctx, id, "3")
+	require.ErrorIs(t, err, domain.ErrAttachmentNotFound)
+	_, err = f.messages.GetAttachmentByContentID(ctx, id, "missing@stint.dev")
+	require.ErrorIs(t, err, domain.ErrAttachmentNotFound)
+
+	ids, err := f.search.SearchMessages(ctx, domain.SearchFilter{Words: []string{"plan"}, Limit: 10})
+	require.NoError(t, err)
+	assert.Len(t, ids, 1, "file names stay searchable")
+
+	ids, err = f.search.SearchMessages(ctx, domain.SearchFilter{Words: []string{"logo.png"}, Limit: 10})
+	require.NoError(t, err)
+	assert.Empty(t, ids, "an inline image is not a file")
+
+	// A new body replaces the attachments.
+	require.NoError(t, f.messages.PutMessageBody(ctx, domain.MessageBody{MessageID: id, Text: "Hi"}))
+	_, err = f.messages.GetAttachment(ctx, id, "2")
+	require.ErrorIs(t, err, domain.ErrAttachmentNotFound)
 }

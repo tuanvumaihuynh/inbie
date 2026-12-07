@@ -21,8 +21,10 @@ type writeMessage struct {
 	threadID   domain.ThreadID
 	flags      domain.MessageFlags
 	labelRoles []domain.MailboxRole
-	roles      domain.MessageRoles
-	locations  []domain.Location
+	// gmailLabels are the label mailboxes of the message's Gmail labels.
+	gmailLabels []domain.MailboxID
+	roles       domain.MessageRoles
+	locations   []domain.Location
 }
 
 // writeAccount is the state of an account a local write needs: its mailboxes, and
@@ -130,6 +132,11 @@ func (w *localWrite) thread(ctx context.Context, id domain.ThreadID) ([]*writeMe
 		return nil, fmt.Errorf("list locations by thread: %w", err)
 	}
 
+	gmailLabels, err := w.s.queries.MessageGmailLabelListByThread(ctx, w.tx, int64(id))
+	if err != nil {
+		return nil, fmt.Errorf("list gmail labels by thread: %w", err)
+	}
+
 	byID := map[domain.MessageID]*writeMessage{}
 	messages := make([]*writeMessage, 0, len(rows))
 	for _, row := range rows {
@@ -156,6 +163,12 @@ func (w *localWrite) thread(ctx context.Context, id domain.ThreadID) ([]*writeMe
 				UID:       l.Uid,
 				MessageID: m.id,
 			})
+		}
+	}
+
+	for _, g := range gmailLabels {
+		if m, ok := byID[domain.MessageID(g.MessageRowid)]; ok {
+			m.gmailLabels = append(m.gmailLabels, domain.MailboxID(g.MailboxID))
 		}
 	}
 
@@ -283,6 +296,58 @@ func (w *localWrite) putValueChange(ctx context.Context, m *writeMessage, kind d
 	w.pending[m.accountID] = true
 
 	return nil
+}
+
+// setGmailLabel adds or removes one of the message's Gmail labels, and records the
+// change for the server. It reports whether the label changed.
+func (w *localWrite) setGmailLabel(ctx context.Context, m *writeMessage, label domain.MailboxID, value bool) (bool, error) {
+	if slices.Contains(m.gmailLabels, label) == value {
+		return false, nil
+	}
+
+	if value {
+		if err := w.s.addGmailLabel(ctx, w.tx, m.id, label); err != nil {
+			return false, err
+		}
+
+		m.gmailLabels = append(m.gmailLabels, label)
+	} else {
+		if err := w.s.removeGmailLabel(ctx, w.tx, m.id, label); err != nil {
+			return false, err
+		}
+
+		m.gmailLabels = slices.DeleteFunc(m.gmailLabels, func(l domain.MailboxID) bool { return l == label })
+	}
+
+	row, err := w.s.queries.PendingChangeGetLabel(ctx, w.tx, gen.PendingChangeGetLabelParams{
+		MessageRowid: int64(m.id),
+		ToMailboxID:  new(int64(label)),
+	})
+	switch {
+	case err == nil:
+		err = w.s.queries.PendingChangeUpdate(ctx, w.tx, gen.PendingChangeUpdateParams{ID: row.ID, Value: &value, ToMailboxID: row.ToMailboxID})
+		if err != nil {
+			return false, fmt.Errorf("update pending change: %w", err)
+		}
+	case isNoRowsError(err):
+		_, err = w.s.queries.PendingChangeCreate(ctx, w.tx, gen.PendingChangeCreateParams{
+			AccountID:    int64(m.accountID),
+			MessageRowid: int64(m.id),
+			Kind:         string(domain.ChangeKindLabel),
+			Value:        &value,
+			ToMailboxID:  new(int64(label)),
+		})
+		if err != nil {
+			return false, fmt.Errorf("create pending change: %w", err)
+		}
+	default:
+		return false, fmt.Errorf("get pending change: %w", err)
+	}
+
+	w.threads.add(m.threadID)
+	w.pending[m.accountID] = true
+
+	return true, nil
 }
 
 // moveMessage moves the message from the location from to the mailbox to. Until the
@@ -513,8 +578,258 @@ func (s *MessageStore) DeleteThreads(ctx context.Context, ids []domain.ThreadID)
 	})
 }
 
-// UndoMove puts the messages of move back where they were. A message that is gone, or
-// whose mailbox is gone, is skipped.
+// MoveThreads moves the messages of the threads with ids that their list shows to the
+// mailbox with mailboxID: the messages outside the trash and the junk mailbox, or, in a
+// thread with none there, the messages in them. Mail the person sent or drafted stays.
+// On Gmail a label mailbox gets the label added and the inbox label removed, All Mail
+// only the inbox label removed, and mail in the trash or junk goes back to All Mail
+// first. It returns domain.ErrMailboxNotFound when the mailbox is gone,
+// domain.ErrMailboxOfOtherAccount when a thread is of another account, and
+// domain.ErrThreadNotFound when a thread is gone, and changes nothing then.
+func (s *MessageStore) MoveThreads(ctx context.Context, ids []domain.ThreadID, mailboxID domain.MailboxID) (domain.LocalChange, error) {
+	return s.writeThreads(ctx, ids, func(ctx context.Context, w *localWrite, messages []*writeMessage) error {
+		a, err := w.account(ctx, messages[0].accountID)
+		if err != nil {
+			return err
+		}
+
+		target, ok := a.mailboxes[mailboxID]
+		if !ok {
+			return w.missingMailbox(ctx, mailboxID)
+		}
+
+		for _, m := range shownMessages(messages) {
+			if err := w.moveTo(ctx, a, m, target); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
+}
+
+// SetThreadsJunk moves the messages of the threads with ids that their list shows to
+// the junk mailbox, or, with junk false, their messages in the junk mailbox to the
+// inbox; on Gmail, to All Mail with the inbox label. Mail the person sent or drafted
+// stays. It returns domain.ErrThreadNotFound when a thread is gone, and
+// domain.ErrNoJunkMailbox or domain.ErrNoInboxMailbox when an account has no such
+// mailbox, and changes nothing then.
+func (s *MessageStore) SetThreadsJunk(ctx context.Context, ids []domain.ThreadID, junk bool) (domain.LocalChange, error) {
+	return s.writeThreads(ctx, ids, func(ctx context.Context, w *localWrite, messages []*writeMessage) error {
+		a, err := w.account(ctx, messages[0].accountID)
+		if err != nil {
+			return err
+		}
+
+		if junk {
+			target, ok := a.mailboxWithRole(domain.MailboxRoleJunk)
+			if !ok {
+				return domain.ErrNoJunkMailbox
+			}
+
+			for _, m := range shownMessages(messages) {
+				if err := w.moveTo(ctx, a, m, target); err != nil {
+					return err
+				}
+			}
+
+			return nil
+		}
+
+		for _, m := range messages {
+			if err := w.unjunk(ctx, a, m); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
+}
+
+// shownMessages returns the messages of a thread its list shows: those outside the
+// trash and the junk mailbox, or all of them when none is.
+func shownMessages(messages []*writeMessage) []*writeMessage {
+	var shown []*writeMessage
+	for _, m := range messages {
+		if !m.roles.Trashed() && !m.roles.Junk() {
+			shown = append(shown, m)
+		}
+	}
+
+	if len(shown) == 0 {
+		return messages
+	}
+
+	return shown
+}
+
+// missingMailbox names why an account has no mailbox with id: it is another account's,
+// or it is gone.
+func (w *localWrite) missingMailbox(ctx context.Context, id domain.MailboxID) error {
+	if _, err := w.s.queries.MailboxGetByID(ctx, w.tx, int64(id)); err != nil {
+		if isNoRowsError(err) {
+			return domain.ErrMailboxNotFound
+		}
+
+		return fmt.Errorf("get mailbox by id: %w", err)
+	}
+
+	return domain.ErrMailboxOfOtherAccount
+}
+
+// moveTo moves the message to target, as MoveThreads describes, and records what an
+// undo takes back.
+func (w *localWrite) moveTo(ctx context.Context, a *writeAccount, m *writeMessage, target domain.Mailbox) error {
+	if a.gmail {
+		return w.gmailMoveTo(ctx, a, m, target)
+	}
+
+	if slices.ContainsFunc(m.locations, func(l domain.Location) bool { return l.MailboxID == target.ID }) {
+		return nil
+	}
+
+	role := m.roles.Shown()
+	for _, from := range slices.Clone(m.locations) {
+		if r := a.role(from.MailboxID); r != nil && (*r == domain.MailboxRoleSent || *r == domain.MailboxRoleDrafts) {
+			continue
+		}
+
+		moved, err := w.moveMessage(ctx, m, from, target.ID)
+		if err != nil {
+			return err
+		}
+
+		if moved {
+			w.move = append(w.move, domain.MovedMessage{MessageID: m.id, Role: role, MailboxID: &from.MailboxID})
+
+			return nil
+		}
+	}
+
+	return nil
+}
+
+func (w *localWrite) gmailMoveTo(ctx context.Context, a *writeAccount, m *writeMessage, target domain.Mailbox) error {
+	moved := domain.MovedMessage{MessageID: m.id, Role: m.roles.Shown()}
+	changed := false
+
+	if target.Role != nil && (*target.Role == domain.MailboxRoleTrash || *target.Role == domain.MailboxRoleJunk) {
+		if m.roles.Sent() || slices.ContainsFunc(m.locations, func(l domain.Location) bool { return l.MailboxID == target.ID }) {
+			return nil
+		}
+
+		for _, from := range slices.Clone(m.locations) {
+			ok, err := w.moveMessage(ctx, m, from, target.ID)
+			if err != nil {
+				return err
+			}
+
+			if ok {
+				moved.MailboxID = &from.MailboxID
+				w.move = append(w.move, moved)
+
+				break
+			}
+		}
+
+		return nil
+	}
+
+	if m.roles.Trashed() || m.roles.Junk() {
+		allMail, ok := a.mailboxWithRole(domain.MailboxRoleAll)
+		if !ok {
+			return domain.ErrMailboxNotFound
+		}
+
+		for _, from := range slices.Clone(m.locations) {
+			if r := a.role(from.MailboxID); r == nil || (*r != domain.MailboxRoleTrash && *r != domain.MailboxRoleJunk) {
+				continue
+			}
+
+			ok, err := w.moveMessage(ctx, m, from, allMail.ID)
+			if err != nil {
+				return err
+			}
+
+			if ok {
+				moved.MailboxID = &from.MailboxID
+				changed = true
+
+				break
+			}
+		}
+	}
+
+	if target.Role == nil {
+		added, err := w.setGmailLabel(ctx, m, target.ID, true)
+		if err != nil {
+			return err
+		}
+
+		if added {
+			moved.LabelID = &target.ID
+			changed = true
+		}
+	}
+
+	if slices.Contains(m.labelRoles, domain.MailboxRoleInbox) {
+		if err := w.setInbox(ctx, m, false); err != nil {
+			return err
+		}
+
+		changed = true
+	}
+
+	if changed {
+		w.move = append(w.move, moved)
+	}
+
+	return nil
+}
+
+// unjunk moves the message from the junk mailbox to the inbox: on Gmail to All Mail,
+// with the inbox label.
+func (w *localWrite) unjunk(ctx context.Context, a *writeAccount, m *writeMessage) error {
+	from, ok := w.locationWithRole(a, m, domain.MailboxRoleJunk)
+	if !ok {
+		return nil
+	}
+
+	want := domain.MailboxRoleInbox
+	if a.gmail {
+		want = domain.MailboxRoleAll
+	}
+
+	to, ok := a.mailboxWithRole(want)
+	if !ok {
+		return domain.ErrNoInboxMailbox
+	}
+
+	moved, err := w.moveMessage(ctx, m, from, to.ID)
+	if err != nil {
+		return err
+	}
+
+	if !moved {
+		return nil
+	}
+
+	w.move = append(w.move, domain.MovedMessage{MessageID: m.id, Role: new(domain.MailboxRoleJunk), MailboxID: &from.MailboxID})
+	if !a.gmail {
+		return nil
+	}
+
+	// Gmail takes the inbox label off mail in spam, whatever the last sync saw, so the
+	// server is told even when the label is still here.
+	if slices.Contains(m.labelRoles, domain.MailboxRoleInbox) {
+		return w.putValueChange(ctx, m, domain.ChangeKindInbox, true)
+	}
+
+	return w.setInbox(ctx, m, true)
+}
+
+// UndoMove puts the messages of move back where they were, and takes off the Gmail
+// labels it added. A message that is gone, or whose mailbox is gone, is skipped.
 func (s *MessageStore) UndoMove(ctx context.Context, move domain.Move) (domain.LocalChange, error) {
 	var change domain.LocalChange
 	err := s.db.WithTx(ctx, func(tx *sql.Tx) error {
@@ -563,6 +878,12 @@ func (w *localWrite) undo(ctx context.Context, m *writeMessage, moved domain.Mov
 	a, err := w.account(ctx, m.accountID)
 	if err != nil {
 		return err
+	}
+
+	if moved.LabelID != nil {
+		if _, err := w.setGmailLabel(ctx, m, *moved.LabelID, false); err != nil {
+			return err
+		}
 	}
 
 	inbox := moved.Role != nil && *moved.Role == domain.MailboxRoleInbox
@@ -941,6 +1262,12 @@ func (s *MessageStore) RevertPendingChange(ctx context.Context, change domain.Pe
 			}
 		case domain.ChangeKindMove:
 			err = s.replaceLocation(ctx, tx, domain.Location{MailboxID: current.To, UID: current.PlaceholderUID()}, change.From)
+		case domain.ChangeKindLabel:
+			if change.Value {
+				err = s.removeGmailLabel(ctx, tx, change.MessageID, change.To)
+			} else {
+				err = s.addGmailLabel(ctx, tx, change.MessageID, change.To)
+			}
 		}
 		if err != nil {
 			return fmt.Errorf("revert %s: %w", change.Kind, err)

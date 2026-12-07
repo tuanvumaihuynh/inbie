@@ -2,9 +2,11 @@ package mime
 
 import (
 	"bytes"
+	"encoding/base64"
 	"fmt"
 	"io"
 	gomime "mime"
+	"mime/quotedprintable"
 	"strings"
 	"unicode/utf8"
 
@@ -23,7 +25,7 @@ type FetchedPart struct {
 }
 
 // ParseBody turns the fetched text parts of a message into its body: its own text,
-// the quoted earlier mail, its attachments' names, and its HTML. The text comes from the
+// the quoted earlier mail, its attachments, and its HTML. The text comes from the
 // HTML when there is one, because its markup shows the quotes, and from the plain text
 // otherwise. The body's MessageID is left for the caller.
 func ParseBody(structure Part, parts []FetchedPart) (domain.MessageBody, error) {
@@ -41,7 +43,7 @@ func ParseBody(structure Part, parts []FetchedPart) (domain.MessageBody, error) 
 		}
 	}
 
-	body := domain.MessageBody{Attachments: structure.AttachmentNames()}
+	body := domain.MessageBody{Attachments: structure.Attachments()}
 
 	if len(htmlParts) > 0 {
 		h := strings.Join(htmlParts, "\n")
@@ -361,4 +363,41 @@ func (b *lineBuilder) text() string {
 	}
 
 	return strings.Join(out, "\n")
+}
+
+// DecodeTransferEncoding undoes a part's Content-Transfer-Encoding, base64 or
+// quoted-printable, while r is read. Other encodings pass through as they are.
+func DecodeTransferEncoding(encoding string, r io.Reader) io.Reader {
+	switch strings.ToLower(encoding) {
+	case "base64":
+		return base64.NewDecoder(base64.StdEncoding, &spaceSkipper{r: r})
+	case "quoted-printable":
+		return quotedprintable.NewReader(r)
+	default:
+		return r
+	}
+}
+
+// spaceSkipper drops the white space base64 text is wrapped with.
+type spaceSkipper struct {
+	r io.Reader
+}
+
+func (s *spaceSkipper) Read(p []byte) (int, error) {
+	for {
+		n, err := s.r.Read(p)
+		kept := 0
+		for _, b := range p[:n] {
+			switch b {
+			case ' ', '\t', '\r', '\n':
+			default:
+				p[kept] = b
+				kept++
+			}
+		}
+
+		if kept > 0 || err != nil {
+			return kept, err
+		}
+	}
 }

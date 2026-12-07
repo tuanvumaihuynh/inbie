@@ -88,18 +88,20 @@ func (a *accountSync) runChange(ctx context.Context, client IMAPClient, mailboxe
 		case !ok:
 		case l.UID < 0:
 			waiting = true
-		case change.Kind == domain.ChangeKindInbox && mb.Role != nil && *mb.Role == domain.MailboxRoleTrash:
-			// Gmail labels mail in the trash only once it is out of it.
+		case (change.Kind == domain.ChangeKindInbox || change.Kind == domain.ChangeKindLabel) && mb.Role != nil &&
+			(*mb.Role == domain.MailboxRoleTrash || *mb.Role == domain.MailboxRoleJunk):
+			// Gmail labels mail in the trash or spam only once it is out of it.
 		case target == nil:
 			target = &l
 		}
 	}
 
-	if target == nil {
-		if waiting {
-			return false, nil
-		}
+	label, labelOK := mailboxes[change.To]
+	if target == nil && waiting && (change.Kind != domain.ChangeKindLabel || labelOK) {
+		return false, nil
+	}
 
+	if target == nil || (change.Kind == domain.ChangeKindLabel && !labelOK) {
 		if err := a.s.messageStore.DropPendingChange(ctx, change); err != nil {
 			return false, fmt.Errorf("drop pending change: %w", err)
 		}
@@ -110,9 +112,12 @@ func (a *accountSync) runChange(ctx context.Context, client IMAPClient, mailboxe
 	err = client.SelectMailbox(ctx, mailboxes[target.MailboxID].Path)
 	if err == nil {
 		uids := []uint32{uidFromInt(target.UID)}
-		if change.Kind == domain.ChangeKindInbox {
+		switch change.Kind {
+		case domain.ChangeKindInbox:
 			err = client.StoreGmailLabel(ctx, imap.StoreGmailLabelParams{UIDs: uids, Label: gmailInboxLabel, Value: change.Value})
-		} else {
+		case domain.ChangeKindLabel:
+			err = client.StoreGmailLabel(ctx, imap.StoreGmailLabelParams{UIDs: uids, Label: label.Path, Value: change.Value})
+		default:
 			err = client.StoreFlag(ctx, imap.StoreFlagParams{UIDs: uids, Flag: changeFlags[change.Kind], Value: change.Value})
 		}
 	}

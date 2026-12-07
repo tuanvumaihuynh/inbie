@@ -529,6 +529,183 @@ func (q *Queries) MessageAddressListEmailsByPrefix(ctx context.Context, db DBTX,
 	return items, nil
 }
 
+const messageAttachmentCreate = `-- name: MessageAttachmentCreate :exec
+INSERT INTO message_attachments (message_rowid, position, part, name, mime_type, size, content_id, inline)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+`
+
+type MessageAttachmentCreateParams struct {
+	MessageRowid int64
+	Position     int64
+	Part         string
+	Name         string
+	MimeType     string
+	Size         int64
+	ContentID    *string
+	Inline       bool
+}
+
+func (q *Queries) MessageAttachmentCreate(ctx context.Context, db DBTX, arg MessageAttachmentCreateParams) error {
+	_, err := db.ExecContext(ctx, messageAttachmentCreate,
+		arg.MessageRowid,
+		arg.Position,
+		arg.Part,
+		arg.Name,
+		arg.MimeType,
+		arg.Size,
+		arg.ContentID,
+		arg.Inline,
+	)
+	return err
+}
+
+const messageAttachmentDeleteByMessage = `-- name: MessageAttachmentDeleteByMessage :exec
+DELETE FROM message_attachments
+WHERE message_rowid = ?1
+`
+
+func (q *Queries) MessageAttachmentDeleteByMessage(ctx context.Context, db DBTX, messageRowid int64) error {
+	_, err := db.ExecContext(ctx, messageAttachmentDeleteByMessage, messageRowid)
+	return err
+}
+
+const messageAttachmentGetByContentID = `-- name: MessageAttachmentGetByContentID :one
+SELECT message_rowid, position, part, name, mime_type, size, content_id, inline
+FROM message_attachments
+WHERE message_rowid = ?1
+  AND content_id = ?2
+ORDER BY position
+LIMIT 1
+`
+
+type MessageAttachmentGetByContentIDParams struct {
+	MessageRowid int64
+	ContentID    *string
+}
+
+func (q *Queries) MessageAttachmentGetByContentID(ctx context.Context, db DBTX, arg MessageAttachmentGetByContentIDParams) (MessageAttachment, error) {
+	row := db.QueryRowContext(ctx, messageAttachmentGetByContentID, arg.MessageRowid, arg.ContentID)
+	var i MessageAttachment
+	err := row.Scan(
+		&i.MessageRowid,
+		&i.Position,
+		&i.Part,
+		&i.Name,
+		&i.MimeType,
+		&i.Size,
+		&i.ContentID,
+		&i.Inline,
+	)
+	return i, err
+}
+
+const messageAttachmentGetByPart = `-- name: MessageAttachmentGetByPart :one
+SELECT message_rowid, position, part, name, mime_type, size, content_id, inline
+FROM message_attachments
+WHERE message_rowid = ?1
+  AND part = ?2
+`
+
+type MessageAttachmentGetByPartParams struct {
+	MessageRowid int64
+	Part         string
+}
+
+func (q *Queries) MessageAttachmentGetByPart(ctx context.Context, db DBTX, arg MessageAttachmentGetByPartParams) (MessageAttachment, error) {
+	row := db.QueryRowContext(ctx, messageAttachmentGetByPart, arg.MessageRowid, arg.Part)
+	var i MessageAttachment
+	err := row.Scan(
+		&i.MessageRowid,
+		&i.Position,
+		&i.Part,
+		&i.Name,
+		&i.MimeType,
+		&i.Size,
+		&i.ContentID,
+		&i.Inline,
+	)
+	return i, err
+}
+
+const messageAttachmentListByMessage = `-- name: MessageAttachmentListByMessage :many
+SELECT message_rowid, position, part, name, mime_type, size, content_id, inline
+FROM message_attachments
+WHERE message_rowid = ?1
+ORDER BY position
+`
+
+func (q *Queries) MessageAttachmentListByMessage(ctx context.Context, db DBTX, messageRowid int64) ([]MessageAttachment, error) {
+	rows, err := db.QueryContext(ctx, messageAttachmentListByMessage, messageRowid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MessageAttachment{}
+	for rows.Next() {
+		var i MessageAttachment
+		if err := rows.Scan(
+			&i.MessageRowid,
+			&i.Position,
+			&i.Part,
+			&i.Name,
+			&i.MimeType,
+			&i.Size,
+			&i.ContentID,
+			&i.Inline,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const messageAttachmentListByThread = `-- name: MessageAttachmentListByThread :many
+SELECT a.message_rowid, a.position, a.part, a.name, a.mime_type, a.size, a.content_id, a.inline
+FROM message_attachments a
+JOIN messages m ON m.rowid = a.message_rowid
+WHERE m.thread_id = ?1
+ORDER BY a.message_rowid, a.position
+`
+
+func (q *Queries) MessageAttachmentListByThread(ctx context.Context, db DBTX, threadID int64) ([]MessageAttachment, error) {
+	rows, err := db.QueryContext(ctx, messageAttachmentListByThread, threadID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MessageAttachment{}
+	for rows.Next() {
+		var i MessageAttachment
+		if err := rows.Scan(
+			&i.MessageRowid,
+			&i.Position,
+			&i.Part,
+			&i.Name,
+			&i.MimeType,
+			&i.Size,
+			&i.ContentID,
+			&i.Inline,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const messageBodyDelete = `-- name: MessageBodyDelete :execrows
 DELETE FROM message_bodies
 WHERE message_rowid = ?1
@@ -710,22 +887,27 @@ const messageDeleteWithoutLocation = `-- name: MessageDeleteWithoutLocation :man
 DELETE FROM messages
 WHERE messages.account_id = ?1
   AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.message_rowid = messages.rowid)
-RETURNING thread_id
+RETURNING rowid, thread_id
 `
 
-func (q *Queries) MessageDeleteWithoutLocation(ctx context.Context, db DBTX, accountID int64) ([]int64, error) {
+type MessageDeleteWithoutLocationRow struct {
+	Rowid    int64
+	ThreadID int64
+}
+
+func (q *Queries) MessageDeleteWithoutLocation(ctx context.Context, db DBTX, accountID int64) ([]MessageDeleteWithoutLocationRow, error) {
 	rows, err := db.QueryContext(ctx, messageDeleteWithoutLocation, accountID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []int64{}
+	items := []MessageDeleteWithoutLocationRow{}
 	for rows.Next() {
-		var thread_id int64
-		if err := rows.Scan(&thread_id); err != nil {
+		var i MessageDeleteWithoutLocationRow
+		if err := rows.Scan(&i.Rowid, &i.ThreadID); err != nil {
 			return nil, err
 		}
-		items = append(items, thread_id)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -860,28 +1042,123 @@ func (q *Queries) MessageGetLastIDBetween(ctx context.Context, db DBTX, arg Mess
 }
 
 const messageGetState = `-- name: MessageGetState :one
-SELECT thread_id, seen, flagged, answered
+SELECT account_id, thread_id, seen, flagged, answered
 FROM messages
 WHERE rowid = ?1
 `
 
 type MessageGetStateRow struct {
-	ThreadID int64
-	Seen     bool
-	Flagged  bool
-	Answered bool
+	AccountID int64
+	ThreadID  int64
+	Seen      bool
+	Flagged   bool
+	Answered  bool
 }
 
 func (q *Queries) MessageGetState(ctx context.Context, db DBTX, rowid int64) (MessageGetStateRow, error) {
 	row := db.QueryRowContext(ctx, messageGetState, rowid)
 	var i MessageGetStateRow
 	err := row.Scan(
+		&i.AccountID,
 		&i.ThreadID,
 		&i.Seen,
 		&i.Flagged,
 		&i.Answered,
 	)
 	return i, err
+}
+
+const messageGmailLabelCreate = `-- name: MessageGmailLabelCreate :exec
+INSERT INTO message_gmail_labels (message_rowid, mailbox_id)
+VALUES (?1, ?2)
+ON CONFLICT DO NOTHING
+`
+
+type MessageGmailLabelCreateParams struct {
+	MessageRowid int64
+	MailboxID    int64
+}
+
+func (q *Queries) MessageGmailLabelCreate(ctx context.Context, db DBTX, arg MessageGmailLabelCreateParams) error {
+	_, err := db.ExecContext(ctx, messageGmailLabelCreate, arg.MessageRowid, arg.MailboxID)
+	return err
+}
+
+const messageGmailLabelDelete = `-- name: MessageGmailLabelDelete :exec
+DELETE FROM message_gmail_labels
+WHERE message_rowid = ?1
+  AND mailbox_id = ?2
+`
+
+type MessageGmailLabelDeleteParams struct {
+	MessageRowid int64
+	MailboxID    int64
+}
+
+func (q *Queries) MessageGmailLabelDelete(ctx context.Context, db DBTX, arg MessageGmailLabelDeleteParams) error {
+	_, err := db.ExecContext(ctx, messageGmailLabelDelete, arg.MessageRowid, arg.MailboxID)
+	return err
+}
+
+const messageGmailLabelListByMessage = `-- name: MessageGmailLabelListByMessage :many
+SELECT mailbox_id
+FROM message_gmail_labels
+WHERE message_rowid = ?1
+ORDER BY mailbox_id
+`
+
+func (q *Queries) MessageGmailLabelListByMessage(ctx context.Context, db DBTX, messageRowid int64) ([]int64, error) {
+	rows, err := db.QueryContext(ctx, messageGmailLabelListByMessage, messageRowid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var mailbox_id int64
+		if err := rows.Scan(&mailbox_id); err != nil {
+			return nil, err
+		}
+		items = append(items, mailbox_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const messageGmailLabelListByThread = `-- name: MessageGmailLabelListByThread :many
+SELECT g.message_rowid, g.mailbox_id
+FROM message_gmail_labels g
+JOIN messages m ON m.rowid = g.message_rowid
+WHERE m.thread_id = ?1
+ORDER BY g.message_rowid, g.mailbox_id
+`
+
+func (q *Queries) MessageGmailLabelListByThread(ctx context.Context, db DBTX, threadID int64) ([]MessageGmailLabel, error) {
+	rows, err := db.QueryContext(ctx, messageGmailLabelListByThread, threadID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MessageGmailLabel{}
+	for rows.Next() {
+		var i MessageGmailLabel
+		if err := rows.Scan(&i.MessageRowid, &i.MailboxID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const messageLabelRoleCreate = `-- name: MessageLabelRoleCreate :exec
@@ -1103,6 +1380,8 @@ SELECT m.thread_id, m.rowid, m.seen, m.flagged, m.answered, m.has_attachments,
        CAST(EXISTS (SELECT 1 FROM message_label_roles r WHERE r.message_rowid = m.rowid AND r.role = 'trash')
             OR EXISTS (SELECT 1 FROM locations l JOIN mailboxes mb ON mb.id = l.mailbox_id
                        WHERE l.message_rowid = m.rowid AND mb.role = 'trash') AS INTEGER) AS trashed,
+       CAST(EXISTS (SELECT 1 FROM locations l JOIN mailboxes mb ON mb.id = l.mailbox_id
+                    WHERE l.message_rowid = m.rowid AND mb.role = 'junk') AS INTEGER) AS junk,
        CAST(EXISTS (SELECT 1 FROM message_label_roles r WHERE r.message_rowid = m.rowid AND r.role IN ('sent', 'drafts'))
             OR EXISTS (SELECT 1 FROM locations l JOIN mailboxes mb ON mb.id = l.mailbox_id
                        WHERE l.message_rowid = m.rowid AND mb.role IN ('sent', 'drafts')) AS INTEGER) AS sent,
@@ -1124,6 +1403,7 @@ type MessageListStatesByThreadsRow struct {
 	Answered       bool
 	HasAttachments bool
 	Trashed        int64
+	Junk           int64
 	Sent           int64
 	FromEmail      string
 	FromName       string
@@ -1157,6 +1437,7 @@ func (q *Queries) MessageListStatesByThreads(ctx context.Context, db DBTX, threa
 			&i.Answered,
 			&i.HasAttachments,
 			&i.Trashed,
+			&i.Junk,
 			&i.Sent,
 			&i.FromEmail,
 			&i.FromName,

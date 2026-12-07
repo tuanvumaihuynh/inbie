@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"slices"
 	"strconv"
 	"time"
@@ -23,6 +24,10 @@ var (
 	ErrNoTrashMailbox   = apperr.FailedPrecondition("the account has no Trash mailbox to delete to")
 	ErrSpaceNotFound    = apperr.NotFound("space not found")
 	ErrInvalidLimit     = apperr.Invalid("limit must not be negative")
+	ErrMailboxNotFound  = apperr.NotFound("mailbox not found")
+	ErrOtherAccount     = apperr.Invalid("the mailbox belongs to another account than the thread")
+	ErrNoJunkMailbox    = apperr.FailedPrecondition("the account has no Junk mailbox")
+	ErrNoInboxMailbox   = apperr.FailedPrecondition("the account has no Inbox")
 )
 
 // The page sizes of ListThreads. A larger page size is cut to maxPageSize.
@@ -60,11 +65,21 @@ type MessageStore interface {
 	SetThreadsFlagged(ctx context.Context, ids []domain.ThreadID, flagged bool) (domain.LocalChange, error)
 	ArchiveThreads(ctx context.Context, ids []domain.ThreadID) (domain.LocalChange, error)
 	DeleteThreads(ctx context.Context, ids []domain.ThreadID) (domain.LocalChange, error)
+	MoveThreads(ctx context.Context, ids []domain.ThreadID, mailboxID domain.MailboxID) (domain.LocalChange, error)
+	SetThreadsJunk(ctx context.Context, ids []domain.ThreadID, junk bool) (domain.LocalChange, error)
 	UndoMove(ctx context.Context, move domain.Move) (domain.LocalChange, error)
 	GetMessageByID(ctx context.Context, id domain.MessageID) (domain.Message, error)
 	GetMessageBody(ctx context.Context, id domain.MessageID) (domain.MessageBody, error)
 	ListReceivedAddresses(ctx context.Context, limit int) ([]domain.ReceivedAddress, error)
 	GetLatestReceivingAccountID(ctx context.Context, email string) (domain.AccountID, error)
+	GetAttachment(ctx context.Context, messageID domain.MessageID, part string) (domain.Attachment, error)
+	GetAttachmentByContentID(ctx context.Context, messageID domain.MessageID, contentID string) (domain.Attachment, error)
+}
+
+// MailboxStore reads the mailboxes of the accounts.
+type MailboxStore interface {
+	GetMailboxByID(ctx context.Context, id domain.MailboxID) (domain.Mailbox, error)
+	ListMailboxSummaries(ctx context.Context) ([]domain.MailboxSummary, error)
 }
 
 // AccountStore lists the accounts mail is sent from.
@@ -94,6 +109,7 @@ type SyncService interface {
 	ChangesQueued(accountIDs []domain.AccountID)
 	OutboxChanged(accountID domain.AccountID)
 	PublishOutbox()
+	OpenAttachment(ctx context.Context, attachment domain.Attachment) (*os.File, error)
 }
 
 // Service lists, opens, searches, changes and sends the mail.
@@ -101,6 +117,7 @@ type Service struct {
 	logger        *slog.Logger
 	searchStore   SearchStore
 	messageStore  MessageStore
+	mailboxStore  MailboxStore
 	accountStore  AccountStore
 	outboxStore   OutboxStore
 	configService ConfigService
@@ -116,6 +133,7 @@ func New(
 	logger *slog.Logger,
 	searchStore SearchStore,
 	messageStore MessageStore,
+	mailboxStore MailboxStore,
 	accountStore AccountStore,
 	outboxStore OutboxStore,
 	configService ConfigService,
@@ -125,6 +143,7 @@ func New(
 		logger:        logger,
 		searchStore:   searchStore,
 		messageStore:  messageStore,
+		mailboxStore:  mailboxStore,
 		accountStore:  accountStore,
 		outboxStore:   outboxStore,
 		configService: configService,
@@ -135,17 +154,18 @@ func New(
 }
 
 // View is a list of the sidebar: mail with a mailbox role across accounts, such as All
-// Inboxes with the inbox role, flagged mail, or a Space's inbox mail. Mail in the trash
-// is left out unless the role is the trash.
+// Inboxes with the inbox role, the mail of one mailbox, flagged mail, or a Space's inbox
+// mail. Mail in the trash or the junk mailbox is left out, except in their own lists.
 type View struct {
-	Role    *domain.MailboxRole
-	Flagged bool
+	Role      *domain.MailboxRole
+	MailboxID *domain.MailboxID
+	Flagged   bool
 	// SpaceID keeps the mail of that Space, in the inbox unless Role says otherwise.
 	SpaceID string
 }
 
 // ListThreadsParams selects a page of threads. Query is what the person typed in the
-// search bar; an in: operator in it replaces the view's role. Unread keeps threads with
+// search bar; an in: operator in it replaces the view's role or mailbox. Unread keeps threads with
 // unread mail that matches. SearchServer asks every account's server too, when the
 // person pressed Return: matches found there show up later through ThreadsChanged.
 type ListThreadsParams struct {
@@ -178,22 +198,24 @@ func (s *Service) ListThreads(ctx context.Context, params ListThreadsParams) (Li
 	}
 
 	filter := ParseQuery(params.Query, s.location)
-	role := params.View.Role
-	if params.View.SpaceID != "" {
+	view := params.View
+	if view.SpaceID != "" {
 		cfg, _ := s.configService.Current()
-		spaceFilter, ok := cfg.SpaceFilter(params.View.SpaceID)
+		spaceFilter, ok := cfg.SpaceFilter(view.SpaceID)
 		if !ok {
 			return ListThreadsResult{}, ErrSpaceNotFound
 		}
 
 		filter.DeliveredTo = &spaceFilter
-		if role == nil {
-			role = new(domain.MailboxRoleInbox)
+		if view.Role == nil {
+			view.Role = new(domain.MailboxRoleInbox)
 		}
 	}
 
-	if filter.Role == nil && !filter.Anywhere && role != nil {
-		filter.Role = new(*role)
+	if filter.Role == nil && !filter.Anywhere {
+		if err := s.applyView(ctx, &filter, view); err != nil {
+			return ListThreadsResult{}, err
+		}
 	}
 
 	if params.View.Flagged {
@@ -229,6 +251,34 @@ func (s *Service) ListThreads(ctx context.Context, params ListThreadsParams) (Li
 	}
 
 	return result, nil
+}
+
+// applyView narrows filter to the view's role or mailbox. A mailbox that is a trash or a
+// junk mailbox lists the mail there, which other lists leave out.
+func (s *Service) applyView(ctx context.Context, filter *domain.SearchFilter, view View) error {
+	if view.Role != nil {
+		filter.Role = new(*view.Role)
+	}
+
+	if view.MailboxID == nil {
+		return nil
+	}
+
+	mailbox, err := s.mailboxStore.GetMailboxByID(ctx, *view.MailboxID)
+	if err != nil {
+		if errors.Is(err, domain.ErrMailboxNotFound) {
+			return ErrMailboxNotFound
+		}
+
+		return fmt.Errorf("get mailbox: %w", err)
+	}
+
+	filter.MailboxID = &mailbox.ID
+	if mailbox.Role != nil && (*mailbox.Role == domain.MailboxRoleTrash || *mailbox.Role == domain.MailboxRoleJunk) {
+		filter.Role = mailbox.Role
+	}
+
+	return nil
 }
 
 // listThreadMatches returns up to pageSize threads' newest matches of filter older than

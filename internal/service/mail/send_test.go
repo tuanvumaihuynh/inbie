@@ -114,16 +114,16 @@ func newSendFixture() *sendFixture {
 			bodies:   map[domain.MessageID]domain.MessageBody{},
 			received: map[string]domain.AccountID{},
 		},
-		outbox:   &fakeOutbox{},
-		config:   &fakeConfig{},
-		sync:     &fakeSyncService{fetchErr: errors.New("offline")},
+		outbox: &fakeOutbox{},
+		config: &fakeConfig{},
+		sync:   &fakeSyncService{fetchErr: errors.New("offline")},
 	}
 	f.accounts = &fakeAccounts{accounts: []domain.Account{
 		{ID: 1, Email: "ana@stint.dev", SMTPHost: "smtp.stint.dev", SMTPPort: 465, SMTPSecurity: domain.SMTPSecurityTLS},
 		{ID: 2, Email: "ana@old.dev"},
 		{ID: 3, Email: "cy@stint.dev", SMTPHost: "smtp.stint.dev", SMTPPort: 465, SMTPSecurity: domain.SMTPSecurityTLS},
 	}}
-	f.service = mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), nil, f.messages, f.accounts, f.outbox, f.config, f.sync)
+	f.service = mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), nil, f.messages, nil, f.accounts, f.outbox, f.config, f.sync)
 	f.service.SetClock(func() time.Time { return sendNow }, time.UTC)
 
 	return f
@@ -180,11 +180,11 @@ func TestSendNewMessage(t *testing.T) {
 	f.config.cfg.SendDelay = &delay
 
 	message, err := f.service.Send(t.Context(), mail.SendParams{
-		Kind: mail.SendKindNew,
-		From: " ANA@stint.dev ",
-		To:   []domain.Address{{Kind: domain.AddressKindTo, Name: "Bo", Email: "bo@stint.dev"}},
-		Cc:   []domain.Address{{Kind: domain.AddressKindCc, Email: "Bo@stint.dev"}},
-		Bcc:  []domain.Address{{Kind: domain.AddressKindBcc, Email: "dee@stint.dev"}},
+		Kind:    mail.SendKindNew,
+		From:    " ANA@stint.dev ",
+		To:      []domain.Address{{Kind: domain.AddressKindTo, Name: "Bo", Email: "bo@stint.dev"}},
+		Cc:      []domain.Address{{Kind: domain.AddressKindCc, Email: "Bo@stint.dev"}},
+		Bcc:     []domain.Address{{Kind: domain.AddressKindBcc, Email: "dee@stint.dev"}},
 		Subject: " Plans ",
 		Body:    "Lunch at noon?\nAna",
 	})

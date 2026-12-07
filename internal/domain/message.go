@@ -81,6 +81,8 @@ type Message struct {
 	// LabelRoles are the roles Gmail's labels give the message, such as inbox and sent.
 	// The message also has the role of every mailbox that holds it.
 	LabelRoles []MailboxRole
+	// GmailLabels are the names of the message's own Gmail labels, nil on other servers.
+	GmailLabels []string
 	// SentAt is the Date header, nil when it is missing or unreadable.
 	SentAt         *time.Time
 	ReceivedAt     time.Time
@@ -134,10 +136,41 @@ type MessageBody struct {
 	Text string
 	// Quoted is the earlier mail a reply quotes, split out of the text.
 	Quoted string
-	// Attachments are the attachments' file names.
-	Attachments []string
+	// Attachments are the message's files and the parts its HTML shows inline, in
+	// message order.
+	Attachments []Attachment
 	// HTML is the text/html part, nil when the message has none.
 	HTML *string
+}
+
+// AttachmentNames returns the file names of the attachments that are files, as search
+// indexes them.
+func (b MessageBody) AttachmentNames() []string {
+	var names []string
+	for _, a := range b.Attachments {
+		if !a.Inline && a.Name != "" {
+			names = append(names, a.Name)
+		}
+	}
+
+	return names
+}
+
+// Attachment is a file a message carries, or a part its HTML shows inline.
+type Attachment struct {
+	MessageID MessageID
+	// Part is the IMAP part number, such as 2 or 1.2, which names the attachment in its
+	// message.
+	Part string
+	// Name is the file name, empty when the part names none.
+	Name     string
+	MIMEType string
+	// Size is about how many bytes the file has, from the size of its encoded part.
+	Size int64
+	// ContentID is the Content-ID without angle brackets, nil when the part has none.
+	ContentID *string
+	// Inline is set for a part the HTML shows, such as an image in a signature.
+	Inline bool
 }
 
 // Location is where a message lives on the server.
@@ -161,6 +194,14 @@ type MessageState struct {
 	UID        int64
 	Flags      MessageFlags
 	LabelRoles []MailboxRole
+	// GmailLabels are the names of the message's own Gmail labels, nil on other servers.
+	GmailLabels []string
+}
+
+// DeletedMessages are the messages a cleanup deleted, and the threads that lost them.
+type DeletedMessages struct {
+	Messages []MessageID
+	Threads  []ThreadID
 }
 
 // MissingBodyFilter selects an account's messages that have no body yet, newest first.
@@ -210,9 +251,12 @@ type SearchFilter struct {
 	Seen    *bool
 	Flagged bool
 	// Role keeps mail with that role, from a Gmail label or a mailbox that holds it. Mail
-	// in the trash is left out unless Role is trash or Anywhere is set.
-	Role     *MailboxRole
-	Anywhere bool
+	// in the trash or the junk mailbox is left out unless Role is that role or Anywhere
+	// is set.
+	Role *MailboxRole
+	// MailboxID keeps mail in that mailbox, or with that Gmail label.
+	MailboxID *MailboxID
+	Anywhere  bool
 	// DeliveredTo keeps mail received at an address it covers, such as a Space's.
 	DeliveredTo *DeliveredToFilter
 	// After keeps mail received at or after it, and Before mail received before it.
@@ -236,6 +280,8 @@ func (f SearchFilter) TrashScope() TrashScope {
 		return TrashScopeAll
 	case f.Role != nil && *f.Role == MailboxRoleTrash:
 		return TrashScopeOnly
+	case f.Role != nil && *f.Role == MailboxRoleJunk:
+		return TrashScopeJunk
 	default:
 		return TrashScopeOutside
 	}

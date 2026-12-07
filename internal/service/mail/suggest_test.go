@@ -103,7 +103,7 @@ func TestSuggestSearch(t *testing.T) {
 			text: "invoice in:",
 			want: []mail.Suggestion{
 				operator("invoice in:inbox"), operator("invoice in:sent"), operator("invoice in:drafts"),
-				operator("invoice in:archive"), operator("invoice in:trash"), operator("invoice in:anywhere"),
+				operator("invoice in:archive"), operator("invoice in:junk"), operator("invoice in:trash"), operator("invoice in:anywhere"),
 			},
 		},
 		{

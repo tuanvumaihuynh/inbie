@@ -2,6 +2,7 @@ package domain
 
 import (
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -11,7 +12,7 @@ type MailboxID int64
 // MailboxRole is what a mailbox is for, from the server's SPECIAL-USE attributes.
 type MailboxRole string
 
-// The mailbox roles. Junk is not synced.
+// The mailbox roles.
 const (
 	MailboxRoleInbox   MailboxRole = "inbox"
 	MailboxRoleSent    MailboxRole = "sent"
@@ -19,6 +20,7 @@ const (
 	MailboxRoleArchive MailboxRole = "archive"
 	MailboxRoleTrash   MailboxRole = "trash"
 	MailboxRoleAll     MailboxRole = "all"
+	MailboxRoleJunk    MailboxRole = "junk"
 )
 
 // Mailbox is an IMAP folder of an account and how far it is synced.
@@ -26,7 +28,9 @@ type Mailbox struct {
 	ID        MailboxID
 	AccountID AccountID
 	Path      string
-	// Role is nil for a folder with no special use.
+	// Delimiter separates the levels of Path, empty when the server keeps a flat list.
+	Delimiter string
+	// Role is nil for a folder or a Gmail label.
 	Role          *MailboxRole
 	UIDValidity   int64
 	UIDNext       int64
@@ -66,7 +70,43 @@ func (r MessageRoles) Trashed() bool {
 	return slices.Contains(r, MailboxRoleTrash)
 }
 
+// Junk reports whether the message is in the junk mailbox.
+func (r MessageRoles) Junk() bool {
+	return slices.Contains(r, MailboxRoleJunk)
+}
+
 // Sent reports whether the message is mail the person sent or drafted.
 func (r MessageRoles) Sent() bool {
 	return slices.Contains(r, MailboxRoleSent) || slices.Contains(r, MailboxRoleDrafts)
+}
+
+// Name returns the last level of the mailbox's path.
+func (m Mailbox) Name() string {
+	if m.Delimiter == "" {
+		return m.Path
+	}
+
+	return m.Path[strings.LastIndex(m.Path, m.Delimiter)+len(m.Delimiter):]
+}
+
+// IsAbove reports whether other sits somewhere below the mailbox in its account's tree.
+func (m Mailbox) IsAbove(other Mailbox) bool {
+	return m.AccountID == other.AccountID && m.Delimiter != "" && strings.HasPrefix(other.Path, m.Path+m.Delimiter)
+}
+
+// MailboxCount is how many threads a mailbox's list shows, and how many of them have
+// unread mail there.
+type MailboxCount struct {
+	MailboxID MailboxID
+	Threads   int
+	Unread    int
+}
+
+// MailboxSummary is a mailbox as the sidebar lists it.
+type MailboxSummary struct {
+	Mailbox Mailbox
+	// ParentID is the closest mailbox above it, nil at the top.
+	ParentID *MailboxID
+	Threads  int
+	Unread   int
 }

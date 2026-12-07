@@ -28,7 +28,33 @@ const (
 		" UNION ALL SELECT l.message_rowid FROM mailboxes mb JOIN locations l ON l.account_id = mb.account_id AND l.mailbox_id = mb.id WHERE mb.role IN (?, ?)"
 	hasRole = "(EXISTS (SELECT 1 FROM message_label_roles r WHERE r.message_rowid = m.rowid AND r.role = ?)" +
 		" OR EXISTS (SELECT 1 FROM locations l JOIN mailboxes mb ON mb.id = l.mailbox_id WHERE l.message_rowid = m.rowid AND mb.role IN (?, ?)))"
+	// mailboxIDs and inMailbox take a mailbox ID twice: a message is in a mailbox
+	// through a location or a Gmail label.
+	mailboxIDs = "SELECT message_rowid FROM locations WHERE mailbox_id = ?" +
+		" UNION ALL SELECT message_rowid FROM message_gmail_labels WHERE mailbox_id = ?"
+	inMailbox = "(EXISTS (SELECT 1 FROM locations l WHERE l.message_rowid = m.rowid AND l.mailbox_id = ?)" +
+		" OR EXISTS (SELECT 1 FROM message_gmail_labels g WHERE g.message_rowid = m.rowid AND g.mailbox_id = ?))"
 )
+
+// hiddenRoles are the roles whose mail other lists leave out.
+var hiddenRoles = []domain.MailboxRole{domain.MailboxRoleTrash, domain.MailboxRoleJunk}
+
+// writeHidden leaves out the mail in the trash and the junk mailbox that scope does not
+// count.
+func writeHidden(b *strings.Builder, args []any, scope domain.TrashScope) []any {
+	for _, role := range hiddenRoles {
+		switch {
+		case scope == domain.TrashScopeAll:
+		case scope == domain.TrashScopeOnly && role == domain.MailboxRoleTrash:
+		case scope == domain.TrashScopeJunk && role == domain.MailboxRoleJunk:
+		default:
+			b.WriteString(" AND NOT " + hasRole)
+			args = append(args, roleArgs(role)...)
+		}
+	}
+
+	return args
+}
 
 // roleArgs returns the arguments of roleIDs and hasRole for a role. Gmail has no
 // archive mailbox, so its All Mail stands in for one; sync keeps an All Mail mailbox
@@ -66,10 +92,19 @@ func (s *SearchStore) SearchMessages(ctx context.Context, filter domain.SearchFi
 
 	matches := make([]domain.MessageMatch, 0, filter.Limit)
 	err := s.db.withReadTx(ctx, func(tx *sql.Tx) error {
-		var sparse *idRange
-		// A thread's few messages are checked for the role one by one.
-		if filter.Role != nil && len(filter.ThreadIDs) == 0 {
-			size, err := getRoleSize(ctx, tx, *filter.Role)
+		var sparse *sparseSet
+		// A thread's few messages are checked for the role or the mailbox one by one. A
+		// mailbox is the narrower of the two.
+		if len(filter.ThreadIDs) == 0 && (filter.MailboxID != nil || filter.Role != nil) {
+			var (
+				size sparseSize
+				err  error
+			)
+			if filter.MailboxID != nil {
+				size, err = getSetSize(ctx, tx, mailboxIDs, mailboxArgs(*filter.MailboxID))
+			} else {
+				size, err = getSetSize(ctx, tx, roleIDs, roleArgs(*filter.Role))
+			}
 			if err != nil {
 				return err
 			}
@@ -79,7 +114,7 @@ func (s *SearchStore) SearchMessages(ctx context.Context, filter domain.SearchFi
 			}
 
 			if size.count < sparseRoleSize {
-				sparse = &size.ids
+				sparse = &sparseSet{ids: size.ids, mailbox: filter.MailboxID != nil}
 			}
 		}
 
@@ -126,25 +161,39 @@ func checkSearchFilter(filter domain.SearchFilter) error {
 	return nil
 }
 
-// roleSize is how many messages have a role, up to sparseRoleSize, and the range of
-// their IDs when there are fewer.
-type roleSize struct {
+// mailboxArgs returns the arguments of mailboxIDs and inMailbox for a mailbox.
+func mailboxArgs(id domain.MailboxID) []any {
+	return []any{int64(id), int64(id)}
+}
+
+// sparseSize is how many messages a set holds, a role's or a mailbox's, up to
+// sparseRoleSize, and the range of their IDs when there are fewer.
+type sparseSize struct {
 	count int
 	ids   idRange
 }
 
-func getRoleSize(ctx context.Context, tx *sql.Tx, role domain.MailboxRole) (roleSize, error) {
+// sparseSet is a role's or a mailbox's few messages, read once by a query: the range
+// of their IDs, and whether they are a mailbox's.
+type sparseSet struct {
+	ids     idRange
+	mailbox bool
+}
+
+// getSetSize counts the messages that set, the SQL of roleIDs or mailboxIDs, returns
+// with args.
+func getSetSize(ctx context.Context, tx *sql.Tx, set string, args []any) (sparseSize, error) {
 	var (
-		size        roleSize
+		size        sparseSize
 		first, last *int64
 	)
-	// A message with the role from both sources counts once. DISTINCT over UNION ALL
+	// A message in the set through both sources counts once. DISTINCT over UNION ALL
 	// keeps each source on its index; a UNION can run as a merge that reads every
 	// location in message order.
-	err := tx.QueryRowContext(ctx, "SELECT count(*), min(message_rowid), max(message_rowid) FROM (SELECT DISTINCT message_rowid FROM ("+roleIDs+") LIMIT ?)",
-		append(roleArgs(role), sparseRoleSize)...).Scan(&size.count, &first, &last)
+	err := tx.QueryRowContext(ctx, "SELECT count(*), min(message_rowid), max(message_rowid) FROM (SELECT DISTINCT message_rowid FROM ("+set+") LIMIT ?)",
+		append(args, sparseRoleSize)...).Scan(&size.count, &first, &last)
 	if err != nil {
-		return roleSize{}, fmt.Errorf("count role messages: %w", err)
+		return sparseSize{}, fmt.Errorf("count set messages: %w", err)
 	}
 
 	if first != nil && last != nil {
@@ -157,11 +206,11 @@ func getRoleSize(ctx context.Context, tx *sql.Tx, role domain.MailboxRole) (role
 // searchQuery builds the SQL of filter. Words to match drive the query from the
 // full-text index, else one whole address drives it from its index, else the messages
 // themselves; each walks its rows newest first, so the query stops after Limit matches
-// that pass the other filters. sparseRole is the range of IDs of filter.Role's mail when
-// that role has few messages: they are read once, and with nothing else to drive the
-// query, they drive it. With filter.ThreadIDs, the threads' messages drive it instead,
-// and it returns each thread's newest match.
-func searchQuery(filter domain.SearchFilter, sparseRole *idRange) (string, []any) {
+// that pass the other filters. sparse is filter.MailboxID's mail, or else
+// filter.Role's, when the set has few messages: they are read once, and with nothing
+// else to drive the query, they drive it. With filter.ThreadIDs, the threads' messages
+// drive it instead, and it returns each thread's newest match.
+func searchQuery(filter domain.SearchFilter, sparse *sparseSet) (string, []any) {
 	var match []string
 	for _, word := range filter.Words {
 		match = append(match, prefixTerm(word))
@@ -192,7 +241,7 @@ func searchQuery(filter domain.SearchFilter, sparseRole *idRange) (string, []any
 		}
 	}
 
-	bounds := searchBounds(filter, sparseRole)
+	bounds := searchBounds(filter, sparse)
 
 	var (
 		b    strings.Builder
@@ -274,28 +323,34 @@ func searchQuery(filter domain.SearchFilter, sparseRole *idRange) (string, []any
 		args = writeDeliveredTo(&b, args, *filter.DeliveredTo)
 	}
 
+	// The unary plus keeps a driving index in charge: looking up each of the set's IDs
+	// in the full-text index would merge a prefix's whole list once per ID.
+	plus := ""
+	if driven {
+		plus = "+"
+	}
+
+	switch {
+	case filter.MailboxID == nil:
+	case sparse != nil && sparse.mailbox:
+		b.WriteString(" AND " + plus + "m.rowid IN (" + mailboxIDs + ")")
+		args = append(args, mailboxArgs(*filter.MailboxID)...)
+	default:
+		b.WriteString(" AND " + inMailbox)
+		args = append(args, mailboxArgs(*filter.MailboxID)...)
+	}
+
 	switch {
 	case filter.Role == nil:
-	case sparseRole != nil:
-		// The unary plus keeps a driving index in charge: looking up each of the
-		// role's IDs in the full-text index would merge a prefix's whole list once
-		// per ID.
-		if driven {
-			b.WriteString(" AND +m.rowid IN (" + roleIDs + ")")
-		} else {
-			b.WriteString(" AND m.rowid IN (" + roleIDs + ")")
-		}
-
+	case sparse != nil && !sparse.mailbox:
+		b.WriteString(" AND " + plus + "m.rowid IN (" + roleIDs + ")")
 		args = append(args, roleArgs(*filter.Role)...)
 	default:
 		b.WriteString(" AND " + hasRole)
 		args = append(args, roleArgs(*filter.Role)...)
 	}
 
-	if !filter.Anywhere && (filter.Role == nil || *filter.Role != domain.MailboxRoleTrash) {
-		b.WriteString(" AND NOT " + hasRole)
-		args = append(args, roleArgs(domain.MailboxRoleTrash)...)
-	}
+	args = writeHidden(&b, args, filter.TrashScope())
 
 	// The receive time decides; the ID range only lets the driving index skip to the
 	// seconds that can match.
@@ -376,12 +431,12 @@ func columnTerm(cw domain.ColumnWord) string {
 	return searchColumns[cw.Column] + " : " + prefixTerm(cw.Word)
 }
 
-// searchBounds returns the range of IDs filter's dates and sparse role allow. A time no
+// searchBounds returns the range of IDs filter's dates and sparse set allow. A time no
 // ID can hold is before or after all mail.
-func searchBounds(filter domain.SearchFilter, sparseRole *idRange) idBounds {
+func searchBounds(filter domain.SearchFilter, sparse *sparseSet) idBounds {
 	var bounds idBounds
-	if filter.Role != nil && sparseRole != nil {
-		bounds.narrow(sparseRole.first, sparseRole.last)
+	if sparse != nil {
+		bounds.narrow(sparse.ids.first, sparse.ids.last)
 	}
 
 	if filter.After != nil {
@@ -474,22 +529,21 @@ const subjectScanFactor = 4
 
 // ListRecentSubjects returns up to limit subjects with a word that starts with word,
 // without their reply and forward prefixes, each once, from the newest mail outside the
-// trash.
+// trash and the junk mailbox.
 func (s *SearchStore) ListRecentSubjects(ctx context.Context, word string, limit int) ([]string, error) {
 	subjects := []string{}
 	if strings.TrimSpace(word) == "" || limit <= 0 {
 		return subjects, nil
 	}
 
+	var b strings.Builder
+	b.WriteString("SELECT m.subject FROM messages_fts JOIN messages m ON m.rowid = messages_fts.rowid WHERE messages_fts MATCH ?")
 	args := []any{columnTerm(domain.ColumnWord{Column: domain.SearchColumnSubject, Word: word})}
-	args = append(args, roleArgs(domain.MailboxRoleTrash)...)
+	args = writeHidden(&b, args, domain.TrashScopeOutside)
+	b.WriteString(" ORDER BY messages_fts.rowid DESC LIMIT ?")
 	args = append(args, limit*subjectScanFactor)
 
-	rows, err := s.db.reader.QueryContext(ctx,
-		"SELECT m.subject FROM messages_fts JOIN messages m ON m.rowid = messages_fts.rowid WHERE messages_fts MATCH ? AND NOT "+hasRole+
-			" ORDER BY messages_fts.rowid DESC LIMIT ?",
-		args...,
-	)
+	rows, err := s.db.reader.QueryContext(ctx, b.String(), args...)
 	if err != nil {
 		return nil, fmt.Errorf("list recent subjects: %w", err)
 	}
@@ -520,7 +574,7 @@ func (s *SearchStore) ListRecentSubjects(ctx context.Context, word string, limit
 }
 
 // CountUnreadThreads returns how many threads have an unread message that filter
-// selects. Only its role, flagged, delivered-to and anywhere parts count. Unread mail is
+// selects. Only its role, mailbox, flagged, delivered-to and anywhere parts count. Unread mail is
 // little, so the partial index of unread messages drives the count.
 func (s *SearchStore) CountUnreadThreads(ctx context.Context, filter domain.SearchFilter) (int, error) {
 	var (
@@ -541,10 +595,12 @@ func (s *SearchStore) CountUnreadThreads(ctx context.Context, filter domain.Sear
 		args = append(args, roleArgs(*filter.Role)...)
 	}
 
-	if filter.TrashScope() == domain.TrashScopeOutside {
-		b.WriteString(" AND NOT " + hasRole)
-		args = append(args, roleArgs(domain.MailboxRoleTrash)...)
+	if filter.MailboxID != nil {
+		b.WriteString(" AND " + inMailbox)
+		args = append(args, mailboxArgs(*filter.MailboxID)...)
 	}
+
+	args = writeHidden(&b, args, filter.TrashScope())
 
 	var n int
 	if err := s.db.reader.QueryRowContext(ctx, b.String(), args...).Scan(&n); err != nil {

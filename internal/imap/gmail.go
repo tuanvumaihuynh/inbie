@@ -1,9 +1,13 @@
 package imap
 
 import (
+	"encoding/base64"
+	"encoding/binary"
 	"fmt"
 	"math"
 	"slices"
+	"strings"
+	"unicode/utf16"
 
 	goimap "github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
@@ -66,4 +70,122 @@ func GmailLabelRoles(labels []string) []domain.MailboxRole {
 	}
 
 	return roles
+}
+
+// GmailUserLabels returns the names of the person's own labels among a message's Gmail
+// labels, as the mailbox list names them: the system labels are left out, and the
+// modified UTF-7 Gmail writes other names in is decoded. A name that is not valid UTF-7
+// stays as it came.
+func GmailUserLabels(labels []string) []string {
+	names := []string{}
+	for _, label := range labels {
+		if strings.HasPrefix(label, `\`) {
+			continue
+		}
+
+		if decoded, ok := decodeModifiedUTF7(label); ok {
+			label = decoded
+		}
+
+		if !slices.Contains(names, label) {
+			names = append(names, label)
+		}
+	}
+
+	return names
+}
+
+// encodeGmailLabel writes a label name for STORE: a system label stays as it is, and
+// another goes in modified UTF-7, as mailbox names do.
+func encodeGmailLabel(label string) string {
+	if strings.HasPrefix(label, `\`) {
+		return label
+	}
+
+	return encodeModifiedUTF7(label)
+}
+
+// modifiedBase64 is the base64 of modified UTF-7, with a comma for the slash and no
+// padding (RFC 3501, section 5.1.3).
+var modifiedBase64 = base64.NewEncoding("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+,").WithPadding(base64.NoPadding)
+
+func decodeModifiedUTF7(s string) (string, bool) {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < 0x20 || c > 0x7e {
+			return "", false
+		}
+
+		if c != '&' {
+			b.WriteByte(c)
+
+			continue
+		}
+
+		end := strings.IndexByte(s[i+1:], '-')
+		if end < 0 {
+			return "", false
+		}
+
+		encoded := s[i+1 : i+1+end]
+		i += end + 1
+		if encoded == "" {
+			b.WriteByte('&')
+
+			continue
+		}
+
+		raw, err := modifiedBase64.DecodeString(encoded)
+		if err != nil || len(raw)%2 != 0 {
+			return "", false
+		}
+
+		units := make([]uint16, len(raw)/2)
+		for j := range units {
+			units[j] = binary.BigEndian.Uint16(raw[2*j:])
+		}
+
+		b.WriteString(string(utf16.Decode(units)))
+	}
+
+	return b.String(), true
+}
+
+func encodeModifiedUTF7(s string) string {
+	var (
+		b       strings.Builder
+		pending []rune
+	)
+	flush := func() {
+		if len(pending) == 0 {
+			return
+		}
+
+		units := utf16.Encode(pending)
+		raw := make([]byte, 0, 2*len(units))
+		for _, u := range units {
+			raw = binary.BigEndian.AppendUint16(raw, u)
+		}
+
+		b.WriteString("&" + modifiedBase64.EncodeToString(raw) + "-")
+		pending = pending[:0]
+	}
+
+	for _, r := range s {
+		switch {
+		case r == '&':
+			flush()
+			b.WriteString("&-")
+		case r >= 0x20 && r <= 0x7e:
+			flush()
+			b.WriteRune(r)
+		default:
+			pending = append(pending, r)
+		}
+	}
+
+	flush()
+
+	return b.String()
 }

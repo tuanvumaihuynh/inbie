@@ -32,6 +32,8 @@ sql:
             go_type: "bool"
           - column: "messages.answered"
             go_type: "bool"
+          - column: "message_attachments.inline"
+            go_type: "bool"
           - column: "pending_changes.value"
             go_type:
               type: "bool"

@@ -141,6 +141,8 @@ func TestListThreadsViews(t *testing.T) {
 		{name: "inbox", view: &inbiev1.View{Kind: &inbiev1.View_MailboxRole{MailboxRole: inbiev1.MailboxRole_MAILBOX_ROLE_INBOX}}, want: mail.View{Role: new(domain.MailboxRoleInbox)}},
 		{name: "all mail", view: &inbiev1.View{Kind: &inbiev1.View_MailboxRole{MailboxRole: inbiev1.MailboxRole_MAILBOX_ROLE_ALL}}, want: mail.View{Role: new(domain.MailboxRoleAll)}},
 		{name: "space", view: &inbiev1.View{Kind: &inbiev1.View_SpaceId{SpaceId: "work"}}, want: mail.View{SpaceID: "work"}},
+		{name: "junk", view: &inbiev1.View{Kind: &inbiev1.View_MailboxRole{MailboxRole: inbiev1.MailboxRole_MAILBOX_ROLE_JUNK}}, want: mail.View{Role: new(domain.MailboxRoleJunk)}},
+		{name: "a mailbox", view: &inbiev1.View{Kind: &inbiev1.View_MailboxId{MailboxId: "12"}}, want: mail.View{MailboxID: new(domain.MailboxID(12))}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -162,6 +164,8 @@ func TestListThreadsRejectsMissingViews(t *testing.T) {
 		"no mailbox role": {Kind: &inbiev1.View_MailboxRole{}},
 		"unknown role":    {Kind: &inbiev1.View_MailboxRole{MailboxRole: 99}},
 		"no space id":     {Kind: &inbiev1.View_SpaceId{}},
+		"no mailbox id":   {Kind: &inbiev1.View_MailboxId{}},
+		"bad mailbox id":  {Kind: &inbiev1.View_MailboxId{MailboxId: "x"}},
 	} {
 		service := &fakeMailService{}
 		handler, _ := newMailHandler(service)
@@ -195,7 +199,11 @@ func TestGetThread(t *testing.T) {
 				Flags:          domain.MessageFlags{Seen: true, Flagged: true},
 				HasAttachments: true,
 			},
-			Body: &domain.MessageBody{MessageID: 70, Text: "Hi", Quoted: "> earlier", Attachments: []string{"a.pdf"}, HTML: &html},
+			Roles: domain.MessageRoles{domain.MailboxRoleJunk},
+			Body: &domain.MessageBody{MessageID: 70, Text: "Hi", Quoted: "> earlier", HTML: &html, Attachments: []domain.Attachment{
+				{MessageID: 70, Part: "2", Name: "a.pdf", MIMEType: "application/pdf", Size: 1200},
+				{MessageID: 70, Part: "1.2", Name: "logo.png", MIMEType: "image/png", Size: 80, ContentID: new("logo@x"), Inline: true},
+			}},
 		},
 		{Message: domain.Message{ID: 71, AccountID: 2, ThreadID: 7, Subject: "Re: Invoice", ReceivedAt: received}},
 	}}
@@ -225,7 +233,12 @@ func TestGetThread(t *testing.T) {
 				Attachments: []string{"a.pdf"},
 				Html:        &html,
 			},
+			Attachments: []*inbiev1.Attachment{
+				{Id: "2", Name: "a.pdf", MimeType: "application/pdf", Size: 1200},
+				{Id: "1.2", Name: "logo.png", MimeType: "image/png", Size: 80, ContentId: "logo@x", Inline: true},
+			},
 			HasAttachments: true,
+			Junk:           true,
 		},
 		{
 			Id:         "71",
@@ -323,6 +336,10 @@ type fakeWriteService struct {
 	seen     []mail.SetSeenParams
 	archived [][]domain.ThreadID
 	undone   []domain.Move
+	moved    []mail.MoveParams
+	junked   []mail.SetJunkParams
+
+	mailboxes []domain.MailboxSummary
 }
 
 func (f *fakeWriteService) GetUnreadCounts(context.Context) (mail.UnreadCounts, error) {
@@ -337,6 +354,20 @@ func (f *fakeWriteService) SetSeen(_ context.Context, params mail.SetSeenParams)
 func (f *fakeWriteService) Archive(_ context.Context, ids []domain.ThreadID) (domain.Move, error) {
 	f.archived = append(f.archived, ids)
 	return f.move, f.err
+}
+
+func (f *fakeWriteService) Move(_ context.Context, params mail.MoveParams) (domain.Move, error) {
+	f.moved = append(f.moved, params)
+	return f.move, f.err
+}
+
+func (f *fakeWriteService) SetJunk(_ context.Context, params mail.SetJunkParams) (domain.Move, error) {
+	f.junked = append(f.junked, params)
+	return f.move, f.err
+}
+
+func (f *fakeWriteService) ListMailboxes(context.Context) ([]domain.MailboxSummary, error) {
+	return f.mailboxes, f.err
 }
 
 func (f *fakeWriteService) Undo(_ context.Context, move domain.Move) error {
@@ -531,4 +562,71 @@ func TestListReceivedAddresses(t *testing.T) {
 	service.err = mail.ErrInvalidLimit
 	_, err = handler.ListReceivedAddresses(t.Context(), &inbiev1.ListReceivedAddressesRequest{Limit: -1})
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+}
+
+func TestMoveAndSetJunk(t *testing.T) {
+	label, spam := domain.MailboxID(8), domain.MailboxID(9)
+	service := &fakeWriteService{move: domain.Move{
+		{MessageID: 70, Role: new(domain.MailboxRoleInbox), LabelID: &label},
+		{MessageID: 71, Role: new(domain.MailboxRoleJunk), MailboxID: &spam},
+	}}
+	handler, _ := newMailHandler(&fakeMailService{MailService: service})
+
+	moved, err := handler.Move(t.Context(), &inbiev1.MoveRequest{ThreadIds: []string{"7"}, MailboxId: "8"})
+	require.NoError(t, err)
+	assert.Equal(t, []mail.MoveParams{{ThreadIDs: []domain.ThreadID{7}, MailboxID: 8}}, service.moved)
+
+	wantMove := &inbiev1.Move{Messages: []*inbiev1.MovedMessage{
+		{MessageId: "70", Role: inbiev1.MailboxRole_MAILBOX_ROLE_INBOX, LabelId: "8"},
+		{MessageId: "71", Role: inbiev1.MailboxRole_MAILBOX_ROLE_JUNK, MailboxId: "9"},
+	}}
+	assert.True(t, proto.Equal(wantMove, moved.GetMove()), moved)
+
+	junked, err := handler.SetJunk(t.Context(), &inbiev1.SetJunkRequest{ThreadIds: []string{"7", "8"}, Junk: true})
+	require.NoError(t, err)
+	assert.Equal(t, []mail.SetJunkParams{{ThreadIDs: []domain.ThreadID{7, 8}, Junk: true}}, service.junked)
+	assert.True(t, proto.Equal(wantMove, junked.GetMove()))
+
+	_, err = handler.Undo(t.Context(), &inbiev1.UndoRequest{Move: moved.GetMove()})
+	require.NoError(t, err)
+	assert.Equal(t, []domain.Move{service.move}, service.undone, "the label comes back for the undo")
+
+	_, err = handler.Move(t.Context(), &inbiev1.MoveRequest{ThreadIds: []string{"7"}})
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), "a mailbox is required")
+
+	_, err = handler.SetJunk(t.Context(), &inbiev1.SetJunkRequest{})
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+	_, err = handler.Undo(t.Context(), &inbiev1.UndoRequest{Move: &inbiev1.Move{Messages: []*inbiev1.MovedMessage{{MessageId: "70", LabelId: "x"}}}})
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+	for err, code := range map[error]connect.Code{
+		mail.ErrOtherAccount:    connect.CodeInvalidArgument,
+		mail.ErrMailboxNotFound: connect.CodeNotFound,
+		mail.ErrNoJunkMailbox:   connect.CodeFailedPrecondition,
+	} {
+		service.err = err
+		_, gotErr := handler.Move(t.Context(), &inbiev1.MoveRequest{ThreadIds: []string{"7"}, MailboxId: "8"})
+		assert.Equal(t, code, connect.CodeOf(gotErr), err)
+	}
+}
+
+func TestListMailboxes(t *testing.T) {
+	inbox, parent := domain.MailboxID(1), domain.MailboxID(3)
+	service := &fakeWriteService{mailboxes: []domain.MailboxSummary{
+		{Mailbox: domain.Mailbox{ID: inbox, AccountID: 2, Path: "INBOX", Delimiter: "/", Role: new(domain.MailboxRoleInbox)}, Threads: 12, Unread: 3},
+		{Mailbox: domain.Mailbox{ID: 2, AccountID: 2, Path: "Junk", Delimiter: "/", Role: new(domain.MailboxRoleJunk)}, Threads: 4, Unread: 4},
+		{Mailbox: domain.Mailbox{ID: parent, AccountID: 2, Path: "Work", Delimiter: "/"}, Threads: 1},
+		{Mailbox: domain.Mailbox{ID: 4, AccountID: 2, Path: "Work/Clients", Delimiter: "/"}, ParentID: &parent, Threads: 2, Unread: 1},
+	}}
+	handler, _ := newMailHandler(&fakeMailService{MailService: service})
+
+	res, err := handler.ListMailboxes(t.Context(), &inbiev1.ListMailboxesRequest{})
+	require.NoError(t, err)
+	assert.True(t, proto.Equal(&inbiev1.ListMailboxesResponse{Mailboxes: []*inbiev1.Mailbox{
+		{Id: "1", AccountId: "2", Name: "INBOX", Path: "INBOX", Role: inbiev1.MailboxRole_MAILBOX_ROLE_INBOX, UnreadCount: 3, TotalCount: 12},
+		{Id: "2", AccountId: "2", Name: "Junk", Path: "Junk", Role: inbiev1.MailboxRole_MAILBOX_ROLE_JUNK, UnreadCount: 4, TotalCount: 4},
+		{Id: "3", AccountId: "2", Name: "Work", Path: "Work", TotalCount: 1},
+		{Id: "4", AccountId: "2", Name: "Clients", Path: "Work/Clients", ParentId: "3", UnreadCount: 1, TotalCount: 2},
+	}}, res), res)
 }

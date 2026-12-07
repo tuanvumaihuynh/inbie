@@ -12,14 +12,15 @@ import (
 )
 
 const mailboxCreate = `-- name: MailboxCreate :one
-INSERT INTO mailboxes (account_id, path, role, uid_validity, uid_next, highest_modseq, oldest_synced_uid, synced_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+INSERT INTO mailboxes (account_id, path, delimiter, role, uid_validity, uid_next, highest_modseq, oldest_synced_uid, synced_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
 RETURNING id
 `
 
 type MailboxCreateParams struct {
 	AccountID       int64
 	Path            string
+	Delimiter       string
 	Role            *string
 	UidValidity     int64
 	UidNext         int64
@@ -32,6 +33,7 @@ func (q *Queries) MailboxCreate(ctx context.Context, db DBTX, arg MailboxCreateP
 	row := db.QueryRowContext(ctx, mailboxCreate,
 		arg.AccountID,
 		arg.Path,
+		arg.Delimiter,
 		arg.Role,
 		arg.UidValidity,
 		arg.UidNext,
@@ -58,7 +60,7 @@ func (q *Queries) MailboxDelete(ctx context.Context, db DBTX, id int64) (int64, 
 }
 
 const mailboxGetByID = `-- name: MailboxGetByID :one
-SELECT id, account_id, path, role, uid_validity, uid_next, highest_modseq, oldest_synced_uid, synced_at
+SELECT id, account_id, path, delimiter, role, uid_validity, uid_next, highest_modseq, oldest_synced_uid, synced_at
 FROM mailboxes
 WHERE id = ?1
 `
@@ -70,6 +72,7 @@ func (q *Queries) MailboxGetByID(ctx context.Context, db DBTX, id int64) (Mailbo
 		&i.ID,
 		&i.AccountID,
 		&i.Path,
+		&i.Delimiter,
 		&i.Role,
 		&i.UidValidity,
 		&i.UidNext,
@@ -80,15 +83,14 @@ func (q *Queries) MailboxGetByID(ctx context.Context, db DBTX, id int64) (Mailbo
 	return i, err
 }
 
-const mailboxListByAccount = `-- name: MailboxListByAccount :many
-SELECT id, account_id, path, role, uid_validity, uid_next, highest_modseq, oldest_synced_uid, synced_at
+const mailboxList = `-- name: MailboxList :many
+SELECT id, account_id, path, delimiter, role, uid_validity, uid_next, highest_modseq, oldest_synced_uid, synced_at
 FROM mailboxes
-WHERE account_id = ?1
-ORDER BY path
+ORDER BY account_id, path
 `
 
-func (q *Queries) MailboxListByAccount(ctx context.Context, db DBTX, accountID int64) ([]Mailbox, error) {
-	rows, err := db.QueryContext(ctx, mailboxListByAccount, accountID)
+func (q *Queries) MailboxList(ctx context.Context, db DBTX) ([]Mailbox, error) {
+	rows, err := db.QueryContext(ctx, mailboxList)
 	if err != nil {
 		return nil, err
 	}
@@ -100,6 +102,7 @@ func (q *Queries) MailboxListByAccount(ctx context.Context, db DBTX, accountID i
 			&i.ID,
 			&i.AccountID,
 			&i.Path,
+			&i.Delimiter,
 			&i.Role,
 			&i.UidValidity,
 			&i.UidNext,
@@ -120,18 +123,108 @@ func (q *Queries) MailboxListByAccount(ctx context.Context, db DBTX, accountID i
 	return items, nil
 }
 
+const mailboxListByAccount = `-- name: MailboxListByAccount :many
+SELECT id, account_id, path, delimiter, role, uid_validity, uid_next, highest_modseq, oldest_synced_uid, synced_at
+FROM mailboxes
+WHERE account_id = ?1
+ORDER BY path
+`
+
+func (q *Queries) MailboxListByAccount(ctx context.Context, db DBTX, accountID int64) ([]Mailbox, error) {
+	rows, err := db.QueryContext(ctx, mailboxListByAccount, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Mailbox{}
+	for rows.Next() {
+		var i Mailbox
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.Path,
+			&i.Delimiter,
+			&i.Role,
+			&i.UidValidity,
+			&i.UidNext,
+			&i.HighestModseq,
+			&i.OldestSyncedUid,
+			&i.SyncedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const mailboxListThreadCounts = `-- name: MailboxListThreadCounts :many
+SELECT x.mailbox_id,
+       CAST(count(DISTINCT m.thread_id) AS INTEGER) AS threads,
+       CAST(count(DISTINCT CASE WHEN m.seen = 0 THEN m.thread_id END) AS INTEGER) AS unread
+FROM (
+    SELECT l.mailbox_id, l.message_rowid FROM locations l
+    UNION ALL
+    SELECT g.mailbox_id, g.message_rowid FROM message_gmail_labels g
+) x
+JOIN mailboxes mb ON mb.id = x.mailbox_id
+JOIN messages m ON m.rowid = x.message_rowid
+WHERE mb.role IN ('trash', 'junk')
+   OR NOT (EXISTS (SELECT 1 FROM message_label_roles r WHERE r.message_rowid = m.rowid AND r.role = 'trash')
+           OR EXISTS (SELECT 1 FROM locations hl JOIN mailboxes hmb ON hmb.id = hl.mailbox_id
+                      WHERE hl.message_rowid = m.rowid AND hmb.role IN ('trash', 'junk')))
+GROUP BY x.mailbox_id
+`
+
+type MailboxListThreadCountsRow struct {
+	MailboxID int64
+	Threads   int64
+	Unread    int64
+}
+
+func (q *Queries) MailboxListThreadCounts(ctx context.Context, db DBTX) ([]MailboxListThreadCountsRow, error) {
+	rows, err := db.QueryContext(ctx, mailboxListThreadCounts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailboxListThreadCountsRow{}
+	for rows.Next() {
+		var i MailboxListThreadCountsRow
+		if err := rows.Scan(&i.MailboxID, &i.Threads, &i.Unread); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const mailboxUpdate = `-- name: MailboxUpdate :execrows
 UPDATE mailboxes
-SET role = ?1,
-    uid_validity = ?2,
-    uid_next = ?3,
-    highest_modseq = ?4,
-    oldest_synced_uid = ?5,
-    synced_at = ?6
-WHERE id = ?7
+SET delimiter = ?1,
+    role = ?2,
+    uid_validity = ?3,
+    uid_next = ?4,
+    highest_modseq = ?5,
+    oldest_synced_uid = ?6,
+    synced_at = ?7
+WHERE id = ?8
 `
 
 type MailboxUpdateParams struct {
+	Delimiter       string
 	Role            *string
 	UidValidity     int64
 	UidNext         int64
@@ -143,6 +236,7 @@ type MailboxUpdateParams struct {
 
 func (q *Queries) MailboxUpdate(ctx context.Context, db DBTX, arg MailboxUpdateParams) (int64, error) {
 	result, err := db.ExecContext(ctx, mailboxUpdate,
+		arg.Delimiter,
 		arg.Role,
 		arg.UidValidity,
 		arg.UidNext,

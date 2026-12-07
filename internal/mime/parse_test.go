@@ -131,9 +131,65 @@ func TestPartTextPartsAndAttachments(t *testing.T) {
 			}
 
 			assert.Equal(t, tt.wantText, paths)
-			assert.Equal(t, tt.wantAttachments, structure.AttachmentNames())
+			assert.Equal(t, tt.wantAttachments, domain.MessageBody{Attachments: structure.Attachments()}.AttachmentNames())
 			assert.Equal(t, len(tt.wantAttachments) > 0, structure.HasAttachments())
 		})
+	}
+}
+
+func TestPartAttachments(t *testing.T) {
+	structure, _ := loadFixture(t, "mixed_attachments.eml")
+
+	assert.Equal(t, []domain.Attachment{
+		{Part: "1.2", Name: "logo.png", MIMEType: "image/png", Size: structure.Parts[0].Parts[1].Size * 57 / 78, ContentID: new("logo"), Inline: true},
+		{Part: "2", Name: "receipt-2026.pdf", MIMEType: "application/pdf", Size: structure.Parts[1].Size * 57 / 78},
+		{Part: "3", Name: "notes.txt", MIMEType: "text/plain", Size: structure.Parts[2].Size},
+	}, structure.Attachments())
+
+	found, ok := structure.Find([]int{1, 2})
+	require.True(t, ok)
+	assert.Equal(t, "logo", found.ContentID)
+
+	_, ok = structure.Find([]int{1})
+	assert.False(t, ok, "a multipart is no part to fetch")
+}
+
+func TestParsePartNumber(t *testing.T) {
+	for _, tt := range []struct {
+		number string
+		want   []int
+		ok     bool
+	}{
+		{number: "1", want: []int{1}, ok: true},
+		{number: "1.2.10", want: []int{1, 2, 10}, ok: true},
+		{number: "", ok: false},
+		{number: "0", ok: false},
+		{number: "1..2", ok: false},
+		{number: "01", ok: false},
+		{number: "1.x", ok: false},
+		{number: "../etc", ok: false},
+	} {
+		got, ok := mime.ParsePartNumber(tt.number)
+		assert.Equal(t, tt.ok, ok, tt.number)
+		assert.Equal(t, tt.want, got, tt.number)
+	}
+}
+
+func TestDecodeTransferEncoding(t *testing.T) {
+	for _, tt := range []struct {
+		encoding string
+		in       string
+		want     string
+	}{
+		{encoding: "base64", in: "aGVs\r\nbG8g\r\n d29y bGQ=\r\n", want: "hello world"},
+		{encoding: "BASE64", in: "aGk=", want: "hi"},
+		{encoding: "quoted-printable", in: "caf=C3=A9 =\r\nau lait", want: "café au lait"},
+		{encoding: "7bit", in: "plain", want: "plain"},
+		{encoding: "", in: "plain", want: "plain"},
+	} {
+		got, err := io.ReadAll(mime.DecodeTransferEncoding(tt.encoding, strings.NewReader(tt.in)))
+		require.NoError(t, err)
+		assert.Equal(t, tt.want, string(got), tt.encoding)
 	}
 }
 
@@ -187,6 +243,8 @@ func readPart(t *testing.T, header textproto.Header, body io.Reader, path []int,
 	if part.Filename == "" {
 		part.Filename = params["name"]
 	}
+
+	part.ContentID = strings.Trim(header.Get("Content-ID"), "<>")
 
 	if !strings.HasPrefix(mediaType, "multipart/") {
 		data, err := io.ReadAll(body)

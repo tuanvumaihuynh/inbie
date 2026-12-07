@@ -25,7 +25,7 @@ func mailboxRoleFromProto(_ role: Inbie_V1_MailboxRole) -> MailboxRole? {
     case .archive: .archive
     case .trash: .trash
     case .all: .all
-    case .unspecified, .UNRECOGNIZED: nil
+    case .junk, .unspecified, .UNRECOGNIZED: nil
     }
 }
 

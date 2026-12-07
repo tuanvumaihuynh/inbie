@@ -60,7 +60,7 @@ func TestParseBody(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantText, body.Text)
 			assert.Equal(t, tt.wantQuoted, body.Quoted)
-			assert.Equal(t, tt.wantAttachments, body.Attachments)
+			assert.Equal(t, tt.wantAttachments, body.AttachmentNames())
 			assert.Equal(t, tt.wantHTML, body.HTML != nil)
 		})
 	}
