@@ -50,7 +50,7 @@ struct ComposeHeader: View {
 
     @ViewBuilder
     private var from: some View {
-        if let lock = Binding($session.fromLock) {
+        if let lock = Binding(unwrapping: $session.fromLock) {
             HStack(spacing: 8) {
                 ReplyFromPill(
                     lock: lock,
