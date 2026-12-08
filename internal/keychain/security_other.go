@@ -12,10 +12,6 @@ func (*security) add([]attr) error {
 	return ErrUnsupported
 }
 
-func (*security) update(_, _ []attr) error {
-	return ErrUnsupported
-}
-
 func (*security) delete([]attr) error {
 	return ErrUnsupported
 }
