@@ -11,6 +11,13 @@ targets:
     platform: macOS
     sources:
       - Inbie
+    info:
+      path: Inbie/Info.plist
+      properties:
+        # Mail still links many images over plain http, as Apple Mail loads them. The
+        # exception covers only the message web views; the app's own requests keep ATS.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoadsInWebContent: true
     dependencies:
       - package: InbieKit
         products: [InbieKit, InbieMail, InbieMailMock, InbieCompose]
