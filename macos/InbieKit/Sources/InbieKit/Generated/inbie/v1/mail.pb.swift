@@ -449,6 +449,19 @@ public nonisolated struct Inbie_V1_Message: @unchecked Sendable {
     set {_uniqueStorage()._attachments = newValue}
   }
 
+  /// The person loaded the message's remote content, which it keeps loading.
+  public var remoteContentAllowed: Bool {
+    get {_storage._remoteContentAllowed}
+    set {_uniqueStorage()._remoteContentAllowed = newValue}
+  }
+
+  /// The sender is a trusted address or in a trusted domain, an address mail was sent
+  /// to, or one of the person's own addresses.
+  public var senderTrusted: Bool {
+    get {_storage._senderTrusted}
+    set {_uniqueStorage()._senderTrusted = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1441,6 +1454,133 @@ public nonisolated struct Inbie_V1_OutboxMessage: Sendable {
   fileprivate var _sendAt: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
 }
 
+public nonisolated struct Inbie_V1_AllowRemoteContentRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var messageID: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Inbie_V1_AllowRemoteContentResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Inbie_V1_TrustSenderRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// An address such as lena@example.com, or a domain such as example.com.
+  public var sender: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Inbie_V1_TrustSenderResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var sender: Inbie_V1_TrustedSender {
+    get {_sender ?? Inbie_V1_TrustedSender()}
+    set {_sender = newValue}
+  }
+  /// Returns true if `sender` has been explicitly set.
+  public var hasSender: Bool {self._sender != nil}
+  /// Clears the value of `sender`. Subsequent reads from it will return its default value.
+  public mutating func clearSender() {self._sender = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _sender: Inbie_V1_TrustedSender? = nil
+}
+
+public nonisolated struct Inbie_V1_ListTrustedSendersRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Inbie_V1_ListTrustedSendersResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var senders: [Inbie_V1_TrustedSender] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Inbie_V1_RemoveTrustedSenderRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// As TrustSenderRequest.sender.
+  public var sender: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Inbie_V1_RemoveTrustedSenderResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// TrustedSender is an address, or a domain with its subdomains, whose mail loads remote
+/// content.
+public nonisolated struct Inbie_V1_TrustedSender: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// A lowercase address, or a lowercase domain without an @.
+  public var sender: String = String()
+
+  public var trustedAt: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_trustedAt ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_trustedAt = newValue}
+  }
+  /// Returns true if `trustedAt` has been explicitly set.
+  public var hasTrustedAt: Bool {self._trustedAt != nil}
+  /// Clears the value of `trustedAt`. Subsequent reads from it will return its default value.
+  public mutating func clearTrustedAt() {self._trustedAt = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _trustedAt: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+}
+
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
 
 fileprivate nonisolated let _protobuf_package = "inbie.v1"
@@ -1875,7 +2015,7 @@ nonisolated extension Inbie_V1_GetThreadResponse: SwiftProtobuf.Message, SwiftPr
 
 nonisolated extension Inbie_V1_Message: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Message"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}thread_id\0\u{3}account_id\0\u{1}subject\0\u{1}from\0\u{1}to\0\u{1}cc\0\u{1}bcc\0\u{3}delivered_to\0\u{3}sent_at\0\u{3}received_at\0\u{1}unread\0\u{1}flagged\0\u{3}has_attachments\0\u{1}body\0\u{1}answered\0\u{3}mailbox_role\0\u{1}trashed\0\u{1}junk\0\u{1}attachments\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}thread_id\0\u{3}account_id\0\u{1}subject\0\u{1}from\0\u{1}to\0\u{1}cc\0\u{1}bcc\0\u{3}delivered_to\0\u{3}sent_at\0\u{3}received_at\0\u{1}unread\0\u{1}flagged\0\u{3}has_attachments\0\u{1}body\0\u{1}answered\0\u{3}mailbox_role\0\u{1}trashed\0\u{1}junk\0\u{1}attachments\0\u{3}remote_content_allowed\0\u{3}sender_trusted\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -1898,6 +2038,8 @@ nonisolated extension Inbie_V1_Message: SwiftProtobuf.Message, SwiftProtobuf._Me
     var _trashed: Bool = false
     var _junk: Bool = false
     var _attachments: [Inbie_V1_Attachment] = []
+    var _remoteContentAllowed: Bool = false
+    var _senderTrusted: Bool = false
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -1928,6 +2070,8 @@ nonisolated extension Inbie_V1_Message: SwiftProtobuf.Message, SwiftProtobuf._Me
       _trashed = source._trashed
       _junk = source._junk
       _attachments = source._attachments
+      _remoteContentAllowed = source._remoteContentAllowed
+      _senderTrusted = source._senderTrusted
     }
   }
 
@@ -1966,6 +2110,8 @@ nonisolated extension Inbie_V1_Message: SwiftProtobuf.Message, SwiftProtobuf._Me
         case 18: try { try decoder.decodeSingularBoolField(value: &_storage._trashed) }()
         case 19: try { try decoder.decodeSingularBoolField(value: &_storage._junk) }()
         case 20: try { try decoder.decodeRepeatedMessageField(value: &_storage._attachments) }()
+        case 21: try { try decoder.decodeSingularBoolField(value: &_storage._remoteContentAllowed) }()
+        case 22: try { try decoder.decodeSingularBoolField(value: &_storage._senderTrusted) }()
         default: break
         }
       }
@@ -2038,6 +2184,12 @@ nonisolated extension Inbie_V1_Message: SwiftProtobuf.Message, SwiftProtobuf._Me
       if !_storage._attachments.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._attachments, fieldNumber: 20)
       }
+      if _storage._remoteContentAllowed != false {
+        try visitor.visitSingularBoolField(value: _storage._remoteContentAllowed, fieldNumber: 21)
+      }
+      if _storage._senderTrusted != false {
+        try visitor.visitSingularBoolField(value: _storage._senderTrusted, fieldNumber: 22)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -2067,6 +2219,8 @@ nonisolated extension Inbie_V1_Message: SwiftProtobuf.Message, SwiftProtobuf._Me
         if _storage._trashed != rhs_storage._trashed {return false}
         if _storage._junk != rhs_storage._junk {return false}
         if _storage._attachments != rhs_storage._attachments {return false}
+        if _storage._remoteContentAllowed != rhs_storage._remoteContentAllowed {return false}
+        if _storage._senderTrusted != rhs_storage._senderTrusted {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -3826,6 +3980,256 @@ nonisolated extension Inbie_V1_OutboxMessage: SwiftProtobuf.Message, SwiftProtob
     if lhs._sendAt != rhs._sendAt {return false}
     if lhs.error != rhs.error {return false}
     if lhs.failed != rhs.failed {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_AllowRemoteContentRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".AllowRemoteContentRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}message_id\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.messageID) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.messageID.isEmpty {
+      try visitor.visitSingularStringField(value: self.messageID, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_AllowRemoteContentRequest, rhs: Inbie_V1_AllowRemoteContentRequest) -> Bool {
+    if lhs.messageID != rhs.messageID {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_AllowRemoteContentResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".AllowRemoteContentResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap()
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    // Load everything into unknown fields
+    while try decoder.nextFieldNumber() != nil {}
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_AllowRemoteContentResponse, rhs: Inbie_V1_AllowRemoteContentResponse) -> Bool {
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_TrustSenderRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TrustSenderRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}sender\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.sender) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.sender.isEmpty {
+      try visitor.visitSingularStringField(value: self.sender, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_TrustSenderRequest, rhs: Inbie_V1_TrustSenderRequest) -> Bool {
+    if lhs.sender != rhs.sender {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_TrustSenderResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TrustSenderResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}sender\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._sender) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._sender {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_TrustSenderResponse, rhs: Inbie_V1_TrustSenderResponse) -> Bool {
+    if lhs._sender != rhs._sender {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_ListTrustedSendersRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ListTrustedSendersRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap()
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    // Load everything into unknown fields
+    while try decoder.nextFieldNumber() != nil {}
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_ListTrustedSendersRequest, rhs: Inbie_V1_ListTrustedSendersRequest) -> Bool {
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_ListTrustedSendersResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ListTrustedSendersResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}senders\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.senders) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.senders.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.senders, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_ListTrustedSendersResponse, rhs: Inbie_V1_ListTrustedSendersResponse) -> Bool {
+    if lhs.senders != rhs.senders {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_RemoveTrustedSenderRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".RemoveTrustedSenderRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}sender\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.sender) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.sender.isEmpty {
+      try visitor.visitSingularStringField(value: self.sender, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_RemoveTrustedSenderRequest, rhs: Inbie_V1_RemoveTrustedSenderRequest) -> Bool {
+    if lhs.sender != rhs.sender {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_RemoveTrustedSenderResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".RemoveTrustedSenderResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap()
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    // Load everything into unknown fields
+    while try decoder.nextFieldNumber() != nil {}
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_RemoveTrustedSenderResponse, rhs: Inbie_V1_RemoveTrustedSenderResponse) -> Bool {
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_TrustedSender: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TrustedSender"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}sender\0\u{3}trusted_at\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.sender) }()
+      case 2: try { try decoder.decodeSingularMessageField(value: &self._trustedAt) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.sender.isEmpty {
+      try visitor.visitSingularStringField(value: self.sender, fieldNumber: 1)
+    }
+    try { if let v = self._trustedAt {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_TrustedSender, rhs: Inbie_V1_TrustedSender) -> Bool {
+    if lhs.sender != rhs.sender {return false}
+    if lhs._trustedAt != rhs._trustedAt {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

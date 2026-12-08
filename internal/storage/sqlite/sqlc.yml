@@ -46,3 +46,7 @@ sql:
             go_type: "bool"
           - column: "drafts.saved_at"
             go_type: *time
+          - column: "trusted_senders.trusted_at"
+            go_type: *time
+          - column: "remote_content_messages.allowed_at"
+            go_type: *time

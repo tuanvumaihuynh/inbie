@@ -171,6 +171,7 @@ func runServer(ctx context.Context, root *rootOptions, opts serverRunOptions) (e
 		mailboxStore,
 		accountStore,
 		outboxStore,
+		sqlite.NewRemoteContentStore(db, gen.Queries{}),
 		configService,
 		syncService,
 	)

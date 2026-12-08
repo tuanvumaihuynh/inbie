@@ -111,6 +111,26 @@ public protocol Inbie_V1_MailServiceClientInterface: Sendable {
     /// DeleteDraft deletes a draft here and on the server.
     @available(iOS 13, *)
     func `deleteDraft`(request: Inbie_V1_DeleteDraftRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_DeleteDraftResponse>
+
+    /// AllowRemoteContent keeps that a message loads its remote content from now on, in
+    /// Spam too. An unknown message fails with NOT_FOUND.
+    @available(iOS 13, *)
+    func `allowRemoteContent`(request: Inbie_V1_AllowRemoteContentRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_AllowRemoteContentResponse>
+
+    /// TrustSender trusts an address, or a domain with its subdomains, so its mail loads
+    /// remote content when the app loads it only from trusted senders. Trusting one again
+    /// changes nothing. A sender that is neither fails with INVALID_ARGUMENT.
+    @available(iOS 13, *)
+    func `trustSender`(request: Inbie_V1_TrustSenderRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_TrustSenderResponse>
+
+    /// ListTrustedSenders returns the trusted addresses and domains, sorted.
+    @available(iOS 13, *)
+    func `listTrustedSenders`(request: Inbie_V1_ListTrustedSendersRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_ListTrustedSendersResponse>
+
+    /// RemoveTrustedSender stops trusting an address or a domain. One that is not trusted
+    /// fails with NOT_FOUND.
+    @available(iOS 13, *)
+    func `removeTrustedSender`(request: Inbie_V1_RemoveTrustedSenderRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_RemoveTrustedSenderResponse>
 }
 
 /// Concrete implementation of `Inbie_V1_MailServiceClientInterface`.
@@ -216,6 +236,26 @@ public final class Inbie_V1_MailServiceClient: Inbie_V1_MailServiceClientInterfa
         return await self.client.unary(path: "/inbie.v1.MailService/DeleteDraft", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
+    @available(iOS 13, *)
+    public func `allowRemoteContent`(request: Inbie_V1_AllowRemoteContentRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_AllowRemoteContentResponse> {
+        return await self.client.unary(path: "/inbie.v1.MailService/AllowRemoteContent", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `trustSender`(request: Inbie_V1_TrustSenderRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_TrustSenderResponse> {
+        return await self.client.unary(path: "/inbie.v1.MailService/TrustSender", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `listTrustedSenders`(request: Inbie_V1_ListTrustedSendersRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_ListTrustedSendersResponse> {
+        return await self.client.unary(path: "/inbie.v1.MailService/ListTrustedSenders", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `removeTrustedSender`(request: Inbie_V1_RemoveTrustedSenderRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Inbie_V1_RemoveTrustedSenderResponse> {
+        return await self.client.unary(path: "/inbie.v1.MailService/RemoveTrustedSender", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
     public enum Metadata {
         public enum Methods {
             public static let listThreads = Connect.MethodSpec(name: "ListThreads", service: "inbie.v1.MailService", type: .unary)
@@ -237,6 +277,10 @@ public final class Inbie_V1_MailServiceClient: Inbie_V1_MailServiceClientInterfa
             public static let saveDraft = Connect.MethodSpec(name: "SaveDraft", service: "inbie.v1.MailService", type: .unary)
             public static let getDraft = Connect.MethodSpec(name: "GetDraft", service: "inbie.v1.MailService", type: .unary)
             public static let deleteDraft = Connect.MethodSpec(name: "DeleteDraft", service: "inbie.v1.MailService", type: .unary)
+            public static let allowRemoteContent = Connect.MethodSpec(name: "AllowRemoteContent", service: "inbie.v1.MailService", type: .unary)
+            public static let trustSender = Connect.MethodSpec(name: "TrustSender", service: "inbie.v1.MailService", type: .unary)
+            public static let listTrustedSenders = Connect.MethodSpec(name: "ListTrustedSenders", service: "inbie.v1.MailService", type: .unary)
+            public static let removeTrustedSender = Connect.MethodSpec(name: "RemoveTrustedSender", service: "inbie.v1.MailService", type: .unary)
         }
     }
 }

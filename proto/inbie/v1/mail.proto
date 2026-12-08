@@ -73,6 +73,19 @@ service MailService {
   rpc GetDraft(GetDraftRequest) returns (GetDraftResponse);
   // DeleteDraft deletes a draft here and on the server.
   rpc DeleteDraft(DeleteDraftRequest) returns (DeleteDraftResponse);
+
+  // AllowRemoteContent keeps that a message loads its remote content from now on, in
+  // Spam too. An unknown message fails with NOT_FOUND.
+  rpc AllowRemoteContent(AllowRemoteContentRequest) returns (AllowRemoteContentResponse);
+  // TrustSender trusts an address, or a domain with its subdomains, so its mail loads
+  // remote content when the app loads it only from trusted senders. Trusting one again
+  // changes nothing. A sender that is neither fails with INVALID_ARGUMENT.
+  rpc TrustSender(TrustSenderRequest) returns (TrustSenderResponse);
+  // ListTrustedSenders returns the trusted addresses and domains, sorted.
+  rpc ListTrustedSenders(ListTrustedSendersRequest) returns (ListTrustedSendersResponse);
+  // RemoveTrustedSender stops trusting an address or a domain. One that is not trusted
+  // fails with NOT_FOUND.
+  rpc RemoveTrustedSender(RemoveTrustedSenderRequest) returns (RemoveTrustedSenderResponse);
 }
 
 enum MailboxRole {
@@ -197,6 +210,11 @@ message Message {
   // The attachments and the inline parts of the HTML; empty until the body is
   // downloaded.
   repeated Attachment attachments = 20;
+  // The person loaded the message's remote content, which it keeps loading.
+  bool remote_content_allowed = 21;
+  // The sender is a trusted address or in a trusted domain, an address mail was sent
+  // to, or one of the person's own addresses.
+  bool sender_trusted = 22;
 }
 
 // Attachment is a file a message carries, or a part its HTML shows inline, such as an
@@ -528,4 +546,40 @@ message OutboxMessage {
   // Set when the server refused the message, so it is not tried again. CancelSend
   // takes it out.
   bool failed = 7;
+}
+
+message AllowRemoteContentRequest {
+  string message_id = 1;
+}
+
+message AllowRemoteContentResponse {}
+
+message TrustSenderRequest {
+  // An address such as lena@example.com, or a domain such as example.com.
+  string sender = 1;
+}
+
+message TrustSenderResponse {
+  TrustedSender sender = 1;
+}
+
+message ListTrustedSendersRequest {}
+
+message ListTrustedSendersResponse {
+  repeated TrustedSender senders = 1;
+}
+
+message RemoveTrustedSenderRequest {
+  // As TrustSenderRequest.sender.
+  string sender = 1;
+}
+
+message RemoveTrustedSenderResponse {}
+
+// TrustedSender is an address, or a domain with its subdomains, whose mail loads remote
+// content.
+message TrustedSender {
+  // A lowercase address, or a lowercase domain without an @.
+  string sender = 1;
+  google.protobuf.Timestamp trusted_at = 2;
 }

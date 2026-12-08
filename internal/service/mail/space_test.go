@@ -25,7 +25,7 @@ var spacesConfig = config.Config{Spaces: map[string]config.Space{
 }}
 
 func newSpaceService(search *fakeSearchStore, messages mail.MessageStore) *mail.Service {
-	return mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), search, messages, &fakeMailboxStore{}, nil, nil, &fakeConfig{cfg: spacesConfig}, &fakeSyncService{})
+	return mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), search, messages, &fakeMailboxStore{}, nil, nil, nil, &fakeConfig{cfg: spacesConfig}, &fakeSyncService{})
 }
 
 func TestListThreadsInASpace(t *testing.T) {
@@ -152,7 +152,7 @@ func TestSpacesOnTheStore(t *testing.T) {
 	readMe := create(3, "me@app2.com", true)
 	other := create(4, "ana@stint.dev", false)
 
-	service := mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), sqlite.NewSearchStore(db), messages, sqlite.NewMailboxStore(db, gen.Queries{}), nil, nil, &fakeConfig{cfg: spacesConfig}, &fakeSyncService{})
+	service := mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), sqlite.NewSearchStore(db), messages, sqlite.NewMailboxStore(db, gen.Queries{}), nil, nil, nil, &fakeConfig{cfg: spacesConfig}, &fakeSyncService{})
 	list := func(view mail.View) []domain.MessageID {
 		res, err := service.ListThreads(ctx, mail.ListThreadsParams{View: view})
 		require.NoError(t, err)

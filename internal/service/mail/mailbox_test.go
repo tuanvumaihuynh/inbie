@@ -43,7 +43,7 @@ func (f *fakeMailboxStore) ListMailboxesByAccount(_ context.Context, accountID d
 }
 
 func newMailboxService(search *fakeSearchStore, messages *fakeMessageStore, mailboxes *fakeMailboxStore) *mail.Service {
-	return mail.New(discardLogger(), search, messages, mailboxes, nil, nil, nil, &fakeSyncService{})
+	return mail.New(discardLogger(), search, messages, mailboxes, nil, nil, nil, nil, &fakeSyncService{})
 }
 
 func discardLogger() *slog.Logger {
@@ -143,7 +143,7 @@ func (s *moveStore) SetThreadsJunk(_ context.Context, _ []domain.ThreadID, junk 
 func TestMoveAndSetJunk(t *testing.T) {
 	store := &moveStore{}
 	syncService := &fakeSyncService{}
-	service := mail.New(discardLogger(), nil, store, nil, nil, nil, nil, syncService)
+	service := mail.New(discardLogger(), nil, store, nil, nil, nil, nil, nil, syncService)
 
 	move, err := service.Move(t.Context(), mail.MoveParams{ThreadIDs: []domain.ThreadID{7}, MailboxID: 4})
 	require.NoError(t, err)

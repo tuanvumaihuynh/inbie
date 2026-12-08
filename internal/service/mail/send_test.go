@@ -126,7 +126,7 @@ func newSendFixture() *sendFixture {
 		{ID: 2, Email: "ana@old.dev"},
 		{ID: 3, Email: "cy@stint.dev", SMTPHost: "smtp.stint.dev", SMTPPort: 465, SMTPSecurity: domain.SMTPSecurityTLS},
 	}}
-	f.service = mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), nil, f.messages, nil, f.accounts, f.outbox, f.config, f.sync)
+	f.service = mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), nil, f.messages, nil, f.accounts, f.outbox, nil, f.config, f.sync)
 	f.service.SetClock(func() time.Time { return sendNow }, time.UTC)
 
 	return f

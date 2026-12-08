@@ -49,7 +49,7 @@ func TestGetAttachment(t *testing.T) {
 	logo := domain.Attachment{MessageID: 70, Part: "1.2", Name: "logo.png", MIMEType: "image/png", Size: 3, ContentID: new("logo@x"), Inline: true}
 	store := &attachmentStore{attachments: []domain.Attachment{pdf, logo}}
 	syncService := &fakeSyncService{attachmentDir: dir}
-	service := mail.New(discardLogger(), nil, store, nil, nil, nil, nil, syncService)
+	service := mail.New(discardLogger(), nil, store, nil, nil, nil, nil, nil, syncService)
 
 	read := func(params mail.GetAttachmentParams) (mail.AttachmentFile, string) {
 		t.Helper()

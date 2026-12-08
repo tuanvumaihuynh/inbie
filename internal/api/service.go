@@ -69,6 +69,10 @@ type MailService interface {
 	SaveDraft(ctx context.Context, params mail.SaveDraftParams) (mail.Draft, error)
 	GetDraft(ctx context.Context, id domain.MessageID) (mail.Draft, error)
 	DeleteDraft(ctx context.Context, id domain.MessageID) error
+	AllowRemoteContent(ctx context.Context, id domain.MessageID) error
+	TrustSender(ctx context.Context, sender string) (domain.TrustedSender, error)
+	ListTrustedSenders(ctx context.Context) ([]domain.TrustedSender, error)
+	RemoveTrustedSender(ctx context.Context, sender string) error
 }
 
 // SyncService reports how the sync of the accounts goes.
