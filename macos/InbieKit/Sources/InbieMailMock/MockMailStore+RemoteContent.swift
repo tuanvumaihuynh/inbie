@@ -21,6 +21,9 @@ extension MockMailStore {
         guard !sender.contains(" "), host.contains("."), sender.split(separator: "@").count <= 2 else {
             throw MailStoreError.rejected("A trusted sender is an email address or a domain such as example.com.")
         }
+        if !sender.contains("@") {
+            sender = Self.trustDomain(ofHost: sender)
+        }
         let trusted = storedTrustedSenders[sender] ?? TrustedSender(sender: sender, trustedAt: currentDate)
         storedTrustedSenders[sender] = trusted
         return trusted
@@ -46,7 +49,15 @@ extension MockMailStore {
             let email = thread.messages[index].from.email.lowercased()
             thread.messages[index].isFromTrustedSender =
                 known.contains(email) || storedTrustedSenders.values.contains { $0.covers(email) }
+            let host = thread.messages[index].from.domain
+            thread.messages[index].senderTrustDomain = host.contains(".") ? Self.trustDomain(ofHost: host) : ""
         }
         return thread
+    }
+
+    /// The last two labels of `host`, which stand in for the registrable domain the core finds by the
+    /// public suffix list.
+    private static func trustDomain(ofHost host: String) -> String {
+        host.split(separator: ".").suffix(2).joined(separator: ".")
     }
 }

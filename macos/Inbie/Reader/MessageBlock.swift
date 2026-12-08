@@ -24,6 +24,7 @@ struct MessageBlock: View {
             if !loadsRemoteImages, case .html(let markup) = message.body, RemoteContent.isPresent(in: markup) {
                 RemoteContentBanner(
                     sender: message.from,
+                    senderTrustDomain: message.senderTrustDomain,
                     loadImages: { model.loadRemoteContent(of: message) },
                     trust: canTrustSenders ? { alwaysLoad(from: $0) } : nil
                 )

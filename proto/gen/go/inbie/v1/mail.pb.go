@@ -799,8 +799,12 @@ type Message struct {
 	// The sender is a trusted address or in a trusted domain, an address mail was sent
 	// to, or one of the person's own addresses.
 	SenderTrusted bool `protobuf:"varint,22,opt,name=sender_trusted,json=senderTrusted,proto3" json:"sender_trusted,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The domain that trusting the sender's whole organization trusts: the registrable
+	// domain of its address, such as example.co.uk for news@mail.example.co.uk. Empty when
+	// the address has no domain that can be trusted.
+	SenderTrustDomain string `protobuf:"bytes,23,opt,name=sender_trust_domain,json=senderTrustDomain,proto3" json:"sender_trust_domain,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Message) Reset() {
@@ -985,6 +989,13 @@ func (x *Message) GetSenderTrusted() bool {
 		return x.SenderTrusted
 	}
 	return false
+}
+
+func (x *Message) GetSenderTrustDomain() string {
+	if x != nil {
+		return x.SenderTrustDomain
+	}
+	return ""
 }
 
 // Attachment is a file a message carries, or a part its HTML shows inline, such as an
@@ -4154,7 +4165,7 @@ const file_inbie_v1_mail_proto_rawDesc = "" +
 	"\x10GetThreadRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"B\n" +
 	"\x11GetThreadResponse\x12-\n" +
-	"\bmessages\x18\x01 \x03(\v2\x11.inbie.v1.MessageR\bmessages\"\xc8\x06\n" +
+	"\bmessages\x18\x01 \x03(\v2\x11.inbie.v1.MessageR\bmessages\"\xf8\x06\n" +
 	"\aMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tthread_id\x18\x02 \x01(\tR\bthreadId\x12\x1d\n" +
@@ -4180,7 +4191,8 @@ const file_inbie_v1_mail_proto_rawDesc = "" +
 	"\x04junk\x18\x13 \x01(\bR\x04junk\x126\n" +
 	"\vattachments\x18\x14 \x03(\v2\x14.inbie.v1.AttachmentR\vattachments\x124\n" +
 	"\x16remote_content_allowed\x18\x15 \x01(\bR\x14remoteContentAllowed\x12%\n" +
-	"\x0esender_trusted\x18\x16 \x01(\bR\rsenderTrusted\"\x98\x01\n" +
+	"\x0esender_trusted\x18\x16 \x01(\bR\rsenderTrusted\x12.\n" +
+	"\x13sender_trust_domain\x18\x17 \x01(\tR\x11senderTrustDomain\"\x98\x01\n" +
 	"\n" +
 	"Attachment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +

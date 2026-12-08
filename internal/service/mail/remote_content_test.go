@@ -102,7 +102,7 @@ func TestTrustSender(t *testing.T) {
 	assert.Equal(t, map[domain.MessageID][2]bool{news: {}, lena: {}, own: {false, true}}, f.remoteContent(t),
 		"only the account's own address is trusted at first")
 
-	sender, err := f.service.TrustSender(ctx, " @Shop.Example ")
+	sender, err := f.service.TrustSender(ctx, " @Mail.Shop.Example ")
 	require.NoError(t, err)
 	assert.Equal(t, "shop.example", sender.Sender)
 

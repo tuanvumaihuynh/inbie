@@ -142,7 +142,8 @@ func messageFromProto(_ message: Inbie_V1_Message) -> InbieMail.Message {
         attachments: message.attachments.map(attachmentFromProto),
         accountID: message.accountID.isEmpty ? nil : message.accountID,
         allowsRemoteContent: message.remoteContentAllowed,
-        isFromTrustedSender: message.senderTrusted
+        isFromTrustedSender: message.senderTrusted,
+        senderTrustDomain: message.senderTrustDomain
     )
 }
 

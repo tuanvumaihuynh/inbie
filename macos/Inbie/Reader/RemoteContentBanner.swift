@@ -4,6 +4,8 @@ import SwiftUI
 /// Above the body of a message whose remote content stayed blocked, as Apple Mail offers to load it.
 struct RemoteContentBanner: View {
     let sender: Address
+    /// The sender's registrable domain, which Always Load offers; empty when there is none.
+    let senderTrustDomain: String
     /// Loads this message's images, and keeps loading them.
     let loadImages: () -> Void
     /// Trusts an address or a domain, so its mail loads images from now on; nil when trust changes
@@ -30,9 +32,9 @@ struct RemoteContentBanner: View {
                     Button("From \(sender.email.lowercased())") {
                         trust(sender.email)
                     }
-                    if !sender.domain.isEmpty {
-                        Button("From \(sender.domain)") {
-                            trust(sender.domain)
+                    if !senderTrustDomain.isEmpty {
+                        Button("From \(senderTrustDomain)") {
+                            trust(senderTrustDomain)
                         }
                     }
                 }
@@ -53,7 +55,12 @@ struct RemoteContentBanner: View {
 }
 
 #Preview("Remote content banner") {
-    RemoteContentBanner(sender: Address(name: "Shop", email: "news@mail.shop.example"), loadImages: {}, trust: { _ in })
-        .padding()
-        .frame(width: 640)
+    RemoteContentBanner(
+        sender: Address(name: "Shop", email: "news@mail.shop.example"),
+        senderTrustDomain: "shop.example",
+        loadImages: {},
+        trust: { _ in }
+    )
+    .padding()
+    .frame(width: 640)
 }

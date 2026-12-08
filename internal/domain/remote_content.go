@@ -1,8 +1,11 @@
 package domain
 
 import (
+	"net"
 	"strings"
 	"time"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 // TrustedSender is an address, or a domain with its subdomains, whose mail loads remote
@@ -14,8 +17,10 @@ type TrustedSender struct {
 	TrustedAt time.Time
 }
 
-// NormalizeTrustedSender returns sender lowercased and trimmed, without the @ in front of
-// a domain, and false when it is neither an address nor a domain with a dot.
+// NormalizeTrustedSender returns sender lowercased and trimmed, and a domain as its
+// registrable domain without an @ in front, so @mail.example.co.uk is example.co.uk. It
+// returns false when sender is neither an address nor a domain with a dot, or is a public
+// suffix such as co.uk.
 func NormalizeTrustedSender(sender string) (string, bool) {
 	sender = strings.ToLower(strings.TrimSpace(sender))
 	sender = strings.TrimPrefix(sender, "@")
@@ -36,7 +41,46 @@ func NormalizeTrustedSender(sender string) (string, bool) {
 		return "", false
 	}
 
+	if host == sender {
+		return registrableDomain(host)
+	}
+
 	return sender, true
+}
+
+// SenderTrustDomain returns the domain that trusting email's sender as a whole trusts:
+// its registrable domain, such as pinterest.com for news@inspire.pinterest.com. It
+// returns an empty string when email has no domain that can be trusted.
+func SenderTrustDomain(email string) string {
+	at := strings.LastIndexByte(email, '@')
+	if at < 0 {
+		return ""
+	}
+
+	d, ok := NormalizeTrustedSender(email[at+1:])
+	if !ok {
+		return ""
+	}
+
+	return d
+}
+
+// registrableDomain returns host's registrable domain by the public suffix list, host
+// itself when it is an IP address or has none, and false when host is a public suffix.
+func registrableDomain(host string) (string, bool) {
+	if strings.HasPrefix(host, "[") || net.ParseIP(host) != nil {
+		return host, true
+	}
+
+	if d, err := publicsuffix.EffectiveTLDPlusOne(host); err == nil {
+		return d, true
+	}
+
+	if suffix, _ := publicsuffix.PublicSuffix(host); suffix == host {
+		return "", false
+	}
+
+	return host, true
 }
 
 func isSpaceOrControl(r rune) bool {

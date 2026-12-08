@@ -118,8 +118,9 @@ public protocol Inbie_V1_MailServiceClientInterface: Sendable {
     func `allowRemoteContent`(request: Inbie_V1_AllowRemoteContentRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_AllowRemoteContentResponse>
 
     /// TrustSender trusts an address, or a domain with its subdomains, so its mail loads
-    /// remote content when the app loads it only from trusted senders. Trusting one again
-    /// changes nothing. A sender that is neither fails with INVALID_ARGUMENT.
+    /// remote content when the app loads it only from trusted senders. A domain is kept as
+    /// its registrable domain, so mail.example.co.uk trusts example.co.uk. Trusting one
+    /// again changes nothing. A sender that is neither fails with INVALID_ARGUMENT.
     @available(iOS 13, *)
     func `trustSender`(request: Inbie_V1_TrustSenderRequest, headers: Connect.Headers) async -> ResponseMessage<Inbie_V1_TrustSenderResponse>
 

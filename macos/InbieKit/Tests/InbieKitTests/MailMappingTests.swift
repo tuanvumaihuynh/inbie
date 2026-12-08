@@ -198,15 +198,19 @@ struct MailMappingTests {
         let plain = messageFromProto(.with { $0.from = [.with { $0.email = "news@shop.example" }] })
         #expect(!plain.allowsRemoteContent)
         #expect(!plain.isFromTrustedSender)
+        #expect(plain.senderTrustDomain.isEmpty)
 
         let trusted = messageFromProto(
             .with {
+                $0.from = [.with { $0.email = "news@inspire.pinterest.com" }]
                 $0.remoteContentAllowed = true
                 $0.senderTrusted = true
+                $0.senderTrustDomain = "pinterest.com"
             }
         )
         #expect(trusted.allowsRemoteContent)
         #expect(trusted.isFromTrustedSender)
+        #expect(trusted.senderTrustDomain == "pinterest.com")
     }
 
     @Test(arguments: [

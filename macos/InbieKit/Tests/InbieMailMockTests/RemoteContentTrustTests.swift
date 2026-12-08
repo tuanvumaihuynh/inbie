@@ -15,8 +15,9 @@ struct RemoteContentTrustTests {
         #expect(allowed.allowsRemoteContent)
         #expect(!allowed.isFromTrustedSender)
 
-        let trusted = try await store.trustSender("@" + message.from.domain.uppercased())
-        #expect(trusted.sender == message.from.domain)
+        #expect(message.senderTrustDomain == "brightlabs.test")
+        let trusted = try await store.trustSender("@Mail." + message.senderTrustDomain.uppercased())
+        #expect(trusted.sender == message.senderTrustDomain)
         #expect(try await store.thread(id: "spam-partnership").messages.first?.isFromTrustedSender == true)
         #expect(try await store.trustedSenders() == [trusted])
 

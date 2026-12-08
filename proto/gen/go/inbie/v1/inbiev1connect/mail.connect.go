@@ -310,8 +310,9 @@ type MailServiceClient interface {
 	// Spam too. An unknown message fails with NOT_FOUND.
 	AllowRemoteContent(context.Context, *v1.AllowRemoteContentRequest) (*v1.AllowRemoteContentResponse, error)
 	// TrustSender trusts an address, or a domain with its subdomains, so its mail loads
-	// remote content when the app loads it only from trusted senders. Trusting one again
-	// changes nothing. A sender that is neither fails with INVALID_ARGUMENT.
+	// remote content when the app loads it only from trusted senders. A domain is kept as
+	// its registrable domain, so mail.example.co.uk trusts example.co.uk. Trusting one
+	// again changes nothing. A sender that is neither fails with INVALID_ARGUMENT.
 	TrustSender(context.Context, *v1.TrustSenderRequest) (*v1.TrustSenderResponse, error)
 	// ListTrustedSenders returns the trusted addresses and domains, sorted.
 	ListTrustedSenders(context.Context, *v1.ListTrustedSendersRequest) (*v1.ListTrustedSendersResponse, error)
@@ -416,8 +417,9 @@ type MailServiceHandler interface {
 	// Spam too. An unknown message fails with NOT_FOUND.
 	AllowRemoteContent(context.Context, *v1.AllowRemoteContentRequest) (*v1.AllowRemoteContentResponse, error)
 	// TrustSender trusts an address, or a domain with its subdomains, so its mail loads
-	// remote content when the app loads it only from trusted senders. Trusting one again
-	// changes nothing. A sender that is neither fails with INVALID_ARGUMENT.
+	// remote content when the app loads it only from trusted senders. A domain is kept as
+	// its registrable domain, so mail.example.co.uk trusts example.co.uk. Trusting one
+	// again changes nothing. A sender that is neither fails with INVALID_ARGUMENT.
 	TrustSender(context.Context, *v1.TrustSenderRequest) (*v1.TrustSenderResponse, error)
 	// ListTrustedSenders returns the trusted addresses and domains, sorted.
 	ListTrustedSenders(context.Context, *v1.ListTrustedSendersRequest) (*v1.ListTrustedSendersResponse, error)

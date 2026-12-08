@@ -779,6 +779,10 @@ func messageToProto(m domain.ThreadMessage) *inbiev1.Message {
 		}
 	}
 
+	if len(res.From) > 0 {
+		res.SenderTrustDomain = domain.SenderTrustDomain(res.From[0].GetEmail())
+	}
+
 	if m.Body != nil {
 		res.Body = &inbiev1.MessageBody{
 			Text:        m.Body.Text,

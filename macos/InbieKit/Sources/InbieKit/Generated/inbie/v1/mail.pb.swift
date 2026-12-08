@@ -462,6 +462,14 @@ public nonisolated struct Inbie_V1_Message: @unchecked Sendable {
     set {_uniqueStorage()._senderTrusted = newValue}
   }
 
+  /// The domain that trusting the sender's whole organization trusts: the registrable
+  /// domain of its address, such as example.co.uk for news@mail.example.co.uk. Empty when
+  /// the address has no domain that can be trusted.
+  public var senderTrustDomain: String {
+    get {_storage._senderTrustDomain}
+    set {_uniqueStorage()._senderTrustDomain = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -2015,7 +2023,7 @@ nonisolated extension Inbie_V1_GetThreadResponse: SwiftProtobuf.Message, SwiftPr
 
 nonisolated extension Inbie_V1_Message: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Message"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}thread_id\0\u{3}account_id\0\u{1}subject\0\u{1}from\0\u{1}to\0\u{1}cc\0\u{1}bcc\0\u{3}delivered_to\0\u{3}sent_at\0\u{3}received_at\0\u{1}unread\0\u{1}flagged\0\u{3}has_attachments\0\u{1}body\0\u{1}answered\0\u{3}mailbox_role\0\u{1}trashed\0\u{1}junk\0\u{1}attachments\0\u{3}remote_content_allowed\0\u{3}sender_trusted\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}thread_id\0\u{3}account_id\0\u{1}subject\0\u{1}from\0\u{1}to\0\u{1}cc\0\u{1}bcc\0\u{3}delivered_to\0\u{3}sent_at\0\u{3}received_at\0\u{1}unread\0\u{1}flagged\0\u{3}has_attachments\0\u{1}body\0\u{1}answered\0\u{3}mailbox_role\0\u{1}trashed\0\u{1}junk\0\u{1}attachments\0\u{3}remote_content_allowed\0\u{3}sender_trusted\0\u{3}sender_trust_domain\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -2040,6 +2048,7 @@ nonisolated extension Inbie_V1_Message: SwiftProtobuf.Message, SwiftProtobuf._Me
     var _attachments: [Inbie_V1_Attachment] = []
     var _remoteContentAllowed: Bool = false
     var _senderTrusted: Bool = false
+    var _senderTrustDomain: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -2072,6 +2081,7 @@ nonisolated extension Inbie_V1_Message: SwiftProtobuf.Message, SwiftProtobuf._Me
       _attachments = source._attachments
       _remoteContentAllowed = source._remoteContentAllowed
       _senderTrusted = source._senderTrusted
+      _senderTrustDomain = source._senderTrustDomain
     }
   }
 
@@ -2112,6 +2122,7 @@ nonisolated extension Inbie_V1_Message: SwiftProtobuf.Message, SwiftProtobuf._Me
         case 20: try { try decoder.decodeRepeatedMessageField(value: &_storage._attachments) }()
         case 21: try { try decoder.decodeSingularBoolField(value: &_storage._remoteContentAllowed) }()
         case 22: try { try decoder.decodeSingularBoolField(value: &_storage._senderTrusted) }()
+        case 23: try { try decoder.decodeSingularStringField(value: &_storage._senderTrustDomain) }()
         default: break
         }
       }
@@ -2190,6 +2201,9 @@ nonisolated extension Inbie_V1_Message: SwiftProtobuf.Message, SwiftProtobuf._Me
       if _storage._senderTrusted != false {
         try visitor.visitSingularBoolField(value: _storage._senderTrusted, fieldNumber: 22)
       }
+      if !_storage._senderTrustDomain.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._senderTrustDomain, fieldNumber: 23)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -2221,6 +2235,7 @@ nonisolated extension Inbie_V1_Message: SwiftProtobuf.Message, SwiftProtobuf._Me
         if _storage._attachments != rhs_storage._attachments {return false}
         if _storage._remoteContentAllowed != rhs_storage._remoteContentAllowed {return false}
         if _storage._senderTrusted != rhs_storage._senderTrusted {return false}
+        if _storage._senderTrustDomain != rhs_storage._senderTrustDomain {return false}
         return true
       }
       if !storagesAreEqual {return false}

@@ -78,8 +78,9 @@ service MailService {
   // Spam too. An unknown message fails with NOT_FOUND.
   rpc AllowRemoteContent(AllowRemoteContentRequest) returns (AllowRemoteContentResponse);
   // TrustSender trusts an address, or a domain with its subdomains, so its mail loads
-  // remote content when the app loads it only from trusted senders. Trusting one again
-  // changes nothing. A sender that is neither fails with INVALID_ARGUMENT.
+  // remote content when the app loads it only from trusted senders. A domain is kept as
+  // its registrable domain, so mail.example.co.uk trusts example.co.uk. Trusting one
+  // again changes nothing. A sender that is neither fails with INVALID_ARGUMENT.
   rpc TrustSender(TrustSenderRequest) returns (TrustSenderResponse);
   // ListTrustedSenders returns the trusted addresses and domains, sorted.
   rpc ListTrustedSenders(ListTrustedSendersRequest) returns (ListTrustedSendersResponse);
@@ -215,6 +216,10 @@ message Message {
   // The sender is a trusted address or in a trusted domain, an address mail was sent
   // to, or one of the person's own addresses.
   bool sender_trusted = 22;
+  // The domain that trusting the sender's whole organization trusts: the registrable
+  // domain of its address, such as example.co.uk for news@mail.example.co.uk. Empty when
+  // the address has no domain that can be trusted.
+  string sender_trust_domain = 23;
 }
 
 // Attachment is a file a message carries, or a part its HTML shows inline, such as an
