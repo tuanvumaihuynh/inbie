@@ -293,3 +293,56 @@ func TestLoadAcceptsDomainAliases(t *testing.T) {
 	require.Empty(t, problems)
 	require.Equal(t, []string{"hello@app1.com", "*@App2.co.uk", "*@my-app.dev"}, cfg.Spaces["work"].Aliases)
 }
+
+func TestLoadChecksNesting(t *testing.T) {
+	tests := []struct {
+		name string
+		data string
+		want string
+	}{
+		{
+			name: "a space without aliases holding spaces",
+			data: "[spaces.runcoil]\ncolor = \"blue\"\n\n[spaces.dev]\ncolor = \"green\"\naliases = [\"dev@runcoil.com\"]\nparent = \"runcoil\"\n",
+		},
+		{
+			name: "a space without aliases or inner spaces",
+			data: "[spaces.runcoil]\ncolor = \"blue\"\n",
+			want: `space "runcoil": aliases must list at least one address`,
+		},
+		{
+			name: "a missing parent",
+			data: "[spaces.dev]\ncolor = \"green\"\naliases = [\"dev@runcoil.com\"]\nparent = \"runcoil\"\n",
+			want: `space "dev": there is no space "runcoil" to be inside`,
+		},
+		{
+			name: "inside itself",
+			data: "[spaces.dev]\ncolor = \"green\"\naliases = [\"dev@runcoil.com\"]\nparent = \"dev\"\n",
+			want: `space "dev": a space cannot be inside itself`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, problems := config.Load([]byte(tt.data))
+			if tt.want == "" {
+				require.Empty(t, problems)
+				return
+			}
+
+			require.Len(t, problems, 1)
+			require.Equal(t, tt.want, problems[0].Message)
+		})
+	}
+}
+
+func TestLoadAllowsOneLevelOfNesting(t *testing.T) {
+	data := "[spaces.acme]\ncolor = \"blue\"\naliases = [\"*@acme.com\"]\n\n" +
+		"[spaces.runcoil]\ncolor = \"blue\"\naliases = [\"*@runcoil.com\"]\nparent = \"acme\"\n\n" +
+		"[spaces.dev]\ncolor = \"green\"\naliases = [\"dev@runcoil.com\"]\nparent = \"runcoil\"\n"
+
+	_, problems := config.Load([]byte(data))
+	require.Equal(t, []config.Problem{
+		{Severity: config.SeverityError, Line: 13, Column: 1, Message: `space "dev": space "runcoil" is inside another space; a space can be inside only a top-level space`},
+		{Severity: config.SeverityError, Line: 8, Column: 1, Message: `space "runcoil": it holds "dev", so it cannot be inside another space`},
+	}, problems)
+}

@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -184,7 +185,7 @@ func TestServicePutAndDelete(t *testing.T) {
 		{
 			name: "delete a space removes its table and comment",
 			write: func(s *config.Service) error {
-				return s.DeleteSpace(context.Background(), "side")
+				return s.DeleteSpace(context.Background(), config.DeleteSpaceParams{ID: "side"})
 			},
 			want: strings.Replace(file, "# Old side project.\n[spaces.side]\ncolor = \"red\"\naliases = [\"b@x.com\"]\n\n", "", 1),
 		},
@@ -243,7 +244,7 @@ func TestServicePutAndDeleteFailures(t *testing.T) {
 			name: "delete a space a grant uses",
 			data: file,
 			write: func(s *config.Service) error {
-				return s.DeleteSpace(context.Background(), "work")
+				return s.DeleteSpace(context.Background(), config.DeleteSpaceParams{ID: "work"})
 			},
 			want: config.ErrInvalid,
 		},
@@ -606,4 +607,100 @@ func TestServicePutsANewRuleIntoADottedSection(t *testing.T) {
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	require.Equal(t, "splits.feeds.from = [\"a@b.com\"]\n\n[splits.news]\nfrom = [\"b@b.com\"]\n", string(data))
+}
+
+const nestedFile = "[spaces.runcoil]\ncolor = \"blue\"\naliases = [\"*@runcoil.com\"]\n\n" +
+	"[spaces.dev]\ncolor = \"green\"\naliases = [\"dev@runcoil.com\"]\nparent = \"runcoil\"\n\n" +
+	"[spaces.acme]\ncolor = \"red\"\naliases = [\"*@acme.com\"]\n"
+
+func TestPutSpaceNestsOneLevelDeep(t *testing.T) {
+	tests := []struct {
+		name  string
+		space config.Space
+		want  string
+	}{
+		{
+			name:  "a space that holds spaces cannot go inside another",
+			space: config.Space{ID: "runcoil", Color: "blue", Aliases: []string{"*@runcoil.com"}, Parent: "acme"},
+			want:  `space "runcoil": it holds "dev", so it cannot be inside another space`,
+		},
+		{
+			name:  "a space cannot go inside an inner space",
+			space: config.Space{ID: "acme", Color: "red", Aliases: []string{"*@acme.com"}, Parent: "dev"},
+			want:  `space "acme": space "dev" is inside another space; a space can be inside only a top-level space`,
+		},
+		{
+			name:  "a new space cannot go inside a missing space",
+			space: config.Space{ID: "ops", Color: "red", Aliases: []string{"ops@runcoil.com"}, Parent: "gone"},
+			want:  `space "ops": there is no space "gone" to be inside`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			service, path := newService(t, nestedFile)
+
+			err := service.PutSpace(context.Background(), tt.space)
+			require.ErrorIs(t, err, config.ErrInvalid)
+
+			invalidErr, ok := errors.AsType[*config.InvalidError](err)
+			require.True(t, ok)
+			require.Equal(t, tt.want, invalidErr.Message())
+
+			data, err := os.ReadFile(path)
+			require.NoError(t, err)
+			require.Equal(t, nestedFile, string(data))
+		})
+	}
+}
+
+func TestPutSpaceInsideATopLevelSpace(t *testing.T) {
+	service, path := newService(t, nestedFile)
+
+	require.NoError(t, service.PutSpace(context.Background(), config.Space{ID: "ops", Color: "teal", Aliases: []string{"ops@runcoil.com"}, Parent: "runcoil"}))
+	require.NoError(t, service.PutSpace(context.Background(), config.Space{ID: "dev", Color: "green", Aliases: []string{"dev@runcoil.com"}}))
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, strings.Replace(nestedFile, "parent = \"runcoil\"\n", "", 1)+
+		"\n[spaces.ops]\ncolor = \"teal\"\naliases = [\"ops@runcoil.com\"]\nparent = \"runcoil\"\n", string(data))
+
+	cfg, _ := service.Current()
+	require.Equal(t, []string{"ops"}, cfg.InnerSpaces("runcoil"))
+}
+
+func TestDeleteSpaceWithInnerSpaces(t *testing.T) {
+	tests := []struct {
+		name        string
+		deleteInner bool
+		want        string
+	}{
+		{
+			name: "moves inner spaces to the top level",
+			want: "[spaces.dev]\ncolor = \"green\"\naliases = [\"dev@runcoil.com\"]\n\n" +
+				"[spaces.acme]\ncolor = \"red\"\naliases = [\"*@acme.com\"]\n",
+		},
+		{
+			name:        "deletes inner spaces too",
+			deleteInner: true,
+			want:        "[spaces.acme]\ncolor = \"red\"\naliases = [\"*@acme.com\"]\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			service, path := newService(t, nestedFile)
+
+			require.NoError(t, service.DeleteSpace(context.Background(), config.DeleteSpaceParams{ID: "runcoil", DeleteInner: tt.deleteInner}))
+
+			data, err := os.ReadFile(path)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, string(data))
+
+			cfg, problems := service.Current()
+			require.Empty(t, problems)
+			require.NotContains(t, cfg.Spaces, "runcoil")
+			require.Equal(t, !tt.deleteInner, cfg.Spaces["dev"].ID == "dev")
+		})
+	}
 }

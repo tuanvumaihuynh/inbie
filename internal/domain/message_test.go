@@ -124,3 +124,21 @@ func TestSearchFilterTrashScope(t *testing.T) {
 	assert.Equal(t, domain.TrashScopeAll, domain.SearchFilter{Anywhere: true}.TrashScope())
 	assert.Equal(t, domain.TrashScopeAll, domain.SearchFilter{Role: &trash, Anywhere: true}.TrashScope())
 }
+
+func TestDeliveredToFilterUnion(t *testing.T) {
+	a := domain.DeliveredToFilter{Domains: []string{"x.com"}, Except: []string{"b@x.com", "c@x.com"}}
+	b := domain.DeliveredToFilter{Addresses: []string{"b@x.com"}, Domains: []string{"y.com"}, Except: []string{"d@y.com"}}
+
+	got := a.Union(b)
+	assert.Equal(t, domain.DeliveredToFilter{
+		Addresses: []string{"b@x.com"},
+		Domains:   []string{"x.com", "y.com"},
+		Except:    []string{"c@x.com", "d@y.com"},
+	}, got)
+
+	for _, address := range []string{"a@x.com", "b@x.com", "c@x.com", "d@y.com", "e@y.com", "f@z.com"} {
+		assert.Equal(t, a.Covers(address) || b.Covers(address), got.Covers(address), address)
+	}
+
+	assert.Equal(t, b, domain.DeliveredToFilter{}.Union(b))
+}

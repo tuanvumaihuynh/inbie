@@ -23,7 +23,13 @@ message Space {
   string id = 1;
   string color = 2;
   string symbol = 3;
+  // The addresses and *@domain patterns whose mail the Space holds. A Space that holds
+  // other Spaces may have none.
   repeated string aliases = 4;
+  // The ID of the top-level Space this Space is inside; empty at the top level. A Space
+  // shows its own mail and the mail of every Space inside it. Spaces nest one level
+  // deep, so a Space that holds Spaces has no parent.
+  string parent_id = 5;
 }
 
 message Split {
@@ -67,7 +73,18 @@ message PutSpaceRequest {
 message PutSpaceResponse {}
 
 message DeleteSpaceRequest {
+  // What happens to the Spaces inside the deleted Space.
+  enum Inner {
+    // Same as INNER_MOVE_TO_TOP.
+    INNER_UNSPECIFIED = 0;
+    // Move them to the top level.
+    INNER_MOVE_TO_TOP = 1;
+    // Delete them too.
+    INNER_DELETE = 2;
+  }
+
   string id = 1;
+  Inner inner = 2;
 }
 
 message DeleteSpaceResponse {}

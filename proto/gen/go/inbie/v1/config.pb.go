@@ -70,6 +70,59 @@ func (Problem_Severity) EnumDescriptor() ([]byte, []int) {
 	return file_inbie_v1_config_proto_rawDescGZIP(), []int{4, 0}
 }
 
+// What happens to the Spaces inside the deleted Space.
+type DeleteSpaceRequest_Inner int32
+
+const (
+	// Same as INNER_MOVE_TO_TOP.
+	DeleteSpaceRequest_INNER_UNSPECIFIED DeleteSpaceRequest_Inner = 0
+	// Move them to the top level.
+	DeleteSpaceRequest_INNER_MOVE_TO_TOP DeleteSpaceRequest_Inner = 1
+	// Delete them too.
+	DeleteSpaceRequest_INNER_DELETE DeleteSpaceRequest_Inner = 2
+)
+
+// Enum value maps for DeleteSpaceRequest_Inner.
+var (
+	DeleteSpaceRequest_Inner_name = map[int32]string{
+		0: "INNER_UNSPECIFIED",
+		1: "INNER_MOVE_TO_TOP",
+		2: "INNER_DELETE",
+	}
+	DeleteSpaceRequest_Inner_value = map[string]int32{
+		"INNER_UNSPECIFIED": 0,
+		"INNER_MOVE_TO_TOP": 1,
+		"INNER_DELETE":      2,
+	}
+)
+
+func (x DeleteSpaceRequest_Inner) Enum() *DeleteSpaceRequest_Inner {
+	p := new(DeleteSpaceRequest_Inner)
+	*p = x
+	return p
+}
+
+func (x DeleteSpaceRequest_Inner) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (DeleteSpaceRequest_Inner) Descriptor() protoreflect.EnumDescriptor {
+	return file_inbie_v1_config_proto_enumTypes[1].Descriptor()
+}
+
+func (DeleteSpaceRequest_Inner) Type() protoreflect.EnumType {
+	return &file_inbie_v1_config_proto_enumTypes[1]
+}
+
+func (x DeleteSpaceRequest_Inner) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use DeleteSpaceRequest_Inner.Descriptor instead.
+func (DeleteSpaceRequest_Inner) EnumDescriptor() ([]byte, []int) {
+	return file_inbie_v1_config_proto_rawDescGZIP(), []int{9, 0}
+}
+
 // Config is the last config that loaded without errors. Each list is sorted by ID.
 type Config struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -132,11 +185,17 @@ func (x *Config) GetGrants() []*Grant {
 }
 
 type Space struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Color         string                 `protobuf:"bytes,2,opt,name=color,proto3" json:"color,omitempty"`
-	Symbol        string                 `protobuf:"bytes,3,opt,name=symbol,proto3" json:"symbol,omitempty"`
-	Aliases       []string               `protobuf:"bytes,4,rep,name=aliases,proto3" json:"aliases,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Id     string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Color  string                 `protobuf:"bytes,2,opt,name=color,proto3" json:"color,omitempty"`
+	Symbol string                 `protobuf:"bytes,3,opt,name=symbol,proto3" json:"symbol,omitempty"`
+	// The addresses and *@domain patterns whose mail the Space holds. A Space that holds
+	// other Spaces may have none.
+	Aliases []string `protobuf:"bytes,4,rep,name=aliases,proto3" json:"aliases,omitempty"`
+	// The ID of the top-level Space this Space is inside; empty at the top level. A Space
+	// shows its own mail and the mail of every Space inside it. Spaces nest one level
+	// deep, so a Space that holds Spaces has no parent.
+	ParentId      string `protobuf:"bytes,5,opt,name=parent_id,json=parentId,proto3" json:"parent_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -197,6 +256,13 @@ func (x *Space) GetAliases() []string {
 		return x.Aliases
 	}
 	return nil
+}
+
+func (x *Space) GetParentId() string {
+	if x != nil {
+		return x.ParentId
+	}
+	return ""
 }
 
 type Split struct {
@@ -558,8 +624,9 @@ func (*PutSpaceResponse) Descriptor() ([]byte, []int) {
 }
 
 type DeleteSpaceRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	state         protoimpl.MessageState   `protogen:"open.v1"`
+	Id            string                   `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Inner         DeleteSpaceRequest_Inner `protobuf:"varint,2,opt,name=inner,proto3,enum=inbie.v1.DeleteSpaceRequest_Inner" json:"inner,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -599,6 +666,13 @@ func (x *DeleteSpaceRequest) GetId() string {
 		return x.Id
 	}
 	return ""
+}
+
+func (x *DeleteSpaceRequest) GetInner() DeleteSpaceRequest_Inner {
+	if x != nil {
+		return x.Inner
+	}
+	return DeleteSpaceRequest_INNER_UNSPECIFIED
 }
 
 type DeleteSpaceResponse struct {
@@ -965,12 +1039,13 @@ const file_inbie_v1_config_proto_rawDesc = "" +
 	"\x06Config\x12'\n" +
 	"\x06spaces\x18\x01 \x03(\v2\x0f.inbie.v1.SpaceR\x06spaces\x12'\n" +
 	"\x06splits\x18\x02 \x03(\v2\x0f.inbie.v1.SplitR\x06splits\x12'\n" +
-	"\x06grants\x18\x03 \x03(\v2\x0f.inbie.v1.GrantR\x06grants\"_\n" +
+	"\x06grants\x18\x03 \x03(\v2\x0f.inbie.v1.GrantR\x06grants\"|\n" +
 	"\x05Space\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05color\x18\x02 \x01(\tR\x05color\x12\x16\n" +
 	"\x06symbol\x18\x03 \x01(\tR\x06symbol\x12\x18\n" +
-	"\aaliases\x18\x04 \x03(\tR\aaliases\"+\n" +
+	"\aaliases\x18\x04 \x03(\tR\aaliases\x12\x1b\n" +
+	"\tparent_id\x18\x05 \x01(\tR\bparentId\"+\n" +
 	"\x05Split\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04from\x18\x02 \x03(\tR\x04from\"A\n" +
@@ -994,9 +1069,14 @@ const file_inbie_v1_config_proto_rawDesc = "" +
 	"\bproblems\x18\x03 \x03(\v2\x11.inbie.v1.ProblemR\bproblems\"8\n" +
 	"\x0fPutSpaceRequest\x12%\n" +
 	"\x05space\x18\x01 \x01(\v2\x0f.inbie.v1.SpaceR\x05space\"\x12\n" +
-	"\x10PutSpaceResponse\"$\n" +
+	"\x10PutSpaceResponse\"\xa7\x01\n" +
 	"\x12DeleteSpaceRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\x15\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x128\n" +
+	"\x05inner\x18\x02 \x01(\x0e2\".inbie.v1.DeleteSpaceRequest.InnerR\x05inner\"G\n" +
+	"\x05Inner\x12\x15\n" +
+	"\x11INNER_UNSPECIFIED\x10\x00\x12\x15\n" +
+	"\x11INNER_MOVE_TO_TOP\x10\x01\x12\x10\n" +
+	"\fINNER_DELETE\x10\x02\"\x15\n" +
 	"\x13DeleteSpaceResponse\"8\n" +
 	"\x0fPutSplitRequest\x12%\n" +
 	"\x05split\x18\x01 \x01(\v2\x0f.inbie.v1.SplitR\x05split\"\x12\n" +
@@ -1032,59 +1112,61 @@ func file_inbie_v1_config_proto_rawDescGZIP() []byte {
 	return file_inbie_v1_config_proto_rawDescData
 }
 
-var file_inbie_v1_config_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_inbie_v1_config_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
 var file_inbie_v1_config_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_inbie_v1_config_proto_goTypes = []any{
-	(Problem_Severity)(0),       // 0: inbie.v1.Problem.Severity
-	(*Config)(nil),              // 1: inbie.v1.Config
-	(*Space)(nil),               // 2: inbie.v1.Space
-	(*Split)(nil),               // 3: inbie.v1.Split
-	(*Grant)(nil),               // 4: inbie.v1.Grant
-	(*Problem)(nil),             // 5: inbie.v1.Problem
-	(*GetConfigRequest)(nil),    // 6: inbie.v1.GetConfigRequest
-	(*GetConfigResponse)(nil),   // 7: inbie.v1.GetConfigResponse
-	(*PutSpaceRequest)(nil),     // 8: inbie.v1.PutSpaceRequest
-	(*PutSpaceResponse)(nil),    // 9: inbie.v1.PutSpaceResponse
-	(*DeleteSpaceRequest)(nil),  // 10: inbie.v1.DeleteSpaceRequest
-	(*DeleteSpaceResponse)(nil), // 11: inbie.v1.DeleteSpaceResponse
-	(*PutSplitRequest)(nil),     // 12: inbie.v1.PutSplitRequest
-	(*PutSplitResponse)(nil),    // 13: inbie.v1.PutSplitResponse
-	(*DeleteSplitRequest)(nil),  // 14: inbie.v1.DeleteSplitRequest
-	(*DeleteSplitResponse)(nil), // 15: inbie.v1.DeleteSplitResponse
-	(*PutGrantRequest)(nil),     // 16: inbie.v1.PutGrantRequest
-	(*PutGrantResponse)(nil),    // 17: inbie.v1.PutGrantResponse
-	(*DeleteGrantRequest)(nil),  // 18: inbie.v1.DeleteGrantRequest
-	(*DeleteGrantResponse)(nil), // 19: inbie.v1.DeleteGrantResponse
+	(Problem_Severity)(0),         // 0: inbie.v1.Problem.Severity
+	(DeleteSpaceRequest_Inner)(0), // 1: inbie.v1.DeleteSpaceRequest.Inner
+	(*Config)(nil),                // 2: inbie.v1.Config
+	(*Space)(nil),                 // 3: inbie.v1.Space
+	(*Split)(nil),                 // 4: inbie.v1.Split
+	(*Grant)(nil),                 // 5: inbie.v1.Grant
+	(*Problem)(nil),               // 6: inbie.v1.Problem
+	(*GetConfigRequest)(nil),      // 7: inbie.v1.GetConfigRequest
+	(*GetConfigResponse)(nil),     // 8: inbie.v1.GetConfigResponse
+	(*PutSpaceRequest)(nil),       // 9: inbie.v1.PutSpaceRequest
+	(*PutSpaceResponse)(nil),      // 10: inbie.v1.PutSpaceResponse
+	(*DeleteSpaceRequest)(nil),    // 11: inbie.v1.DeleteSpaceRequest
+	(*DeleteSpaceResponse)(nil),   // 12: inbie.v1.DeleteSpaceResponse
+	(*PutSplitRequest)(nil),       // 13: inbie.v1.PutSplitRequest
+	(*PutSplitResponse)(nil),      // 14: inbie.v1.PutSplitResponse
+	(*DeleteSplitRequest)(nil),    // 15: inbie.v1.DeleteSplitRequest
+	(*DeleteSplitResponse)(nil),   // 16: inbie.v1.DeleteSplitResponse
+	(*PutGrantRequest)(nil),       // 17: inbie.v1.PutGrantRequest
+	(*PutGrantResponse)(nil),      // 18: inbie.v1.PutGrantResponse
+	(*DeleteGrantRequest)(nil),    // 19: inbie.v1.DeleteGrantRequest
+	(*DeleteGrantResponse)(nil),   // 20: inbie.v1.DeleteGrantResponse
 }
 var file_inbie_v1_config_proto_depIdxs = []int32{
-	2,  // 0: inbie.v1.Config.spaces:type_name -> inbie.v1.Space
-	3,  // 1: inbie.v1.Config.splits:type_name -> inbie.v1.Split
-	4,  // 2: inbie.v1.Config.grants:type_name -> inbie.v1.Grant
+	3,  // 0: inbie.v1.Config.spaces:type_name -> inbie.v1.Space
+	4,  // 1: inbie.v1.Config.splits:type_name -> inbie.v1.Split
+	5,  // 2: inbie.v1.Config.grants:type_name -> inbie.v1.Grant
 	0,  // 3: inbie.v1.Problem.severity:type_name -> inbie.v1.Problem.Severity
-	1,  // 4: inbie.v1.GetConfigResponse.config:type_name -> inbie.v1.Config
-	5,  // 5: inbie.v1.GetConfigResponse.problems:type_name -> inbie.v1.Problem
-	2,  // 6: inbie.v1.PutSpaceRequest.space:type_name -> inbie.v1.Space
-	3,  // 7: inbie.v1.PutSplitRequest.split:type_name -> inbie.v1.Split
-	4,  // 8: inbie.v1.PutGrantRequest.grant:type_name -> inbie.v1.Grant
-	6,  // 9: inbie.v1.ConfigService.GetConfig:input_type -> inbie.v1.GetConfigRequest
-	8,  // 10: inbie.v1.ConfigService.PutSpace:input_type -> inbie.v1.PutSpaceRequest
-	10, // 11: inbie.v1.ConfigService.DeleteSpace:input_type -> inbie.v1.DeleteSpaceRequest
-	12, // 12: inbie.v1.ConfigService.PutSplit:input_type -> inbie.v1.PutSplitRequest
-	14, // 13: inbie.v1.ConfigService.DeleteSplit:input_type -> inbie.v1.DeleteSplitRequest
-	16, // 14: inbie.v1.ConfigService.PutGrant:input_type -> inbie.v1.PutGrantRequest
-	18, // 15: inbie.v1.ConfigService.DeleteGrant:input_type -> inbie.v1.DeleteGrantRequest
-	7,  // 16: inbie.v1.ConfigService.GetConfig:output_type -> inbie.v1.GetConfigResponse
-	9,  // 17: inbie.v1.ConfigService.PutSpace:output_type -> inbie.v1.PutSpaceResponse
-	11, // 18: inbie.v1.ConfigService.DeleteSpace:output_type -> inbie.v1.DeleteSpaceResponse
-	13, // 19: inbie.v1.ConfigService.PutSplit:output_type -> inbie.v1.PutSplitResponse
-	15, // 20: inbie.v1.ConfigService.DeleteSplit:output_type -> inbie.v1.DeleteSplitResponse
-	17, // 21: inbie.v1.ConfigService.PutGrant:output_type -> inbie.v1.PutGrantResponse
-	19, // 22: inbie.v1.ConfigService.DeleteGrant:output_type -> inbie.v1.DeleteGrantResponse
-	16, // [16:23] is the sub-list for method output_type
-	9,  // [9:16] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	2,  // 4: inbie.v1.GetConfigResponse.config:type_name -> inbie.v1.Config
+	6,  // 5: inbie.v1.GetConfigResponse.problems:type_name -> inbie.v1.Problem
+	3,  // 6: inbie.v1.PutSpaceRequest.space:type_name -> inbie.v1.Space
+	1,  // 7: inbie.v1.DeleteSpaceRequest.inner:type_name -> inbie.v1.DeleteSpaceRequest.Inner
+	4,  // 8: inbie.v1.PutSplitRequest.split:type_name -> inbie.v1.Split
+	5,  // 9: inbie.v1.PutGrantRequest.grant:type_name -> inbie.v1.Grant
+	7,  // 10: inbie.v1.ConfigService.GetConfig:input_type -> inbie.v1.GetConfigRequest
+	9,  // 11: inbie.v1.ConfigService.PutSpace:input_type -> inbie.v1.PutSpaceRequest
+	11, // 12: inbie.v1.ConfigService.DeleteSpace:input_type -> inbie.v1.DeleteSpaceRequest
+	13, // 13: inbie.v1.ConfigService.PutSplit:input_type -> inbie.v1.PutSplitRequest
+	15, // 14: inbie.v1.ConfigService.DeleteSplit:input_type -> inbie.v1.DeleteSplitRequest
+	17, // 15: inbie.v1.ConfigService.PutGrant:input_type -> inbie.v1.PutGrantRequest
+	19, // 16: inbie.v1.ConfigService.DeleteGrant:input_type -> inbie.v1.DeleteGrantRequest
+	8,  // 17: inbie.v1.ConfigService.GetConfig:output_type -> inbie.v1.GetConfigResponse
+	10, // 18: inbie.v1.ConfigService.PutSpace:output_type -> inbie.v1.PutSpaceResponse
+	12, // 19: inbie.v1.ConfigService.DeleteSpace:output_type -> inbie.v1.DeleteSpaceResponse
+	14, // 20: inbie.v1.ConfigService.PutSplit:output_type -> inbie.v1.PutSplitResponse
+	16, // 21: inbie.v1.ConfigService.DeleteSplit:output_type -> inbie.v1.DeleteSplitResponse
+	18, // 22: inbie.v1.ConfigService.PutGrant:output_type -> inbie.v1.PutGrantResponse
+	20, // 23: inbie.v1.ConfigService.DeleteGrant:output_type -> inbie.v1.DeleteGrantResponse
+	17, // [17:24] is the sub-list for method output_type
+	10, // [10:17] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_inbie_v1_config_proto_init() }
@@ -1097,7 +1179,7 @@ func file_inbie_v1_config_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_inbie_v1_config_proto_rawDesc), len(file_inbie_v1_config_proto_rawDesc)),
-			NumEnums:      1,
+			NumEnums:      2,
 			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   1,

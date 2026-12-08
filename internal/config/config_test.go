@@ -64,3 +64,40 @@ func TestSpaceFilter(t *testing.T) {
 	_, ok = cfg.SpaceFilter("missing")
 	assert.False(t, ok)
 }
+
+func nestedConfig() config.Config {
+	return config.Config{Spaces: map[string]config.Space{
+		"runcoil":   {ID: "runcoil", Aliases: []string{"*@runcoil.com"}},
+		"dev":       {ID: "dev", Aliases: []string{"dev@runcoil.com"}, Parent: "runcoil"},
+		"marketing": {ID: "marketing", Aliases: []string{"*@growth.io", "ads@runcoil.com"}, Parent: "runcoil"},
+		"sales":     {ID: "sales", Aliases: []string{"sales@runcoil.com"}},
+		"clients":   {ID: "clients"},
+		"acme":      {ID: "acme", Aliases: []string{"acme@stint.dev"}, Parent: "clients"},
+	}}
+}
+
+func TestSpaceFilterJoinsInnerSpaces(t *testing.T) {
+	cfg := nestedConfig()
+
+	runcoil, ok := cfg.SpaceFilter("runcoil")
+	require.True(t, ok)
+	assert.Equal(t, domain.DeliveredToFilter{
+		Addresses: []string{"dev@runcoil.com", "ads@runcoil.com"},
+		Domains:   []string{"runcoil.com", "growth.io"},
+		Except:    []string{"sales@runcoil.com"},
+	}, runcoil, "an inner Space's address comes back in; a top-level Space's stays out")
+
+	dev, ok := cfg.SpaceFilter("dev")
+	require.True(t, ok)
+	assert.Equal(t, domain.DeliveredToFilter{Addresses: []string{"dev@runcoil.com"}}, dev, "an inner Space shows only its own mail")
+
+	clients, ok := cfg.SpaceFilter("clients")
+	require.True(t, ok)
+	assert.Equal(t, domain.DeliveredToFilter{Addresses: []string{"acme@stint.dev"}}, clients, "a Space with no aliases shows its inner Spaces' mail")
+
+	assert.Equal(t, []string{"dev", "marketing"}, cfg.InnerSpaces("runcoil"))
+	assert.Empty(t, cfg.InnerSpaces("dev"))
+
+	id, _ := cfg.SpaceOf("dev@runcoil.com")
+	assert.Equal(t, "dev", id, "mail received at an inner Space's address belongs to that Space")
+}

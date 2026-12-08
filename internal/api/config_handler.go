@@ -39,6 +39,7 @@ func (h configHandler) PutSpace(ctx context.Context, req *inbiev1.PutSpaceReques
 		Color:   space.GetColor(),
 		Symbol:  space.GetSymbol(),
 		Aliases: space.GetAliases(),
+		Parent:  space.GetParentId(),
 	})
 	if err != nil {
 		return nil, h.writeError(ctx, "space", space.GetId(), err)
@@ -48,7 +49,11 @@ func (h configHandler) PutSpace(ctx context.Context, req *inbiev1.PutSpaceReques
 }
 
 func (h configHandler) DeleteSpace(ctx context.Context, req *inbiev1.DeleteSpaceRequest) (*inbiev1.DeleteSpaceResponse, error) {
-	if err := h.configService.DeleteSpace(ctx, req.GetId()); err != nil {
+	err := h.configService.DeleteSpace(ctx, config.DeleteSpaceParams{
+		ID:          req.GetId(),
+		DeleteInner: req.GetInner() == inbiev1.DeleteSpaceRequest_INNER_DELETE,
+	})
+	if err != nil {
 		return nil, h.writeError(ctx, "space", req.GetId(), err)
 	}
 
@@ -148,10 +153,11 @@ func configToProto(cfg config.Config) *inbiev1.Config {
 	for _, id := range slices.Sorted(maps.Keys(cfg.Spaces)) {
 		space := cfg.Spaces[id]
 		res.Spaces = append(res.Spaces, &inbiev1.Space{
-			Id:      id,
-			Color:   space.Color,
-			Symbol:  space.Symbol,
-			Aliases: space.Aliases,
+			Id:       id,
+			Color:    space.Color,
+			Symbol:   space.Symbol,
+			Aliases:  space.Aliases,
+			ParentId: space.Parent,
 		})
 	}
 
