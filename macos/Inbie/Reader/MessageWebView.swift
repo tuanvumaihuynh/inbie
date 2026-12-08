@@ -3,6 +3,10 @@ import WebKit
 final class MessageWebView: WKWebView {
     var widthDidChange: () -> Void = {}
     var scrollsHorizontally = false
+    /// Serves the `cid:` images of the message.
+    private(set) var inlineParts = InlinePartSchemeHandler()
+    /// Whether the remote content rules are on, which every message needs before it loads.
+    var isBlockingRemoteContent = false
     private var isScrollingSideways = false
 
     private static let removedMenuItems: Set<String> = [
@@ -19,17 +23,36 @@ final class MessageWebView: WKWebView {
         "WKMenuItemIdentifierReload",
     ]
 
-    static func sandboxed(inlineParts: InlinePartSchemeHandler) -> MessageWebView {
+    /// One store in memory for every message, so a message reuses a running web content process
+    /// instead of starting its own; it keeps nothing on disk.
+    private static let dataStore = WKWebsiteDataStore.nonPersistent()
+
+    static func sandboxed() -> MessageWebView {
         // Mail is untrusted, and opening it must run no script, keep nothing, and tell its sender nothing.
         let configuration = WKWebViewConfiguration()
+        let inlineParts = InlinePartSchemeHandler()
         // Inline parts come from the message itself, never from the network.
         configuration.setURLSchemeHandler(inlineParts, forURLScheme: InlinePartSchemeHandler.scheme)
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
-        configuration.websiteDataStore = .nonPersistent()
+        configuration.websiteDataStore = dataStore
+        let rules = RemoteContentBlocker.compiled
+        if let rules {
+            configuration.userContentController.add(rules)
+        }
         let webView = MessageWebView(frame: .zero, configuration: configuration)
+        webView.inlineParts = inlineParts
+        webView.isBlockingRemoteContent = rules != nil
         webView.allowsLinkPreview = false
         webView.makeBackgroundTransparent()
         return webView
+    }
+
+    /// Forgets the message it showed, before another one loads in it.
+    func reset() {
+        widthDidChange = {}
+        scrollsHorizontally = false
+        inlineParts.cancelAll()
+        inlineParts.load = nil
     }
 
     override func setFrameSize(_ newSize: NSSize) {

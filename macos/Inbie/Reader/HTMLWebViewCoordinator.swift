@@ -5,14 +5,11 @@ final class HTMLWebViewCoordinator: NSObject, WKNavigationDelegate {
     var heightDidChange: (CGFloat) -> Void = { _ in }
     var loadingDidFail: () -> Void = {}
     var opensLinks = true
-    /// Serves the `cid:` images of the message.
-    let inlineParts = InlinePartSchemeHandler()
 
     private var document: HTMLDocument?
     private var latestNavigation: WKNavigation?
     private var expectedLoads = 0
     private var isLoaded = false
-    private var isBlockingRemoteContent = false
     private var hasRecovered = false
     private var loading: Task<Void, Never>?
     private var measuring: Task<Void, Never>?
@@ -74,6 +71,14 @@ final class HTMLWebViewCoordinator: NSObject, WKNavigationDelegate {
         return .allow
     }
 
+    // The text is laid out once the document commits; inline parts can take much longer to
+    // arrive, so the message shows now and is measured again when they finish.
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard navigation === latestNavigation, let webView = webView as? MessageWebView else { return }
+        isLoaded = true
+        measure(webView)
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard navigation === latestNavigation, let webView = webView as? MessageWebView else { return }
         expectedLoads = 0
@@ -94,21 +99,27 @@ final class HTMLWebViewCoordinator: NSObject, WKNavigationDelegate {
         cancel()
         isLoaded = false
         guard let source = document?.source else { return }
-        loading = Task {
-            if !isBlockingRemoteContent {
-                do {
-                    let rules = try await RemoteContentBlocker.ruleList()
-                    guard !Task.isCancelled else { return }
-                    webView.configuration.userContentController.add(rules)
-                    isBlockingRemoteContent = true
-                } catch {
-                    loadingDidFail()
-                    return
-                }
-            }
-            expectedLoads += 1
-            latestNavigation = webView.loadHTMLString(source, baseURL: nil)
+        if webView.isBlockingRemoteContent {
+            loadHTML(source, in: webView)
+            return
         }
+        loading = Task {
+            do {
+                let rules = try await RemoteContentBlocker.ruleList()
+                guard !Task.isCancelled else { return }
+                webView.configuration.userContentController.add(rules)
+                webView.isBlockingRemoteContent = true
+            } catch {
+                loadingDidFail()
+                return
+            }
+            loadHTML(source, in: webView)
+        }
+    }
+
+    private func loadHTML(_ source: String, in webView: MessageWebView) {
+        expectedLoads += 1
+        latestNavigation = webView.loadHTMLString(source, baseURL: nil)
     }
 
     private func reportHeight(of webView: MessageWebView) async throws {

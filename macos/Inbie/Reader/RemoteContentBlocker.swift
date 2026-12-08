@@ -2,6 +2,8 @@ import WebKit
 
 @MainActor
 enum RemoteContentBlocker {
+    /// The compiled list, once ready, so a message can load without waiting for it.
+    private(set) static var compiled: WKContentRuleList?
     private static var compilation: Task<WKContentRuleList, any Error>?
 
     private static let rules = """
@@ -14,10 +16,15 @@ enum RemoteContentBlocker {
         """
 
     static func ruleList() async throws -> WKContentRuleList {
+        if let compiled {
+            return compiled
+        }
         let task = compilation ?? Task { try await compile() }
         compilation = task
         do {
-            return try await task.value
+            let list = try await task.value
+            compiled = list
+            return list
         } catch {
             compilation = nil
             throw error
