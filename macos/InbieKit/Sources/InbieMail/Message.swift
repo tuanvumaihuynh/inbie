@@ -20,6 +20,11 @@ public struct Message: Sendable, Hashable, Identifiable {
     public var labelIDs: Set<MailLabel.ID>
     public var body: MessageBody
     public var attachments: [Attachment]
+    /// The person loaded the message's remote content, which it keeps loading.
+    public var allowsRemoteContent: Bool
+    /// The sender is a trusted address or in a trusted domain, an address mail was sent to, or one of
+    /// the person's own addresses.
+    public var isFromTrustedSender: Bool
 
     public init(
         id: String,
@@ -37,7 +42,9 @@ public struct Message: Sendable, Hashable, Identifiable {
         labelIDs: Set<MailLabel.ID> = [],
         body: MessageBody,
         attachments: [Attachment] = [],
-        accountID: Account.ID? = nil
+        accountID: Account.ID? = nil,
+        allowsRemoteContent: Bool = false,
+        isFromTrustedSender: Bool = false
     ) {
         self.id = id
         self.threadID = threadID
@@ -55,5 +62,7 @@ public struct Message: Sendable, Hashable, Identifiable {
         self.body = body
         self.attachments = attachments
         self.accountID = accountID
+        self.allowsRemoteContent = allowsRemoteContent
+        self.isFromTrustedSender = isFromTrustedSender
     }
 }

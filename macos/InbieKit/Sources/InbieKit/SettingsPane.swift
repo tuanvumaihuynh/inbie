@@ -33,7 +33,7 @@ public enum SettingsPane: String, Sendable, CaseIterable, Identifiable {
             case .reading:
                 [
                     "Message font", "Size", "Fixed-width font", "Use fixed-width font for plain-text mail",
-                    "Remote Content", "Always load images", "Load images in Spam",
+                    "Remote Content", "Load remote images", "Load images in Spam", "Trusted senders",
                 ]
             }
         return [title] + rows

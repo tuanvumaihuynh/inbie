@@ -1,7 +1,10 @@
+import InbieMail
 import SwiftUI
 
 struct ReadingSettings: View {
+    let mail: MailModel
     private let reading = ReadingPreferences()
+    @State private var isEditingTrustedSenders = false
 
     var body: some View {
         Form {
@@ -36,21 +39,46 @@ struct ReadingSettings: View {
             }
 
             Section {
-                Toggle(isOn: reading.$alwaysLoadsRemoteImages) {
-                    Text("Always load images")
-                    Text("Images from the web can tell senders when you open a message. Off, a message asks first.")
+                Picker(selection: reading.$remoteImageMode) {
+                    ForEach(RemoteImageMode.allCases) { mode in
+                        Text(mode.title)
+                            .tag(mode)
+                    }
+                } label: {
+                    Text("Load remote images")
+                    Text("Images from the web can tell senders when you open a message.")
                 }
-                .controlSize(.mini)
                 Toggle(isOn: reading.$loadsRemoteImagesInSpam) {
                     Text("Load images in Spam")
-                    Text("Spam asks first unless this is on.")
+                    Text("Off, mail in Spam asks before it loads images.")
                 }
                 .controlSize(.mini)
-                .disabled(!reading.alwaysLoadsRemoteImages)
+                .disabled(reading.remoteImageMode == .never)
+                LabeledContent {
+                    Button("Edit…") {
+                        isEditingTrustedSenders = true
+                    }
+                } label: {
+                    Text("Trusted senders")
+                    Text("People you write to are trusted without being added.")
+                }
             } header: {
                 Text("Remote Content")
             }
         }
         .formStyle(.grouped)
+        .sheet(isPresented: $isEditingTrustedSenders) {
+            TrustedSendersSheet(store: mail.store)
+        }
+    }
+}
+
+extension RemoteImageMode {
+    var title: String {
+        switch self {
+        case .always: "Always"
+        case .trustedSenders: "Only From Trusted Senders"
+        case .never: "Never"
+        }
     }
 }

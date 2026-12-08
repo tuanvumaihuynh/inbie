@@ -193,6 +193,22 @@ struct MailMappingTests {
         #expect(message.isSeen)
     }
 
+    @Test
+    func readsWhetherRemoteContentLoads() {
+        let plain = messageFromProto(.with { $0.from = [.with { $0.email = "news@shop.example" }] })
+        #expect(!plain.allowsRemoteContent)
+        #expect(!plain.isFromTrustedSender)
+
+        let trusted = messageFromProto(
+            .with {
+                $0.remoteContentAllowed = true
+                $0.senderTrusted = true
+            }
+        )
+        #expect(trusted.allowsRemoteContent)
+        #expect(trusted.isFromTrustedSender)
+    }
+
     @Test(arguments: [
         (Inbie_V1_MailboxRole.inbox, false, MailboxRole.inbox),
         (.archive, false, .archive),

@@ -8,11 +8,11 @@ struct ReadingPreferences: DynamicProperty {
     @AppStorage("messageFontSize") var size = 15
     @AppStorage("fixedWidthFont") var fixedWidthFont = ReadingFont.sfMono
     @AppStorage("usesFixedWidthFontForPlainText") var usesFixedWidthFontForPlainText = false
-    @AppStorage("alwaysLoadsRemoteImages") var alwaysLoadsRemoteImages = false
+    @AppStorage("remoteImageMode") var remoteImageMode = RemoteImageMode.always
     @AppStorage("loadsRemoteImagesInSpam") var loadsRemoteImagesInSpam = false
 
     var remoteImages: RemoteImagePolicy {
-        RemoteImagePolicy(alwaysLoads: alwaysLoadsRemoteImages, loadsInSpam: loadsRemoteImagesInSpam)
+        RemoteImagePolicy(mode: remoteImageMode, loadsInSpam: loadsRemoteImagesInSpam)
     }
 
     var pointSize: Int {

@@ -12,27 +12,34 @@ struct MessageBlock: View {
     let ruleColor: Color
     /// Links in mail marked as spam stay shut.
     var opensLinks = true
-    /// Whether the settings load the message's remote images without asking.
+    /// Whether the message's remote images load: by the settings, its sender, or Load Images.
     var loadsRemoteImages = false
-    /// Load Images loads them for this message only, until it closes.
-    @State private var loadsRemoteImagesOnce = false
+    /// Whether Always Load is offered, which only matters when trusted senders load images.
+    var canTrustSenders = true
 
     var body: some View {
-        let loadsImages = loadsRemoteImages || loadsRemoteImagesOnce
         VStack(alignment: .leading, spacing: 18) {
             MessageHeader(sender: message.from, date: date, recipients: recipients, isSent: isSent)
             Divider()
-            if !loadsImages, case .html(let markup) = message.body, RemoteContent.isPresent(in: markup) {
-                RemoteContentBanner {
-                    loadsRemoteImagesOnce = true
-                }
+            if !loadsRemoteImages, case .html(let markup) = message.body, RemoteContent.isPresent(in: markup) {
+                RemoteContentBanner(
+                    sender: message.from,
+                    loadImages: { model.loadRemoteContent(of: message) },
+                    trust: canTrustSenders ? { alwaysLoad(from: $0) } : nil
+                )
             }
-            MessageBodyView(content: message.body, opensLinks: opensLinks, loadsRemoteImages: loadsImages) {
+            MessageBodyView(content: message.body, opensLinks: opensLinks, loadsRemoteImages: loadsRemoteImages) {
                 [model, id = message.id] contentID in
                 try await model.inlinePart(contentID, of: id)
             }
             AttachmentList(model: model, message: message)
         }
         .modifier(SentRule(isShown: isSent, color: ruleColor))
+    }
+
+    /// The message loads at once, also in Spam, where a trusted sender's mail still asks.
+    private func alwaysLoad(from sender: String) {
+        model.trustSender(sender)
+        model.loadRemoteContent(of: message)
     }
 }

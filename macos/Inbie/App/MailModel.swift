@@ -373,6 +373,44 @@ final class MailModel {
         }
     }
 
+    /// Load Images: the message keeps loading its remote images, also after it closes, in Spam too.
+    func loadRemoteContent(of message: Message) {
+        markOpenMessages(where: { $0.id == message.id }, as: { $0.allowsRemoteContent = true })
+        enqueue { [self] in
+            do {
+                try await store.allowRemoteContent(inMessage: message.id)
+            } catch {
+                Self.logger.error("load remote content: \(error.localizedDescription, privacy: .public)")
+                showToast(error.localizedDescription)
+            }
+        }
+    }
+
+    /// Always Load: mail from an address, or from a domain and its subdomains, loads its remote images
+    /// when only trusted senders do. The open messages from it load at once.
+    func trustSender(_ sender: String) {
+        let trusted = TrustedSender(sender: sender.lowercased(), trustedAt: .now)
+        markOpenMessages(where: { trusted.covers($0.from.email) }, as: { $0.isFromTrustedSender = true })
+        enqueue { [self] in
+            do {
+                _ = try await store.trustSender(sender)
+            } catch {
+                Self.logger.error("trust a sender: \(error.localizedDescription, privacy: .public)")
+                showToast(error.localizedDescription)
+            }
+        }
+    }
+
+    private func markOpenMessages(where isMarked: (Message) -> Bool, as mark: (inout Message) -> Void) {
+        guard var thread else {
+            return
+        }
+        for index in thread.messages.indices where isMarked(thread.messages[index]) {
+            mark(&thread.messages[index])
+        }
+        self.thread = thread
+    }
+
     func latestSender(of id: MailThread.ID) async -> Address? {
         do {
             return try await store.thread(id: id).latestReceived?.from

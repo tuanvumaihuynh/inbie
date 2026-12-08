@@ -15,6 +15,7 @@ public actor MockMailStore: MailStore {
     /// The files that attachments added to drafts and sent mail came from, by `messageID/attachmentID`.
     var attachmentSources: [String: URL] = [:]
     var storedThreads: [MailThread.ID: MailThread]
+    var storedTrustedSenders: [TrustedSender.ID: TrustedSender] = [:]
     private let now: Date
     private let createdAt = Date.now
     private let sendDelay: Duration
@@ -160,7 +161,7 @@ public actor MockMailStore: MailStore {
         guard let thread = storedThreads[id] else {
             throw MailStoreError.threadNotFound(id)
         }
-        return thread
+        return markingTrustedSenders(in: thread)
     }
 
     public func setSeen(_ isSeen: Bool, for ids: [MailThread.ID]) throws {

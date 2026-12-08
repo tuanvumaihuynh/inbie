@@ -250,6 +250,25 @@ public struct CoreClient: Sendable {
         _ = try await mailService.deleteDraft(request: request).result.get()
     }
 
+    public func allowRemoteContent(messageID: String) async throws {
+        let request = Inbie_V1_AllowRemoteContentRequest.with { $0.messageID = messageID }
+        _ = try await mailService.allowRemoteContent(request: request).result.get()
+    }
+
+    public func trustSender(_ sender: String) async throws -> Inbie_V1_TrustedSender {
+        let request = Inbie_V1_TrustSenderRequest.with { $0.sender = sender }
+        return try await mailService.trustSender(request: request).result.get().sender
+    }
+
+    public func trustedSenders() async throws -> [Inbie_V1_TrustedSender] {
+        try await mailService.listTrustedSenders(request: Inbie_V1_ListTrustedSendersRequest()).result.get().senders
+    }
+
+    public func removeTrustedSender(_ sender: String) async throws {
+        let request = Inbie_V1_RemoveTrustedSenderRequest.with { $0.sender = sender }
+        _ = try await mailService.removeTrustedSender(request: request).result.get()
+    }
+
     /// The core's events, for as long as the stream is read. When the connection ends, it
     /// yields `disconnected` and connects again after a short backoff.
     public func events() -> AsyncStream<CoreEvent> {

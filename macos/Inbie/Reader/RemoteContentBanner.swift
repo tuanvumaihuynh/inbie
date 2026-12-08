@@ -1,8 +1,14 @@
+import InbieMail
 import SwiftUI
 
 /// Above the body of a message whose remote content stayed blocked, as Apple Mail offers to load it.
 struct RemoteContentBanner: View {
+    let sender: Address
+    /// Loads this message's images, and keeps loading them.
     let loadImages: () -> Void
+    /// Trusts an address or a domain, so its mail loads images from now on; nil when trust changes
+    /// nothing, as when no message loads images without asking.
+    let trust: ((String) -> Void)?
 
     var body: some View {
         HStack(spacing: 10) {
@@ -19,8 +25,22 @@ struct RemoteContentBanner: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button("Load Images", action: loadImages)
-                .controlSize(.small)
+            if let trust, !sender.email.isEmpty {
+                Menu("Always Load") {
+                    Button("From \(sender.email.lowercased())") {
+                        trust(sender.email)
+                    }
+                    if !sender.domain.isEmpty {
+                        Button("From \(sender.domain)") {
+                            trust(sender.domain)
+                        }
+                    }
+                }
+                .fixedSize()
+                .help("Load images in mail from this sender from now on")
+            }
         }
+        .controlSize(.small)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(.fill.quaternary, in: .rect(cornerRadius: 10))
@@ -33,7 +53,7 @@ struct RemoteContentBanner: View {
 }
 
 #Preview("Remote content banner") {
-    RemoteContentBanner {}
+    RemoteContentBanner(sender: Address(name: "Shop", email: "news@mail.shop.example"), loadImages: {}, trust: { _ in })
         .padding()
         .frame(width: 640)
 }

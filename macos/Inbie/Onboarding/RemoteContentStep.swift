@@ -1,9 +1,10 @@
+import InbieMail
 import SwiftUI
 
-/// The step after the first account is added: whether messages load their images. It sets the same
-/// preference as Always load images in Settings.
+/// The step after the first account is added: which messages load their images. It sets the same
+/// preference as Load remote images in Settings.
 struct RemoteContentStep: View {
-    let choose: (_ alwaysLoads: Bool) -> Void
+    let choose: (RemoteImageMode) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -14,7 +15,8 @@ struct RemoteContentStep: View {
                 Text(
                     """
                     Images from the web can tell senders when you open a message. Inbie can load them \
-                    in every message except Spam, or ask each time. You can change this in Settings.
+                    in every message except Spam, or only from trusted senders, including people you \
+                    write to. You can change this in Settings.
                     """
                 )
                 .font(.callout)
@@ -24,11 +26,11 @@ struct RemoteContentStep: View {
             .padding(20)
             HStack(spacing: 8) {
                 Spacer()
-                Button("Always") {
-                    choose(true)
+                Button("Only From Trusted Senders") {
+                    choose(.trustedSenders)
                 }
-                Button("Ask Each Time") {
-                    choose(false)
+                Button("Always") {
+                    choose(.always)
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)

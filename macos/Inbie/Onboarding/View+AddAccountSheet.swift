@@ -22,8 +22,8 @@ private struct AddAccountSheetPresenter: ViewModifier {
         content
             .sheet(item: $accounts.windowAddition, onDismiss: forgetAdded) { addition in
                 if let added {
-                    RemoteContentStep { alwaysLoads in
-                        reading.alwaysLoadsRemoteImages = alwaysLoads
+                    RemoteContentStep { mode in
+                        reading.remoteImageMode = mode
                         finish(added)
                     }
                     .onAppear {

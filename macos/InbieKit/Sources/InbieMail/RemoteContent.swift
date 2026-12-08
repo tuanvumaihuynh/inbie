@@ -26,21 +26,40 @@ public enum RemoteContent {
     }
 }
 
-/// When the reader loads remote images without asking.
+/// Which messages load their remote images without asking.
+public enum RemoteImageMode: String, Sendable, CaseIterable, Identifiable {
+    case always
+    case trustedSenders
+    case never
+
+    public var id: Self { self }
+}
+
+/// When the reader loads a message's remote images. Tracking pixels stay out either way.
 public struct RemoteImagePolicy: Sendable, Equatable {
-    /// Load images in every message, except Spam.
-    public var alwaysLoads: Bool
-    /// Load images in Spam too; it applies only with `alwaysLoads`.
+    public var mode: RemoteImageMode
+    /// Spam follows the mode too, rather than always asking; it does nothing with `.never`.
     public var loadsInSpam: Bool
 
-    public init(alwaysLoads: Bool = false, loadsInSpam: Bool = false) {
-        self.alwaysLoads = alwaysLoads
+    public init(mode: RemoteImageMode = .always, loadsInSpam: Bool = false) {
+        self.mode = mode
         self.loadsInSpam = loadsInSpam
     }
 
-    /// Whether a message loads its images without asking. Every message of a thread in Spam,
-    /// replies and forwards included, follows the Spam rule.
-    public func loadsImages(isInSpam: Bool) -> Bool {
-        alwaysLoads && (!isInSpam || loadsInSpam)
+    /// Whether `message` loads its images. A message the person loaded keeps loading, in Spam and in
+    /// `.never` too. Every message of a thread in Spam, replies and forwards included, follows the
+    /// Spam rule.
+    public func loadsImages(of message: Message, isInSpam: Bool) -> Bool {
+        if message.allowsRemoteContent {
+            return true
+        }
+        if isInSpam && !loadsInSpam {
+            return false
+        }
+        switch mode {
+        case .always: return true
+        case .trustedSenders: return message.isFromTrustedSender
+        case .never: return false
+        }
     }
 }

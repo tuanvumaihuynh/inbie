@@ -44,7 +44,8 @@ struct ThreadReader: View {
                                 isSent: message.isWritten(byOneOf: identities),
                                 ruleColor: ruleColor,
                                 opensLinks: !isInSpam,
-                                loadsRemoteImages: reading.remoteImages.loadsImages(isInSpam: isInSpam)
+                                loadsRemoteImages: reading.remoteImages.loadsImages(of: message, isInSpam: isInSpam),
+                                canTrustSenders: reading.remoteImageMode != .never
                             )
                         } else {
                             CollapsedMessage(

@@ -140,8 +140,14 @@ func messageFromProto(_ message: Inbie_V1_Message) -> InbieMail.Message {
         mailbox: mailbox,
         body: messageBodyFromProto(message.body),
         attachments: message.attachments.map(attachmentFromProto),
-        accountID: message.accountID.isEmpty ? nil : message.accountID
+        accountID: message.accountID.isEmpty ? nil : message.accountID,
+        allowsRemoteContent: message.remoteContentAllowed,
+        isFromTrustedSender: message.senderTrusted
     )
+}
+
+func trustedSenderFromProto(_ sender: Inbie_V1_TrustedSender) -> TrustedSender {
+    TrustedSender(sender: sender.sender, trustedAt: sender.trustedAt.date)
 }
 
 func mailThreadFromProto(_ response: Inbie_V1_GetThreadResponse, id: MailThread.ID) -> MailThread {
