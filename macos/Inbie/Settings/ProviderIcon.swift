@@ -17,9 +17,11 @@ struct ProviderIcon: View {
         let shape = RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
         switch provider {
         case .gmail:
-            Text(verbatim: "M")
-                .font(.system(size: size * 0.55, weight: .heavy, design: .rounded))
-                .foregroundStyle(.red)
+            // Gmail's own mark, on white as Google shows it.
+            Image("Gmail")
+                .resizable()
+                .scaledToFit()
+                .frame(width: size * 0.64, height: size * 0.64)
                 .frame(width: size, height: size)
                 .background(.white, in: shape)
                 .overlay(shape.strokeBorder(.separator))
