@@ -29,6 +29,7 @@ struct NewSpaceSheet: View {
                 Section {
                     TextField("Name", text: $draft.name, prompt: Text("Side Projects"))
                         .focused($isNameFocused)
+                    SpaceParentPicker(spaceID: nil, name: draft.name, spaces: model.spaces, selection: $draft.parentID)
                     LabeledContent("Color") {
                         SpaceColorPicker(selection: $draft.color)
                     }

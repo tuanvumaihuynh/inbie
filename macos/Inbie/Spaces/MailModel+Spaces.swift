@@ -4,10 +4,15 @@ import os
 
 extension MailModel {
     func openNewSpace() {
+        openNewSpace(inside: nil)
+    }
+
+    /// Opens the New Space sheet with the Space it goes inside already chosen.
+    func openNewSpace(inside parentID: Space.ID?) {
         guard !isShowingSheet else {
             return
         }
-        newSpaceDraft = NewSpaceDraft()
+        newSpaceDraft = NewSpaceDraft(parentID: parentID)
     }
 
     /// Creates the Space, then hands it to `created`. A refusal stays on the draft, in the store's words.
@@ -51,21 +56,24 @@ extension MailModel {
         return nil
     }
 
-    /// Returns whether the Space is gone.
-    func deleteSpace(_ space: Space) async -> Bool {
+    /// Deletes the Space, and the Spaces inside it with `deletingInner`; otherwise they move to the top
+    /// level. Returns the IDs of the Spaces that are gone, empty when the store refused.
+    func deleteSpace(_ space: Space, deletingInner: Bool) async -> Set<Space.ID> {
+        let inner = Space.inner(of: space.id, among: spaces).map(\.id)
         do {
-            try await store.deleteSpace(id: space.id)
+            try await store.deleteSpace(id: space.id, deletingInner: deletingInner)
         } catch {
             Self.logger.error("delete a Space: \(error.localizedDescription, privacy: .public)")
             showToast(error.localizedDescription)
-            return false
+            return []
         }
-        if scope == .space(space.id) {
+        let deleted = Set(deletingInner ? inner + [space.id] : [space.id])
+        if case .space(let id) = scope, deleted.contains(id) {
             sidebarSelection = .allInboxes
         }
         await reload()
         showToast("Deleted Space “\(space.name)” — mail stays in All Inboxes")
-        return true
+        return deleted
     }
 
     /// The addresses mail came to, the one with the most mail first. None when the store can't say.

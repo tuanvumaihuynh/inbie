@@ -2,7 +2,7 @@ import InbieMail
 import SwiftUI
 
 extension View {
-    /// Edit Space… and Delete Space… on a Space's row in the sidebar.
+    /// Edit Space…, New Space Inside… and Delete Space… on a Space's row in the sidebar.
     func spaceRowMenu(_ space: Space, model: MailModel) -> some View {
         modifier(SpaceRowMenu(space: space, model: model))
     }
@@ -19,13 +19,21 @@ private struct SpaceRowMenu: ViewModifier {
         content
             .contextMenu {
                 Button("Edit Space…", action: edit)
+                // Spaces nest one level deep, so only a top-level Space takes Spaces.
+                if space.parentID == nil {
+                    Button("New Space Inside…") {
+                        model.openNewSpace(inside: space.id)
+                    }
+                }
+                Divider()
                 Button("Delete Space…") {
                     isConfirmingDeletion = true
                 }
             }
-            .spaceDeletionDialog(space, isPresented: $isConfirmingDeletion) { space in
+            .spaceDeletionDialog(space, among: model.spaces, isPresented: $isConfirmingDeletion) {
+                space, deletingInner in
                 Task {
-                    _ = await model.deleteSpace(space)
+                    _ = await model.deleteSpace(space, deletingInner: deletingInner)
                 }
             }
     }

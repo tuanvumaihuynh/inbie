@@ -328,8 +328,10 @@ public actor MockMailStore: MailStore {
             name: name,
             color: space.color,
             symbol: space.symbol,
-            routes: space.routes
+            routes: space.routes,
+            parentID: space.parentID
         )
+        try requireNesting(of: created)
         storedSpaces.append(created)
         changeBroadcaster.send(())
         return created
@@ -353,21 +355,45 @@ public actor MockMailStore: MailStore {
         }
         var updated = space
         updated.name = name
+        try requireNesting(of: updated)
         storedSpaces[index] = updated
         changeBroadcaster.send(())
         return updated
     }
 
-    public func deleteSpace(id: Space.ID) throws {
+    public func deleteSpace(id: Space.ID, deletingInner: Bool) throws {
         guard storedSpaces.contains(where: { $0.id == id }) else {
             throw MailStoreError.spaceNotFound(id)
         }
-        storedSpaces.removeAll { $0.id == id }
-        for var thread in storedThreads.values where thread.spaceOverride == id {
+        let inner = Set(Space.inner(of: id, among: storedSpaces).map(\.id))
+        let deleted = deletingInner ? inner.union([id]) : [id]
+        storedSpaces.removeAll { deleted.contains($0.id) }
+        for index in storedSpaces.indices where inner.contains(storedSpaces[index].id) {
+            storedSpaces[index].parentID = nil
+        }
+        for var thread in storedThreads.values where thread.spaceOverride.map(deleted.contains) ?? false {
             thread.spaceOverride = nil
             storedThreads[thread.id] = thread
         }
         changeBroadcaster.send(())
+    }
+
+    /// Refuses what the core refuses: a Space inside one that is not top-level, or a Space that holds
+    /// Spaces going inside another.
+    private func requireNesting(of space: Space) throws {
+        guard let parentID = space.parentID else {
+            return
+        }
+        guard parentID != space.id, let parent = storedSpaces.first(where: { $0.id == parentID }) else {
+            throw MailStoreError.rejected("There is no Space for “\(space.name)” to be inside.")
+        }
+        guard Space.inner(of: space.id, among: storedSpaces).isEmpty else {
+            throw MailStoreError.rejected("“\(space.name)” holds Spaces, so it can’t be inside another Space.")
+        }
+        guard parent.parentID == nil else {
+            throw MailStoreError.rejected(
+                "“\(parent.name)” is inside another Space; a Space can be inside only a top-level Space.")
+        }
     }
 
     public func send(_ message: OutgoingMessage) throws -> OutboxMessage {

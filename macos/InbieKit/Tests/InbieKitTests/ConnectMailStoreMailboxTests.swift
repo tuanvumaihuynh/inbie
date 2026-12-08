@@ -189,10 +189,22 @@ struct ConnectMailStoreMailboxTests {
     func deletesASpace() async throws {
         try await withMailStore([configService + "DeleteSpace": try ok(Inbie_V1_DeleteSpaceResponse())]) {
             server, store, _ in
-            try await store.deleteSpace(id: "work")
+            try await store.deleteSpace(id: "work", deletingInner: false)
 
             let request: Inbie_V1_DeleteSpaceRequest = try sent(to: configService + "DeleteSpace", of: server)
             #expect(request.id == "work")
+            #expect(request.inner == .moveToTop)
+        }
+    }
+
+    @Test
+    func deletesASpaceWithTheSpacesInsideIt() async throws {
+        try await withMailStore([configService + "DeleteSpace": try ok(Inbie_V1_DeleteSpaceResponse())]) {
+            server, store, _ in
+            try await store.deleteSpace(id: "work", deletingInner: true)
+
+            let request: Inbie_V1_DeleteSpaceRequest = try sent(to: configService + "DeleteSpace", of: server)
+            #expect(request.inner == .delete)
         }
     }
 

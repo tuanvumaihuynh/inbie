@@ -383,6 +383,24 @@ struct MailMappingTests {
         )
     }
 
+    @Test
+    func readsAndWritesWhereASpaceIs() {
+        let inner = spaceFromProto(
+            .with {
+                $0.id = "dev"
+                $0.color = "green"
+                $0.parentID = "runcoil"
+            })
+        let top = spaceFromProto(.with { $0.id = "runcoil" })
+
+        #expect(inner.parentID == "runcoil")
+        #expect(top.parentID == nil)
+        #expect(spaceToProto(inner).parentID == "runcoil")
+        #expect(spaceToProto(top).parentID.isEmpty)
+        let new = NewSpace(name: "Dev", color: .green, symbol: "", routes: [], parentID: "runcoil")
+        #expect(spaceToProto(new, id: "dev").parentID == "runcoil")
+    }
+
     @Test(arguments: ["blue", "purple", "pink", "red", "orange", "yellow", "green", "teal", "indigo", "gray"])
     func everyConfigColorMapsBothWays(color: String) {
         #expect(spaceColorToProto(spaceColorFromProto(color)) == color)

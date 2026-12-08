@@ -26,10 +26,12 @@ struct SpaceSettings: View {
                 navigation.openSpace(space.id)
             }
         }
-        .spaceDeletionDialog(deletionCandidate, isPresented: $isConfirmingDeletion) { space in
+        .spaceDeletionDialog(deletionCandidate, among: mail.spaces, isPresented: $isConfirmingDeletion) {
+            space, deletingInner in
             Task {
-                if await mail.deleteSpace(space) {
-                    navigation.forgetSpaces { $0 == space.id }
+                let deleted = await mail.deleteSpace(space, deletingInner: deletingInner)
+                if !deleted.isEmpty {
+                    navigation.forgetSpaces { deleted.contains($0) }
                 }
             }
         }
