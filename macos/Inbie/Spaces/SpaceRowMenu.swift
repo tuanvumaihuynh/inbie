@@ -12,7 +12,7 @@ private struct SpaceRowMenu: ViewModifier {
     let space: Space
     let model: MailModel
     @Environment(SettingsNavigation.self) private var settings
-    @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
     @State private var isConfirmingDeletion = false
 
     func body(content: Content) -> some View {
@@ -32,6 +32,6 @@ private struct SpaceRowMenu: ViewModifier {
 
     private func edit() {
         settings.openSpace(space.id)
-        openSettings()
+        openWindow(id: SettingsView.windowID)
     }
 }

@@ -2,6 +2,8 @@ import InbieKit
 import SwiftUI
 
 struct SettingsView: View {
+    static let windowID = "settings"
+
     let core: CoreModel
     let accounts: AccountsModel
     let mail: MailModel
@@ -22,7 +24,6 @@ struct SettingsView: View {
                 .frame(minWidth: Self.detailMinWidth, minHeight: Self.minHeight)
                 .navigationSplitViewColumnWidth(min: Self.detailMinWidth, ideal: Self.detailMinWidth)
         }
-        .sidebarWindow()
         .noInitialFocus()
         .onAppear {
             navigation.restore(lastPane)

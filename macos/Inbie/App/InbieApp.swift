@@ -18,6 +18,7 @@ struct InbieApp: App {
             SidebarCommands()
             ToolbarCommands()
             MailCommands(model: delegate.mail, content: menu.content)
+            SettingsCommands()
             AccountCommands(accounts: delegate.accounts)
         }
 
@@ -27,7 +28,7 @@ struct InbieApp: App {
         .defaultSize(width: 640, height: 600)
         .restorationBehavior(.disabled)
 
-        Settings {
+        Window("Settings", id: SettingsView.windowID) {
             SettingsView(
                 core: delegate.model,
                 accounts: delegate.accounts,
@@ -37,5 +38,9 @@ struct InbieApp: App {
         }
         .defaultSize(width: 715, height: 560)
         .windowResizability(.contentMinSize)
+        .windowToolbarStyle(.unified)
+        .restorationBehavior(.disabled)
+        // Settings… in the app menu opens it, not the Window menu.
+        .commandsRemoved()
     }
 }
