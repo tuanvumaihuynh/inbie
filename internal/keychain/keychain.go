@@ -158,11 +158,6 @@ func (k *Keychain) readQuery(account string) []attr {
 	)
 }
 
-// passwordUpdate replaces the password of an item.
-func passwordUpdate(password string) []attr {
-	return []attr{{key: "kSecValueData", value: []byte(password)}}
-}
-
 // ReadPassword returns the password of account, or ErrNotFound.
 func (k *Keychain) ReadPassword(account string) (string, error) {
 	data, err := k.sec.copyMatchingData(k.readQuery(account))
@@ -174,10 +169,17 @@ func (k *Keychain) ReadPassword(account string) (string, error) {
 }
 
 // WritePassword stores password for account, replacing the one stored before.
+//
+// A stored item is deleted and added again, not updated. An update keeps the item's access
+// list, so after the core is signed differently, such as an ad-hoc build replaced by a
+// signed one, the core could write the new password but still not read it.
 func (k *Keychain) WritePassword(account, password string) error {
 	err := k.sec.add(k.addQuery(account, password))
 	if errors.Is(err, errDuplicateItem) {
-		err = k.sec.update(k.itemQuery(account), passwordUpdate(password))
+		err = k.sec.delete(k.itemQuery(account))
+		if err == nil || errors.Is(err, ErrNotFound) {
+			err = k.sec.add(k.addQuery(account, password))
+		}
 	}
 
 	if err != nil {
