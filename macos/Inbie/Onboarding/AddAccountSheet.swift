@@ -35,7 +35,7 @@ struct AddAccountSheet: View {
                     emailRow
                     passwordRow
                 }
-                if let servers = Binding($addition.manualServers) {
+                if let servers = Binding(unwrapping: $addition.manualServers) {
                     ManualServerSection(servers: servers)
                 }
             }
