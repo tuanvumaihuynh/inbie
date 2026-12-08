@@ -344,6 +344,34 @@ func TestDeleteSpaceNotFound(t *testing.T) {
 	require.ErrorContains(t, err, `space "home" not found`)
 }
 
+func TestNestedSpacesOverTheAPI(t *testing.T) {
+	core := startCore(t, configFile)
+	client := inbiev1connect.NewConfigServiceClient(core.client)
+
+	_, err := client.PutSpace(context.Background(), &inbiev1.PutSpaceRequest{
+		Space: &inbiev1.Space{Id: "dev", Color: "green", Aliases: []string{"dev@x.com"}, ParentId: "work"},
+	})
+	require.NoError(t, err)
+
+	res, err := client.GetConfig(context.Background(), &inbiev1.GetConfigRequest{})
+	require.NoError(t, err)
+	require.Equal(t, "dev", res.GetConfig().GetSpaces()[0].GetId())
+	require.Equal(t, "work", res.GetConfig().GetSpaces()[0].GetParentId())
+
+	_, err = client.PutSpace(context.Background(), &inbiev1.PutSpaceRequest{
+		Space: &inbiev1.Space{Id: "ops", Color: "red", Aliases: []string{"ops@x.com"}, ParentId: "dev"},
+	})
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	require.ErrorContains(t, err, `space "dev" is inside another space`)
+
+	_, err = client.DeleteSpace(context.Background(), &inbiev1.DeleteSpaceRequest{Id: "work", Inner: inbiev1.DeleteSpaceRequest_INNER_DELETE})
+	require.NoError(t, err)
+
+	res, err = client.GetConfig(context.Background(), &inbiev1.GetConfigRequest{})
+	require.NoError(t, err)
+	require.Empty(t, res.GetConfig().GetSpaces())
+}
+
 // receiveStart reads the events a stream starts with, the config and then the outbox, and
 // returns the config.
 func receiveStart(t *testing.T, stream inbiev1connect.EventServiceStreamEventsClientStream) *inbiev1.StreamEventsResponse {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -142,16 +143,68 @@ func (s *Service) Write(ctx context.Context, edits ...Edit) error {
 	})
 }
 
-// PutSpace writes the Space, replacing every field of one with the same ID.
+// PutSpace writes the Space, replacing every field of one with the same ID. A Space
+// can go only inside a top-level Space, and one that holds Spaces cannot go inside
+// another.
 func (s *Service) PutSpace(ctx context.Context, space Space) error {
-	return s.put(ctx, "spaces", space.ID, space.values(), func(cfg Config) []KeyValue {
-		return cfg.Spaces[space.ID].values()
+	return s.edit(ctx, func(cfg *Config, doc *document) ([]Edit, error) {
+		if cfg != nil {
+			next := *cfg
+			next.Spaces = maps.Clone(cfg.Spaces)
+			if next.Spaces == nil {
+				next.Spaces = map[string]Space{}
+			}
+			next.Spaces[space.ID] = space
+
+			if message := checkParent(next, space.ID, next.InnerSpaces(space.ID)); message != "" {
+				return nil, invalid([]Problem{{
+					Severity: SeverityError,
+					Message:  fmt.Sprintf("space %q: %s", space.ID, message),
+				}})
+			}
+		}
+
+		return putEdits(cfg, doc, "spaces", space.ID, space.values(), func(cfg Config) []KeyValue {
+			return cfg.Spaces[space.ID].values()
+		})
 	})
 }
 
-// DeleteSpace removes the Space with the ID.
-func (s *Service) DeleteSpace(ctx context.Context, id string) error {
-	return s.remove(ctx, "spaces", id)
+// DeleteSpaceParams names the Space to delete and what happens to the Spaces inside it.
+type DeleteSpaceParams struct {
+	ID string
+	// DeleteInner deletes the Spaces inside it too; otherwise they move to the top level.
+	DeleteInner bool
+}
+
+// DeleteSpace removes the Space with the ID, and either removes the Spaces inside it or
+// moves them to the top level.
+func (s *Service) DeleteSpace(ctx context.Context, params DeleteSpaceParams) error {
+	return s.edit(ctx, func(cfg *Config, doc *document) ([]Edit, error) {
+		if err := editable(doc, "spaces", params.ID); err != nil {
+			return nil, err
+		}
+
+		var inner []string
+		if cfg != nil {
+			inner = cfg.InnerSpaces(params.ID)
+		}
+
+		edits := []Edit{RemoveTable{Section: "spaces", ID: params.ID}}
+		for _, id := range inner {
+			if err := editable(doc, "spaces", id); err != nil {
+				return nil, err
+			}
+
+			if params.DeleteInner {
+				edits = append(edits, RemoveTable{Section: "spaces", ID: id})
+			} else {
+				edits = append(edits, RemoveKey{Section: "spaces", ID: id, Key: "parent"})
+			}
+		}
+
+		return edits, nil
+	})
 }
 
 // PutSplit writes the split, replacing every field of one with the same ID.
@@ -184,38 +237,42 @@ func (s *Service) DeleteGrant(ctx context.Context, id string) error {
 // not decode, the current values are unknown and every key counts as changed.
 func (s *Service) put(ctx context.Context, section, id string, values []KeyValue, valuesIn func(Config) []KeyValue) error {
 	return s.edit(ctx, func(cfg *Config, doc *document) ([]Edit, error) {
-		if err := editable(doc, section, id); err != nil {
-			return nil, err
-		}
-
-		if line, ok := doc.inlineSections[section]; ok {
-			return nil, fmt.Errorf("%s is %w at line %d; edit it in the file", section, ErrNotEditable, line)
-		}
-
-		if doc.table(section, id) == nil {
-			return []Edit{AddTable{Section: section, ID: id, Values: slices.DeleteFunc(slices.Clone(values), func(kv KeyValue) bool {
-				return isEmpty(kv.Value)
-			})}}, nil
-		}
-
-		var current []KeyValue
-		if cfg != nil {
-			current = valuesIn(*cfg)
-		}
-
-		var edits []Edit
-		for i, kv := range values {
-			switch {
-			case current != nil && sameValue(kv.Value, current[i].Value):
-			case isEmpty(kv.Value):
-				edits = append(edits, RemoveKey{Section: section, ID: id, Key: kv.Key})
-			default:
-				edits = append(edits, SetValue{Section: section, ID: id, Key: kv.Key, Value: kv.Value})
-			}
-		}
-
-		return edits, nil
+		return putEdits(cfg, doc, section, id, values, valuesIn)
 	})
+}
+
+func putEdits(cfg *Config, doc *document, section, id string, values []KeyValue, valuesIn func(Config) []KeyValue) ([]Edit, error) {
+	if err := editable(doc, section, id); err != nil {
+		return nil, err
+	}
+
+	if line, ok := doc.inlineSections[section]; ok {
+		return nil, fmt.Errorf("%s is %w at line %d; edit it in the file", section, ErrNotEditable, line)
+	}
+
+	if doc.table(section, id) == nil {
+		return []Edit{AddTable{Section: section, ID: id, Values: slices.DeleteFunc(slices.Clone(values), func(kv KeyValue) bool {
+			return isEmpty(kv.Value)
+		})}}, nil
+	}
+
+	var current []KeyValue
+	if cfg != nil {
+		current = valuesIn(*cfg)
+	}
+
+	var edits []Edit
+	for i, kv := range values {
+		switch {
+		case current != nil && sameValue(kv.Value, current[i].Value):
+		case isEmpty(kv.Value):
+			edits = append(edits, RemoveKey{Section: section, ID: id, Key: kv.Key})
+		default:
+			edits = append(edits, SetValue{Section: section, ID: id, Key: kv.Key, Value: kv.Value})
+		}
+	}
+
+	return edits, nil
 }
 
 func (s *Service) remove(ctx context.Context, section, id string) error {

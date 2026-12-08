@@ -30,7 +30,7 @@ type ConfigService interface {
 	Current() (config.Config, []config.Problem)
 	Subscribe(ctx context.Context) <-chan config.Loaded
 	PutSpace(ctx context.Context, space config.Space) error
-	DeleteSpace(ctx context.Context, id string) error
+	DeleteSpace(ctx context.Context, params config.DeleteSpaceParams) error
 	PutSplit(ctx context.Context, split config.Split) error
 	DeleteSplit(ctx context.Context, id string) error
 	PutGrant(ctx context.Context, grant config.Grant) error
