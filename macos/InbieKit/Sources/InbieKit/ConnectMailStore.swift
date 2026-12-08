@@ -240,9 +240,9 @@ public actor ConnectMailStore: MailStore {
         return spaceFromProto(updated)
     }
 
-    public func deleteSpace(id: Space.ID) async throws {
+    public func deleteSpace(id: Space.ID, deletingInner: Bool) async throws {
         do {
-            try await client.deleteSpace(id: id)
+            try await client.deleteSpace(id: id, deletingInner: deletingInner)
         } catch let error as ConnectError where error.code == .notFound {
             throw MailStoreError.spaceNotFound(id)
         } catch let error as ConnectError where error.code == .failedPrecondition || error.code == .aborted {

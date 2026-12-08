@@ -72,8 +72,9 @@ public protocol MailStore: Sendable {
     /// Replaces the Space that has the ID. Throws `MailStoreError.rejected` with the core's words for
     /// a Space it refuses.
     func updateSpace(_ space: Space) async throws -> Space
-    /// Mail in the Space stays in All Inboxes; nothing is deleted from the accounts.
-    func deleteSpace(id: Space.ID) async throws
+    /// Mail in the Space stays in All Inboxes; nothing is deleted from the accounts. The Spaces inside
+    /// it are deleted too with `deletingInner`, and otherwise move to the top level.
+    func deleteSpace(id: Space.ID, deletingInner: Bool) async throws
 
     /// The message waits in the outbox until it leaves.
     func send(_ message: OutgoingMessage) async throws -> OutboxMessage

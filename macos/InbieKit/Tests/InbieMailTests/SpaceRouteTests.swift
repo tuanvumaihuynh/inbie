@@ -67,4 +67,22 @@ struct SpaceRouteTests {
 
         #expect(space.isReady == isReady)
     }
+
+    @Test
+    func nestsOneLevelDeep() {
+        let spaces = [
+            Space(id: "runcoil", name: "Runcoil", color: .blue, symbol: "bolt", routes: []),
+            Space(id: "dev", name: "Dev", color: .green, symbol: "hammer", routes: [], parentID: "runcoil"),
+            Space(id: "personal", name: "Personal", color: .teal, symbol: "person", routes: []),
+            Space(id: "orphan", name: "Orphan", color: .gray, symbol: "tray", routes: [], parentID: "gone"),
+        ]
+
+        #expect(Space.inner(of: "runcoil", among: spaces).map(\.id) == ["dev"])
+        #expect(Space.parentChoices(for: "dev", among: spaces).map(\.id) == ["runcoil", "personal"])
+        #expect(Space.parentChoices(for: "personal", among: spaces).map(\.id) == ["runcoil"])
+        #expect(Space.parentChoices(for: "runcoil", among: spaces).isEmpty)
+        #expect(Space.parentChoices(for: nil, among: spaces).map(\.id) == ["runcoil", "personal"])
+        #expect(Space.nested(spaces).map(\.space.id) == ["runcoil", "personal", "orphan"])
+        #expect(Space.nested(spaces).first?.inner.map(\.id) == ["dev"])
+    }
 }

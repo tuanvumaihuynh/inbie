@@ -15,7 +15,7 @@ struct ThreadMatcher {
         case .allInboxes:
             thread.messages.filter { $0.mailbox == .inbox }
         case .space(let id):
-            thread.spaceID(among: spaces) == id ? messages(of: thread, in: .allInboxes) : []
+            isInSpace(thread, id) ? messages(of: thread, in: .allInboxes) : []
         case .flagged:
             thread.messages.filter { $0.isFlagged && $0.mailbox != .trash && $0.mailbox != .junk }
         case .mailbox(let role):
@@ -23,6 +23,14 @@ struct ThreadMatcher {
         case .mailboxID(let id):
             messages(of: thread, inMailbox: id)
         }
+    }
+
+    /// A Space holds the threads routed to it and to the Spaces inside it.
+    private func isInSpace(_ thread: MailThread, _ id: Space.ID) -> Bool {
+        guard let spaceID = thread.spaceID(among: spaces) else {
+            return false
+        }
+        return spaceID == id || spaces.first { $0.id == spaceID }?.parentID == id
     }
 
     private func messages(of thread: MailThread, inMailbox id: Mailbox.ID) -> [Message] {

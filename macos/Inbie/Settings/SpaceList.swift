@@ -2,7 +2,8 @@ import InbieKit
 import InbieMail
 import SwiftUI
 
-/// The Spaces, each opening its page, under the button that makes one.
+/// The Spaces, each opening its page, under the button that makes one. Spaces inside another follow it,
+/// indented.
 struct SpaceList: View {
     let spaces: [Space]
     let navigation: SettingsNavigation
@@ -25,16 +26,23 @@ struct SpaceList: View {
                     Text("No Spaces")
                         .foregroundStyle(.secondary)
                 }
-                ForEach(spaces) { space in
-                    Button {
-                        navigation.openSpace(space.id)
-                    } label: {
-                        SpaceListRow(space: space)
+                ForEach(Space.nested(spaces), id: \.space.id) { outer, inner in
+                    row(outer, innerCount: inner.count)
+                    ForEach(inner) { space in
+                        row(space, isInner: true)
                     }
-                    .buttonStyle(.plain)
                 }
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func row(_ space: Space, innerCount: Int = 0, isInner: Bool = false) -> some View {
+        Button {
+            navigation.openSpace(space.id)
+        } label: {
+            SpaceListRow(space: space, innerCount: innerCount, isInner: isInner)
+        }
+        .buttonStyle(.plain)
     }
 }

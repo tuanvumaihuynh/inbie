@@ -4,7 +4,9 @@ import SwiftUI
 struct SettingsTile: View {
     let symbol: String
     let color: Color
-    var size: CGFloat = 22
+    var size: CGFloat = Self.defaultSize
+
+    static let defaultSize: CGFloat = 22
 
     var body: some View {
         // Fitted to a box, not set by font size: a list's labels scale their icons, and a wide symbol

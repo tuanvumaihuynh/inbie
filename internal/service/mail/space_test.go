@@ -25,7 +25,7 @@ var spacesConfig = config.Config{Spaces: map[string]config.Space{
 }}
 
 func newSpaceService(search *fakeSearchStore, messages mail.MessageStore) *mail.Service {
-	return mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), search, messages, &fakeMailboxStore{}, nil, nil, &fakeConfig{cfg: spacesConfig}, &fakeSyncService{})
+	return mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), search, messages, &fakeMailboxStore{}, nil, nil, nil, &fakeConfig{cfg: spacesConfig}, &fakeSyncService{})
 }
 
 func TestListThreadsInASpace(t *testing.T) {

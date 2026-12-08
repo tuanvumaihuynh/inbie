@@ -23,16 +23,7 @@ struct Sidebar: View {
                 }
             } else {
                 Section {
-                    ForEach(model.spaces) { space in
-                        SidebarRow(
-                            title: space.name,
-                            symbol: space.symbol,
-                            tint: space.color.tint,
-                            count: model.unreadCounts.count(in: .space(space.id))
-                        )
-                        .tag(MailScope.space(space.id))
-                        .spaceRowMenu(space, model: model)
-                    }
+                    SpaceRows(model: model)
                 } header: {
                     SpacesHeader(model: model)
                 }
@@ -67,6 +58,25 @@ struct Sidebar: View {
     }
     .frame(width: 520, height: 760)
     .task {
+        await model.reload()
+    }
+}
+
+#Preview("Sidebar, a Space inside another") {
+    let store = MockMailStore()
+    let model = MailModel(store: store)
+    NavigationSplitView {
+        Sidebar(model: model)
+            .navigationSplitViewColumnWidth(220)
+    } detail: {
+        Text(verbatim: "")
+    }
+    .frame(width: 520, height: 760)
+    .task {
+        if var lumen = await store.spaces().first(where: { $0.id == "lumen" }) {
+            lumen.parentID = "work"
+            _ = try? await store.updateSpace(lumen)
+        }
         await model.reload()
     }
 }

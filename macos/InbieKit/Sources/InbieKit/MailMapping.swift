@@ -513,7 +513,8 @@ func spaceFromProto(_ space: Inbie_V1_Space) -> Space {
         name: spaceName(fromID: space.id),
         color: spaceColorFromProto(space.color),
         symbol: space.symbol,
-        routes: space.aliases.map { Route(pattern: $0) }
+        routes: space.aliases.map { Route(pattern: $0) },
+        parentID: space.parentID.isEmpty ? nil : space.parentID
     )
 }
 
@@ -523,6 +524,7 @@ func spaceToProto(_ space: Space) -> Inbie_V1_Space {
         $0.color = spaceColorToProto(space.color)
         $0.symbol = space.symbol
         $0.aliases = space.routes.map(\.pattern)
+        $0.parentID = space.parentID ?? ""
     }
 }
 
@@ -532,5 +534,6 @@ func spaceToProto(_ space: NewSpace, id: String) -> Inbie_V1_Space {
         $0.color = spaceColorToProto(space.color)
         $0.symbol = space.symbol
         $0.aliases = space.routes.map(\.pattern)
+        $0.parentID = space.parentID ?? ""
     }
 }

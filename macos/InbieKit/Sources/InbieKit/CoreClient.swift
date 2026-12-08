@@ -91,8 +91,11 @@ public struct CoreClient: Sendable {
         _ = try await configService.putSpace(request: request).result.get()
     }
 
-    public func deleteSpace(id: String) async throws {
-        let request = Inbie_V1_DeleteSpaceRequest.with { $0.id = id }
+    public func deleteSpace(id: String, deletingInner: Bool) async throws {
+        let request = Inbie_V1_DeleteSpaceRequest.with {
+            $0.id = id
+            $0.inner = deletingInner ? .delete : .moveToTop
+        }
         _ = try await configService.deleteSpace(request: request).result.get()
     }
 
