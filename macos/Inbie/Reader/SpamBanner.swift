@@ -13,7 +13,7 @@ struct SpamBanner: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text("This message is in Spam.")
                     .fontWeight(.semibold)
-                Text("Links and images stay blocked. Not Spam moves it back to the inbox.")
+                Text("Links stay blocked. Not Spam moves it back to the inbox.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }

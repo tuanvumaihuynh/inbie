@@ -75,7 +75,9 @@ final class MessageWebViewPool: NSObject, WKNavigationDelegate {
         refilling = Task {
             defer { refilling = nil }
             // Without the rules a message waits for them, and still loads nothing remote.
-            _ = try? await RemoteContentBlocker.ruleList()
+            for mode in RemoteContentBlocker.Mode.allCases {
+                _ = try? await RemoteContentBlocker.ruleList(mode)
+            }
             if spare == nil, preparing == nil {
                 prepare(MessageWebView.sandboxed())
             }

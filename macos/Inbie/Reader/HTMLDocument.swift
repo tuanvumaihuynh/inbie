@@ -1,13 +1,21 @@
+import InbieMail
+
 struct HTMLDocument: Equatable {
     let source: String
+    /// Whether images from the web load; everything else from the web stays blocked.
+    let loadsRemoteImages: Bool
 
-    init(markup: String, font: ReadingFont, fixedWidthFont: ReadingFont, pointSize: Int) {
+    init(markup: String, font: ReadingFont, fixedWidthFont: ReadingFont, pointSize: Int, loadsRemoteImages: Bool) {
+        self.loadsRemoteImages = loadsRemoteImages
+        let imageSources = loadsRemoteImages ? "data: cid: http: https:" : "data: cid:"
+        let markup = loadsRemoteImages ? RemoteContent.removingTrackingPixels(from: markup) : markup
         source = """
             <!doctype html>
             <meta charset="utf-8">
             <meta http-equiv="Content-Security-Policy" \
-            content="default-src 'none'; img-src data: cid:; style-src 'unsafe-inline'; font-src data:">
+            content="default-src 'none'; img-src \(imageSources); style-src 'unsafe-inline'; font-src data:">
             <meta http-equiv="x-dns-prefetch-control" content="off">
+            <meta name="referrer" content="no-referrer">
             <style>
             :where(:root) {
                 color-scheme: light dark;

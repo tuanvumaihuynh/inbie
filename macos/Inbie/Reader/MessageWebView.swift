@@ -5,8 +5,8 @@ final class MessageWebView: WKWebView {
     var scrollsHorizontally = false
     /// Serves the `cid:` images of the message.
     private(set) var inlineParts = InlinePartSchemeHandler()
-    /// Whether the remote content rules are on, which every message needs before it loads.
-    var isBlockingRemoteContent = false
+    /// The remote content rules that are on; every message needs some before it loads.
+    var remoteContentMode: RemoteContentBlocker.Mode?
     private var isScrollingSideways = false
 
     private static let removedMenuItems: Set<String> = [
@@ -24,8 +24,12 @@ final class MessageWebView: WKWebView {
     ]
 
     /// One store in memory for every message, so a message reuses a running web content process
-    /// instead of starting its own; it keeps nothing on disk.
-    private static let dataStore = WKWebsiteDataStore.nonPersistent()
+    /// instead of starting its own; it keeps nothing on disk and takes no cookies.
+    private static let dataStore: WKWebsiteDataStore = {
+        let store = WKWebsiteDataStore.nonPersistent()
+        store.httpCookieStore.setCookiePolicy(.disallow, completionHandler: nil)
+        return store
+    }()
 
     static func sandboxed() -> MessageWebView {
         // Mail is untrusted, and opening it must run no script, keep nothing, and tell its sender nothing.
@@ -35,13 +39,13 @@ final class MessageWebView: WKWebView {
         configuration.setURLSchemeHandler(inlineParts, forURLScheme: InlinePartSchemeHandler.scheme)
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
         configuration.websiteDataStore = dataStore
-        let rules = RemoteContentBlocker.compiled
+        let rules = RemoteContentBlocker.compiledList(.blocksAll)
         if let rules {
             configuration.userContentController.add(rules)
         }
         let webView = MessageWebView(frame: .zero, configuration: configuration)
         webView.inlineParts = inlineParts
-        webView.isBlockingRemoteContent = rules != nil
+        webView.remoteContentMode = rules == nil ? nil : .blocksAll
         webView.allowsLinkPreview = false
         webView.makeBackgroundTransparent()
         return webView

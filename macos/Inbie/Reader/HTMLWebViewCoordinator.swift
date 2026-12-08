@@ -98,23 +98,35 @@ final class HTMLWebViewCoordinator: NSObject, WKNavigationDelegate {
     private func load(in webView: MessageWebView) {
         cancel()
         isLoaded = false
-        guard let source = document?.source else { return }
-        if webView.isBlockingRemoteContent {
-            loadHTML(source, in: webView)
+        guard let document else { return }
+        let mode: RemoteContentBlocker.Mode = document.loadsRemoteImages ? .loadsImages : .blocksAll
+        if webView.remoteContentMode == mode {
+            loadHTML(document.source, in: webView)
+            return
+        }
+        if let rules = RemoteContentBlocker.compiledList(mode) {
+            use(rules, mode: mode, in: webView)
+            loadHTML(document.source, in: webView)
             return
         }
         loading = Task {
             do {
-                let rules = try await RemoteContentBlocker.ruleList()
+                let rules = try await RemoteContentBlocker.ruleList(mode)
                 guard !Task.isCancelled else { return }
-                webView.configuration.userContentController.add(rules)
-                webView.isBlockingRemoteContent = true
+                use(rules, mode: mode, in: webView)
             } catch {
                 loadingDidFail()
                 return
             }
-            loadHTML(source, in: webView)
+            loadHTML(document.source, in: webView)
         }
+    }
+
+    private func use(_ rules: WKContentRuleList, mode: RemoteContentBlocker.Mode, in webView: MessageWebView) {
+        let controller = webView.configuration.userContentController
+        controller.removeAllContentRuleLists()
+        controller.add(rules)
+        webView.remoteContentMode = mode
     }
 
     private func loadHTML(_ source: String, in webView: MessageWebView) {

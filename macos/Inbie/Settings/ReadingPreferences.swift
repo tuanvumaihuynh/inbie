@@ -1,3 +1,4 @@
+import InbieMail
 import SwiftUI
 
 struct ReadingPreferences: DynamicProperty {
@@ -7,6 +8,12 @@ struct ReadingPreferences: DynamicProperty {
     @AppStorage("messageFontSize") var size = 15
     @AppStorage("fixedWidthFont") var fixedWidthFont = ReadingFont.sfMono
     @AppStorage("usesFixedWidthFontForPlainText") var usesFixedWidthFontForPlainText = false
+    @AppStorage("alwaysLoadsRemoteImages") var alwaysLoadsRemoteImages = false
+    @AppStorage("loadsRemoteImagesInSpam") var loadsRemoteImagesInSpam = false
+
+    var remoteImages: RemoteImagePolicy {
+        RemoteImagePolicy(alwaysLoads: alwaysLoadsRemoteImages, loadsInSpam: loadsRemoteImagesInSpam)
+    }
 
     var pointSize: Int {
         min(max(size, Self.sizes.lowerBound), Self.sizes.upperBound)

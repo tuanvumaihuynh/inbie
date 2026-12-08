@@ -34,6 +34,22 @@ struct ReadingSettings: View {
                 Toggle("Use fixed-width font for plain-text mail", isOn: reading.$usesFixedWidthFontForPlainText)
                     .controlSize(.mini)
             }
+
+            Section {
+                Toggle(isOn: reading.$alwaysLoadsRemoteImages) {
+                    Text("Always load images")
+                    Text("Images from the web can tell senders when you open a message. Off, a message asks first.")
+                }
+                .controlSize(.mini)
+                Toggle(isOn: reading.$loadsRemoteImagesInSpam) {
+                    Text("Load images in Spam")
+                    Text("Spam asks first unless this is on.")
+                }
+                .controlSize(.mini)
+                .disabled(!reading.alwaysLoadsRemoteImages)
+            } header: {
+                Text("Remote Content")
+            }
         }
         .formStyle(.grouped)
     }

@@ -7,6 +7,7 @@ struct ThreadReader: View {
     let space: Space?
     let identities: [Identity]
     @State private var expandedIDs: Set<Message.ID> = []
+    private let reading = ReadingPreferences()
 
     private static let contentID = "content"
 
@@ -42,7 +43,8 @@ struct ThreadReader: View {
                                 recipients: RecipientLine(message, identities: identities, space: space),
                                 isSent: message.isWritten(byOneOf: identities),
                                 ruleColor: ruleColor,
-                                opensLinks: !isInSpam
+                                opensLinks: !isInSpam,
+                                loadsRemoteImages: reading.remoteImages.loadsImages(isInSpam: isInSpam)
                             )
                         } else {
                             CollapsedMessage(

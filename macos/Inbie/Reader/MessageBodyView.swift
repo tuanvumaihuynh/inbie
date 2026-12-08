@@ -5,6 +5,7 @@ import SwiftUI
 struct MessageBodyView: View {
     let content: MessageBody
     var opensLinks = true
+    var loadsRemoteImages = false
     /// The file of an inline part a `cid:` URL names.
     var inlinePart: InlinePartLoader?
 
@@ -13,7 +14,13 @@ struct MessageBodyView: View {
         case .plain(let text):
             PlainTextBody(text: text)
         case .html(let markup):
-            HTMLBody(markup: markup, fallbackText: content.plainText, opensLinks: opensLinks, inlinePart: inlinePart)
+            HTMLBody(
+                markup: markup,
+                fallbackText: content.plainText,
+                opensLinks: opensLinks,
+                loadsRemoteImages: loadsRemoteImages,
+                inlinePart: inlinePart
+            )
         }
     }
 }
