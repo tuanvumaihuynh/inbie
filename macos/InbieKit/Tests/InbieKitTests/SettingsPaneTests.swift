@@ -15,6 +15,7 @@ struct SettingsPaneTests {
         ("outgoing", [.accounts]),
         ("wildcard", [.spaces]),
         ("new space", [.spaces]),
+        ("badge", [.notifications]),
         ("signature", []),
     ])
     func searchFindsPanesByTitleAndRowLabels(search: String, expected: [SettingsPane]) {
@@ -23,6 +24,6 @@ struct SettingsPaneTests {
 
     @Test
     func groupsListEveryPaneButTheCore() {
-        #expect(SettingsPane.groups.flatMap(\.self) == [.accounts, .spaces, .reading])
+        #expect(SettingsPane.groups.flatMap(\.self) == [.accounts, .spaces, .notifications, .reading])
     }
 }

@@ -104,6 +104,8 @@ public protocol MailStore: Sendable {
     /// Every message the outbox holds: first as it is now, then after each change.
     func outbox() -> AsyncStream<[OutboxMessage]>
     func changes() -> AsyncStream<Void>
+    /// Unread inbox mail as it arrives, in batches.
+    func arrivals() -> AsyncStream<[ArrivedMessage]>
 }
 
 extension MailStore {

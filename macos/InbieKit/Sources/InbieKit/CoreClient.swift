@@ -10,6 +10,8 @@ public enum CoreEvent: Sendable, Equatable {
     case outboxChanged([Inbie_V1_OutboxMessage])
     /// An account's new status. Each account's status comes first when the stream starts.
     case accountStatusChanged(Inbie_V1_AccountStatusChanged)
+    /// Unread mail that came into an inbox while the core ran.
+    case messagesArrived([Inbie_V1_ArrivedMessage])
     /// The event stream ended or could not start. The client keeps trying.
     case disconnected(reason: String?)
 }
@@ -329,6 +331,8 @@ public struct CoreClient: Sendable {
                         receive(.outboxChanged(changed.messages))
                     case .accountStatusChanged(let changed):
                         receive(.accountStatusChanged(changed))
+                    case .messagesArrived(let arrived):
+                        receive(.messagesArrived(arrived.messages))
                     case nil:
                         break
                     }

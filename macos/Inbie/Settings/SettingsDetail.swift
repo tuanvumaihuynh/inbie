@@ -13,6 +13,8 @@ struct SettingsDetail: View {
             switch navigation.history.current {
             case .pane(.core):
                 CoreSettings(model: core)
+            case .pane(.notifications):
+                NotificationSettings(mail: mail)
             case .pane(.reading):
                 ReadingSettings(mail: mail)
             case .pane(.accounts), .account:

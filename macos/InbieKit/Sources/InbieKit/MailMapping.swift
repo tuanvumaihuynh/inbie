@@ -537,3 +537,13 @@ func spaceToProto(_ space: NewSpace, id: String) -> Inbie_V1_Space {
         $0.parentID = space.parentID ?? ""
     }
 }
+
+func arrivedMessageFromProto(_ message: Inbie_V1_ArrivedMessage) -> ArrivedMessage {
+    ArrivedMessage(
+        accountID: message.accountID,
+        threadID: message.threadID,
+        subject: message.subject,
+        sender: Address(name: message.fromName.isEmpty ? nil : message.fromName, email: message.fromEmail),
+        deliveredTo: message.deliveredTo
+    )
+}

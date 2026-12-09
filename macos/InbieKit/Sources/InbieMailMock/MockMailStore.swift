@@ -462,6 +462,11 @@ public actor MockMailStore: MailStore {
         changeBroadcaster.stream()
     }
 
+    /// Made-up mail never arrives.
+    public nonisolated func arrivals() -> AsyncStream<[ArrivedMessage]> {
+        AsyncStream { $0.finish() }
+    }
+
     private func hold(_ message: Message, answering answeredID: Message.ID?) -> OutboxMessage {
         let queued = OutboxMessage(
             id: message.id,

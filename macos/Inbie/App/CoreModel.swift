@@ -56,7 +56,7 @@ final class CoreModel {
                 connection = .notRunning
                 version = nil
                 failure = failure ?? reason
-            case .syncProgress, .threadsChanged, .outboxChanged, .accountStatusChanged:
+            case .syncProgress, .threadsChanged, .outboxChanged, .accountStatusChanged, .messagesArrived:
                 break
             }
         }
