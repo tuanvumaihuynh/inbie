@@ -793,9 +793,18 @@ type Message struct {
 	Junk bool `protobuf:"varint,19,opt,name=junk,proto3" json:"junk,omitempty"`
 	// The attachments and the inline parts of the HTML; empty until the body is
 	// downloaded.
-	Attachments   []*Attachment `protobuf:"bytes,20,rep,name=attachments,proto3" json:"attachments,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Attachments []*Attachment `protobuf:"bytes,20,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	// The person loaded the message's remote content, which it keeps loading.
+	RemoteContentAllowed bool `protobuf:"varint,21,opt,name=remote_content_allowed,json=remoteContentAllowed,proto3" json:"remote_content_allowed,omitempty"`
+	// The sender is a trusted address or in a trusted domain, an address mail was sent
+	// to, or one of the person's own addresses.
+	SenderTrusted bool `protobuf:"varint,22,opt,name=sender_trusted,json=senderTrusted,proto3" json:"sender_trusted,omitempty"`
+	// The domain that trusting the sender's whole organization trusts: the registrable
+	// domain of its address, such as example.co.uk for news@mail.example.co.uk. Empty when
+	// the address has no domain that can be trusted.
+	SenderTrustDomain string `protobuf:"bytes,23,opt,name=sender_trust_domain,json=senderTrustDomain,proto3" json:"sender_trust_domain,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Message) Reset() {
@@ -966,6 +975,27 @@ func (x *Message) GetAttachments() []*Attachment {
 		return x.Attachments
 	}
 	return nil
+}
+
+func (x *Message) GetRemoteContentAllowed() bool {
+	if x != nil {
+		return x.RemoteContentAllowed
+	}
+	return false
+}
+
+func (x *Message) GetSenderTrusted() bool {
+	if x != nil {
+		return x.SenderTrusted
+	}
+	return false
+}
+
+func (x *Message) GetSenderTrustDomain() string {
+	if x != nil {
+		return x.SenderTrustDomain
+	}
+	return ""
 }
 
 // Attachment is a file a message carries, or a part its HTML shows inline, such as an
@@ -3624,6 +3654,391 @@ func (x *OutboxMessage) GetFailed() bool {
 	return false
 }
 
+type AllowRemoteContentRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	MessageId     string                 `protobuf:"bytes,1,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AllowRemoteContentRequest) Reset() {
+	*x = AllowRemoteContentRequest{}
+	mi := &file_inbie_v1_mail_proto_msgTypes[54]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AllowRemoteContentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AllowRemoteContentRequest) ProtoMessage() {}
+
+func (x *AllowRemoteContentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_mail_proto_msgTypes[54]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AllowRemoteContentRequest.ProtoReflect.Descriptor instead.
+func (*AllowRemoteContentRequest) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{54}
+}
+
+func (x *AllowRemoteContentRequest) GetMessageId() string {
+	if x != nil {
+		return x.MessageId
+	}
+	return ""
+}
+
+type AllowRemoteContentResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AllowRemoteContentResponse) Reset() {
+	*x = AllowRemoteContentResponse{}
+	mi := &file_inbie_v1_mail_proto_msgTypes[55]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AllowRemoteContentResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AllowRemoteContentResponse) ProtoMessage() {}
+
+func (x *AllowRemoteContentResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_mail_proto_msgTypes[55]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AllowRemoteContentResponse.ProtoReflect.Descriptor instead.
+func (*AllowRemoteContentResponse) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{55}
+}
+
+type TrustSenderRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// An address such as lena@example.com, or a domain such as example.com.
+	Sender        string `protobuf:"bytes,1,opt,name=sender,proto3" json:"sender,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TrustSenderRequest) Reset() {
+	*x = TrustSenderRequest{}
+	mi := &file_inbie_v1_mail_proto_msgTypes[56]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TrustSenderRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TrustSenderRequest) ProtoMessage() {}
+
+func (x *TrustSenderRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_mail_proto_msgTypes[56]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TrustSenderRequest.ProtoReflect.Descriptor instead.
+func (*TrustSenderRequest) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{56}
+}
+
+func (x *TrustSenderRequest) GetSender() string {
+	if x != nil {
+		return x.Sender
+	}
+	return ""
+}
+
+type TrustSenderResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Sender        *TrustedSender         `protobuf:"bytes,1,opt,name=sender,proto3" json:"sender,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TrustSenderResponse) Reset() {
+	*x = TrustSenderResponse{}
+	mi := &file_inbie_v1_mail_proto_msgTypes[57]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TrustSenderResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TrustSenderResponse) ProtoMessage() {}
+
+func (x *TrustSenderResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_mail_proto_msgTypes[57]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TrustSenderResponse.ProtoReflect.Descriptor instead.
+func (*TrustSenderResponse) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{57}
+}
+
+func (x *TrustSenderResponse) GetSender() *TrustedSender {
+	if x != nil {
+		return x.Sender
+	}
+	return nil
+}
+
+type ListTrustedSendersRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTrustedSendersRequest) Reset() {
+	*x = ListTrustedSendersRequest{}
+	mi := &file_inbie_v1_mail_proto_msgTypes[58]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTrustedSendersRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTrustedSendersRequest) ProtoMessage() {}
+
+func (x *ListTrustedSendersRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_mail_proto_msgTypes[58]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTrustedSendersRequest.ProtoReflect.Descriptor instead.
+func (*ListTrustedSendersRequest) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{58}
+}
+
+type ListTrustedSendersResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Senders       []*TrustedSender       `protobuf:"bytes,1,rep,name=senders,proto3" json:"senders,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTrustedSendersResponse) Reset() {
+	*x = ListTrustedSendersResponse{}
+	mi := &file_inbie_v1_mail_proto_msgTypes[59]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTrustedSendersResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTrustedSendersResponse) ProtoMessage() {}
+
+func (x *ListTrustedSendersResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_mail_proto_msgTypes[59]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTrustedSendersResponse.ProtoReflect.Descriptor instead.
+func (*ListTrustedSendersResponse) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{59}
+}
+
+func (x *ListTrustedSendersResponse) GetSenders() []*TrustedSender {
+	if x != nil {
+		return x.Senders
+	}
+	return nil
+}
+
+type RemoveTrustedSenderRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// As TrustSenderRequest.sender.
+	Sender        string `protobuf:"bytes,1,opt,name=sender,proto3" json:"sender,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveTrustedSenderRequest) Reset() {
+	*x = RemoveTrustedSenderRequest{}
+	mi := &file_inbie_v1_mail_proto_msgTypes[60]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveTrustedSenderRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveTrustedSenderRequest) ProtoMessage() {}
+
+func (x *RemoveTrustedSenderRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_mail_proto_msgTypes[60]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveTrustedSenderRequest.ProtoReflect.Descriptor instead.
+func (*RemoveTrustedSenderRequest) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{60}
+}
+
+func (x *RemoveTrustedSenderRequest) GetSender() string {
+	if x != nil {
+		return x.Sender
+	}
+	return ""
+}
+
+type RemoveTrustedSenderResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveTrustedSenderResponse) Reset() {
+	*x = RemoveTrustedSenderResponse{}
+	mi := &file_inbie_v1_mail_proto_msgTypes[61]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveTrustedSenderResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveTrustedSenderResponse) ProtoMessage() {}
+
+func (x *RemoveTrustedSenderResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_mail_proto_msgTypes[61]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveTrustedSenderResponse.ProtoReflect.Descriptor instead.
+func (*RemoveTrustedSenderResponse) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{61}
+}
+
+// TrustedSender is an address, or a domain with its subdomains, whose mail loads remote
+// content.
+type TrustedSender struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A lowercase address, or a lowercase domain without an @.
+	Sender        string                 `protobuf:"bytes,1,opt,name=sender,proto3" json:"sender,omitempty"`
+	TrustedAt     *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=trusted_at,json=trustedAt,proto3" json:"trusted_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TrustedSender) Reset() {
+	*x = TrustedSender{}
+	mi := &file_inbie_v1_mail_proto_msgTypes[62]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TrustedSender) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TrustedSender) ProtoMessage() {}
+
+func (x *TrustedSender) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_mail_proto_msgTypes[62]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TrustedSender.ProtoReflect.Descriptor instead.
+func (*TrustedSender) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_mail_proto_rawDescGZIP(), []int{62}
+}
+
+func (x *TrustedSender) GetSender() string {
+	if x != nil {
+		return x.Sender
+	}
+	return ""
+}
+
+func (x *TrustedSender) GetTrustedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.TrustedAt
+	}
+	return nil
+}
+
 // AllInboxes is the inbox mail of every account.
 type View_AllInboxes struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -3633,7 +4048,7 @@ type View_AllInboxes struct {
 
 func (x *View_AllInboxes) Reset() {
 	*x = View_AllInboxes{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[54]
+	mi := &file_inbie_v1_mail_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3645,7 +4060,7 @@ func (x *View_AllInboxes) String() string {
 func (*View_AllInboxes) ProtoMessage() {}
 
 func (x *View_AllInboxes) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[54]
+	mi := &file_inbie_v1_mail_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3670,7 +4085,7 @@ type View_Flagged struct {
 
 func (x *View_Flagged) Reset() {
 	*x = View_Flagged{}
-	mi := &file_inbie_v1_mail_proto_msgTypes[55]
+	mi := &file_inbie_v1_mail_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3682,7 +4097,7 @@ func (x *View_Flagged) String() string {
 func (*View_Flagged) ProtoMessage() {}
 
 func (x *View_Flagged) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_mail_proto_msgTypes[55]
+	mi := &file_inbie_v1_mail_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3750,7 +4165,7 @@ const file_inbie_v1_mail_proto_rawDesc = "" +
 	"\x10GetThreadRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"B\n" +
 	"\x11GetThreadResponse\x12-\n" +
-	"\bmessages\x18\x01 \x03(\v2\x11.inbie.v1.MessageR\bmessages\"\xeb\x05\n" +
+	"\bmessages\x18\x01 \x03(\v2\x11.inbie.v1.MessageR\bmessages\"\xf8\x06\n" +
 	"\aMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tthread_id\x18\x02 \x01(\tR\bthreadId\x12\x1d\n" +
@@ -3774,7 +4189,10 @@ const file_inbie_v1_mail_proto_rawDesc = "" +
 	"\fmailbox_role\x18\x11 \x01(\x0e2\x15.inbie.v1.MailboxRoleR\vmailboxRole\x12\x18\n" +
 	"\atrashed\x18\x12 \x01(\bR\atrashed\x12\x12\n" +
 	"\x04junk\x18\x13 \x01(\bR\x04junk\x126\n" +
-	"\vattachments\x18\x14 \x03(\v2\x14.inbie.v1.AttachmentR\vattachments\"\x98\x01\n" +
+	"\vattachments\x18\x14 \x03(\v2\x14.inbie.v1.AttachmentR\vattachments\x124\n" +
+	"\x16remote_content_allowed\x18\x15 \x01(\bR\x14remoteContentAllowed\x12%\n" +
+	"\x0esender_trusted\x18\x16 \x01(\bR\rsenderTrusted\x12.\n" +
+	"\x13sender_trust_domain\x18\x17 \x01(\tR\x11senderTrustDomain\"\x98\x01\n" +
 	"\n" +
 	"Attachment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -3974,7 +4392,25 @@ const file_inbie_v1_mail_proto_rawDesc = "" +
 	"\asubject\x18\x04 \x01(\tR\asubject\x123\n" +
 	"\asend_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x06sendAt\x12\x14\n" +
 	"\x05error\x18\x06 \x01(\tR\x05error\x12\x16\n" +
-	"\x06failed\x18\a \x01(\bR\x06failed*\xd2\x01\n" +
+	"\x06failed\x18\a \x01(\bR\x06failed\":\n" +
+	"\x19AllowRemoteContentRequest\x12\x1d\n" +
+	"\n" +
+	"message_id\x18\x01 \x01(\tR\tmessageId\"\x1c\n" +
+	"\x1aAllowRemoteContentResponse\",\n" +
+	"\x12TrustSenderRequest\x12\x16\n" +
+	"\x06sender\x18\x01 \x01(\tR\x06sender\"F\n" +
+	"\x13TrustSenderResponse\x12/\n" +
+	"\x06sender\x18\x01 \x01(\v2\x17.inbie.v1.TrustedSenderR\x06sender\"\x1b\n" +
+	"\x19ListTrustedSendersRequest\"O\n" +
+	"\x1aListTrustedSendersResponse\x121\n" +
+	"\asenders\x18\x01 \x03(\v2\x17.inbie.v1.TrustedSenderR\asenders\"4\n" +
+	"\x1aRemoveTrustedSenderRequest\x12\x16\n" +
+	"\x06sender\x18\x01 \x01(\tR\x06sender\"\x1d\n" +
+	"\x1bRemoveTrustedSenderResponse\"b\n" +
+	"\rTrustedSender\x12\x16\n" +
+	"\x06sender\x18\x01 \x01(\tR\x06sender\x129\n" +
+	"\n" +
+	"trusted_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\ttrustedAt*\xd2\x01\n" +
 	"\vMailboxRole\x12\x1c\n" +
 	"\x18MAILBOX_ROLE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12MAILBOX_ROLE_INBOX\x10\x01\x12\x15\n" +
@@ -3983,8 +4419,7 @@ const file_inbie_v1_mail_proto_rawDesc = "" +
 	"\x14MAILBOX_ROLE_ARCHIVE\x10\x04\x12\x16\n" +
 	"\x12MAILBOX_ROLE_TRASH\x10\x05\x12\x14\n" +
 	"\x10MAILBOX_ROLE_ALL\x10\x06\x12\x15\n" +
-	"\x11MAILBOX_ROLE_JUNK\x10\a2\xe2\n" +
-	"\n" +
+	"\x11MAILBOX_ROLE_JUNK\x10\a2\xd4\r\n" +
 	"\vMailService\x12J\n" +
 	"\vListThreads\x12\x1c.inbie.v1.ListThreadsRequest\x1a\x1d.inbie.v1.ListThreadsResponse\x12D\n" +
 	"\tGetThread\x12\x1a.inbie.v1.GetThreadRequest\x1a\x1b.inbie.v1.GetThreadResponse\x12P\n" +
@@ -4006,7 +4441,11 @@ const file_inbie_v1_mail_proto_rawDesc = "" +
 	"CancelSend\x12\x1b.inbie.v1.CancelSendRequest\x1a\x1c.inbie.v1.CancelSendResponse\x12D\n" +
 	"\tSaveDraft\x12\x1a.inbie.v1.SaveDraftRequest\x1a\x1b.inbie.v1.SaveDraftResponse\x12A\n" +
 	"\bGetDraft\x12\x19.inbie.v1.GetDraftRequest\x1a\x1a.inbie.v1.GetDraftResponse\x12J\n" +
-	"\vDeleteDraft\x12\x1c.inbie.v1.DeleteDraftRequest\x1a\x1d.inbie.v1.DeleteDraftResponseB\x99\x01\n" +
+	"\vDeleteDraft\x12\x1c.inbie.v1.DeleteDraftRequest\x1a\x1d.inbie.v1.DeleteDraftResponse\x12_\n" +
+	"\x12AllowRemoteContent\x12#.inbie.v1.AllowRemoteContentRequest\x1a$.inbie.v1.AllowRemoteContentResponse\x12J\n" +
+	"\vTrustSender\x12\x1c.inbie.v1.TrustSenderRequest\x1a\x1d.inbie.v1.TrustSenderResponse\x12_\n" +
+	"\x12ListTrustedSenders\x12#.inbie.v1.ListTrustedSendersRequest\x1a$.inbie.v1.ListTrustedSendersResponse\x12b\n" +
+	"\x13RemoveTrustedSender\x12$.inbie.v1.RemoveTrustedSenderRequest\x1a%.inbie.v1.RemoveTrustedSenderResponseB\x99\x01\n" +
 	"\fcom.inbie.v1B\tMailProtoP\x01Z=github.com/tuanvumaihuynh/inbie/proto/gen/go/inbie/v1;inbiev1\xa2\x02\x03IXX\xaa\x02\bInbie.V1\xca\x02\bInbie\\V1\xe2\x02\x14Inbie\\V1\\GPBMetadata\xea\x02\tInbie::V1b\x06proto3"
 
 var (
@@ -4022,7 +4461,7 @@ func file_inbie_v1_mail_proto_rawDescGZIP() []byte {
 }
 
 var file_inbie_v1_mail_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_inbie_v1_mail_proto_msgTypes = make([]protoimpl.MessageInfo, 56)
+var file_inbie_v1_mail_proto_msgTypes = make([]protoimpl.MessageInfo, 65)
 var file_inbie_v1_mail_proto_goTypes = []any{
 	(MailboxRole)(0),                      // 0: inbie.v1.MailboxRole
 	(SearchSuggestion_Kind)(0),            // 1: inbie.v1.SearchSuggestion.Kind
@@ -4081,17 +4520,26 @@ var file_inbie_v1_mail_proto_goTypes = []any{
 	(*DeleteDraftResponse)(nil),           // 54: inbie.v1.DeleteDraftResponse
 	(*Draft)(nil),                         // 55: inbie.v1.Draft
 	(*OutboxMessage)(nil),                 // 56: inbie.v1.OutboxMessage
-	(*View_AllInboxes)(nil),               // 57: inbie.v1.View.AllInboxes
-	(*View_Flagged)(nil),                  // 58: inbie.v1.View.Flagged
-	(*timestamppb.Timestamp)(nil),         // 59: google.protobuf.Timestamp
+	(*AllowRemoteContentRequest)(nil),     // 57: inbie.v1.AllowRemoteContentRequest
+	(*AllowRemoteContentResponse)(nil),    // 58: inbie.v1.AllowRemoteContentResponse
+	(*TrustSenderRequest)(nil),            // 59: inbie.v1.TrustSenderRequest
+	(*TrustSenderResponse)(nil),           // 60: inbie.v1.TrustSenderResponse
+	(*ListTrustedSendersRequest)(nil),     // 61: inbie.v1.ListTrustedSendersRequest
+	(*ListTrustedSendersResponse)(nil),    // 62: inbie.v1.ListTrustedSendersResponse
+	(*RemoveTrustedSenderRequest)(nil),    // 63: inbie.v1.RemoveTrustedSenderRequest
+	(*RemoveTrustedSenderResponse)(nil),   // 64: inbie.v1.RemoveTrustedSenderResponse
+	(*TrustedSender)(nil),                 // 65: inbie.v1.TrustedSender
+	(*View_AllInboxes)(nil),               // 66: inbie.v1.View.AllInboxes
+	(*View_Flagged)(nil),                  // 67: inbie.v1.View.Flagged
+	(*timestamppb.Timestamp)(nil),         // 68: google.protobuf.Timestamp
 }
 var file_inbie_v1_mail_proto_depIdxs = []int32{
-	57, // 0: inbie.v1.View.all_inboxes:type_name -> inbie.v1.View.AllInboxes
+	66, // 0: inbie.v1.View.all_inboxes:type_name -> inbie.v1.View.AllInboxes
 	0,  // 1: inbie.v1.View.mailbox_role:type_name -> inbie.v1.MailboxRole
-	58, // 2: inbie.v1.View.flagged:type_name -> inbie.v1.View.Flagged
+	67, // 2: inbie.v1.View.flagged:type_name -> inbie.v1.View.Flagged
 	3,  // 3: inbie.v1.ListThreadsRequest.view:type_name -> inbie.v1.View
 	6,  // 4: inbie.v1.ListThreadsResponse.threads:type_name -> inbie.v1.ThreadSummary
-	59, // 5: inbie.v1.ThreadSummary.received_at:type_name -> google.protobuf.Timestamp
+	68, // 5: inbie.v1.ThreadSummary.received_at:type_name -> google.protobuf.Timestamp
 	7,  // 6: inbie.v1.ThreadSummary.participants:type_name -> inbie.v1.Address
 	10, // 7: inbie.v1.GetThreadResponse.messages:type_name -> inbie.v1.Message
 	7,  // 8: inbie.v1.Message.from:type_name -> inbie.v1.Address
@@ -4099,8 +4547,8 @@ var file_inbie_v1_mail_proto_depIdxs = []int32{
 	7,  // 10: inbie.v1.Message.cc:type_name -> inbie.v1.Address
 	7,  // 11: inbie.v1.Message.bcc:type_name -> inbie.v1.Address
 	7,  // 12: inbie.v1.Message.delivered_to:type_name -> inbie.v1.Address
-	59, // 13: inbie.v1.Message.sent_at:type_name -> google.protobuf.Timestamp
-	59, // 14: inbie.v1.Message.received_at:type_name -> google.protobuf.Timestamp
+	68, // 13: inbie.v1.Message.sent_at:type_name -> google.protobuf.Timestamp
+	68, // 14: inbie.v1.Message.received_at:type_name -> google.protobuf.Timestamp
 	12, // 15: inbie.v1.Message.body:type_name -> inbie.v1.MessageBody
 	0,  // 16: inbie.v1.Message.mailbox_role:type_name -> inbie.v1.MailboxRole
 	11, // 17: inbie.v1.Message.attachments:type_name -> inbie.v1.Attachment
@@ -4110,7 +4558,7 @@ var file_inbie_v1_mail_proto_depIdxs = []int32{
 	19, // 21: inbie.v1.GetUnreadCountsResponse.spaces:type_name -> inbie.v1.SpaceCount
 	0,  // 22: inbie.v1.MailboxCount.role:type_name -> inbie.v1.MailboxRole
 	22, // 23: inbie.v1.ListReceivedAddressesResponse.addresses:type_name -> inbie.v1.ReceivedAddress
-	59, // 24: inbie.v1.ReceivedAddress.last_received_at:type_name -> google.protobuf.Timestamp
+	68, // 24: inbie.v1.ReceivedAddress.last_received_at:type_name -> google.protobuf.Timestamp
 	29, // 25: inbie.v1.ListMailboxesResponse.mailboxes:type_name -> inbie.v1.Mailbox
 	0,  // 26: inbie.v1.Mailbox.role:type_name -> inbie.v1.MailboxRole
 	34, // 27: inbie.v1.ArchiveResponse.move:type_name -> inbie.v1.Move
@@ -4139,52 +4587,63 @@ var file_inbie_v1_mail_proto_depIdxs = []int32{
 	7,  // 50: inbie.v1.Draft.cc:type_name -> inbie.v1.Address
 	7,  // 51: inbie.v1.Draft.bcc:type_name -> inbie.v1.Address
 	11, // 52: inbie.v1.Draft.attachments:type_name -> inbie.v1.Attachment
-	59, // 53: inbie.v1.Draft.saved_at:type_name -> google.protobuf.Timestamp
+	68, // 53: inbie.v1.Draft.saved_at:type_name -> google.protobuf.Timestamp
 	7,  // 54: inbie.v1.OutboxMessage.to:type_name -> inbie.v1.Address
-	59, // 55: inbie.v1.OutboxMessage.send_at:type_name -> google.protobuf.Timestamp
-	4,  // 56: inbie.v1.MailService.ListThreads:input_type -> inbie.v1.ListThreadsRequest
-	8,  // 57: inbie.v1.MailService.GetThread:input_type -> inbie.v1.GetThreadRequest
-	13, // 58: inbie.v1.MailService.SuggestSearch:input_type -> inbie.v1.SuggestSearchRequest
-	16, // 59: inbie.v1.MailService.GetUnreadCounts:input_type -> inbie.v1.GetUnreadCountsRequest
-	20, // 60: inbie.v1.MailService.ListReceivedAddresses:input_type -> inbie.v1.ListReceivedAddressesRequest
-	27, // 61: inbie.v1.MailService.ListMailboxes:input_type -> inbie.v1.ListMailboxesRequest
-	42, // 62: inbie.v1.MailService.GetAttachment:input_type -> inbie.v1.GetAttachmentRequest
-	23, // 63: inbie.v1.MailService.SetSeen:input_type -> inbie.v1.SetSeenRequest
-	25, // 64: inbie.v1.MailService.SetFlagged:input_type -> inbie.v1.SetFlaggedRequest
-	30, // 65: inbie.v1.MailService.Archive:input_type -> inbie.v1.ArchiveRequest
-	32, // 66: inbie.v1.MailService.Delete:input_type -> inbie.v1.DeleteRequest
-	36, // 67: inbie.v1.MailService.Move:input_type -> inbie.v1.MoveRequest
-	38, // 68: inbie.v1.MailService.SetJunk:input_type -> inbie.v1.SetJunkRequest
-	40, // 69: inbie.v1.MailService.Undo:input_type -> inbie.v1.UndoRequest
-	44, // 70: inbie.v1.MailService.Send:input_type -> inbie.v1.SendRequest
-	47, // 71: inbie.v1.MailService.CancelSend:input_type -> inbie.v1.CancelSendRequest
-	49, // 72: inbie.v1.MailService.SaveDraft:input_type -> inbie.v1.SaveDraftRequest
-	51, // 73: inbie.v1.MailService.GetDraft:input_type -> inbie.v1.GetDraftRequest
-	53, // 74: inbie.v1.MailService.DeleteDraft:input_type -> inbie.v1.DeleteDraftRequest
-	5,  // 75: inbie.v1.MailService.ListThreads:output_type -> inbie.v1.ListThreadsResponse
-	9,  // 76: inbie.v1.MailService.GetThread:output_type -> inbie.v1.GetThreadResponse
-	14, // 77: inbie.v1.MailService.SuggestSearch:output_type -> inbie.v1.SuggestSearchResponse
-	17, // 78: inbie.v1.MailService.GetUnreadCounts:output_type -> inbie.v1.GetUnreadCountsResponse
-	21, // 79: inbie.v1.MailService.ListReceivedAddresses:output_type -> inbie.v1.ListReceivedAddressesResponse
-	28, // 80: inbie.v1.MailService.ListMailboxes:output_type -> inbie.v1.ListMailboxesResponse
-	43, // 81: inbie.v1.MailService.GetAttachment:output_type -> inbie.v1.GetAttachmentResponse
-	24, // 82: inbie.v1.MailService.SetSeen:output_type -> inbie.v1.SetSeenResponse
-	26, // 83: inbie.v1.MailService.SetFlagged:output_type -> inbie.v1.SetFlaggedResponse
-	31, // 84: inbie.v1.MailService.Archive:output_type -> inbie.v1.ArchiveResponse
-	33, // 85: inbie.v1.MailService.Delete:output_type -> inbie.v1.DeleteResponse
-	37, // 86: inbie.v1.MailService.Move:output_type -> inbie.v1.MoveResponse
-	39, // 87: inbie.v1.MailService.SetJunk:output_type -> inbie.v1.SetJunkResponse
-	41, // 88: inbie.v1.MailService.Undo:output_type -> inbie.v1.UndoResponse
-	46, // 89: inbie.v1.MailService.Send:output_type -> inbie.v1.SendResponse
-	48, // 90: inbie.v1.MailService.CancelSend:output_type -> inbie.v1.CancelSendResponse
-	50, // 91: inbie.v1.MailService.SaveDraft:output_type -> inbie.v1.SaveDraftResponse
-	52, // 92: inbie.v1.MailService.GetDraft:output_type -> inbie.v1.GetDraftResponse
-	54, // 93: inbie.v1.MailService.DeleteDraft:output_type -> inbie.v1.DeleteDraftResponse
-	75, // [75:94] is the sub-list for method output_type
-	56, // [56:75] is the sub-list for method input_type
-	56, // [56:56] is the sub-list for extension type_name
-	56, // [56:56] is the sub-list for extension extendee
-	0,  // [0:56] is the sub-list for field type_name
+	68, // 55: inbie.v1.OutboxMessage.send_at:type_name -> google.protobuf.Timestamp
+	65, // 56: inbie.v1.TrustSenderResponse.sender:type_name -> inbie.v1.TrustedSender
+	65, // 57: inbie.v1.ListTrustedSendersResponse.senders:type_name -> inbie.v1.TrustedSender
+	68, // 58: inbie.v1.TrustedSender.trusted_at:type_name -> google.protobuf.Timestamp
+	4,  // 59: inbie.v1.MailService.ListThreads:input_type -> inbie.v1.ListThreadsRequest
+	8,  // 60: inbie.v1.MailService.GetThread:input_type -> inbie.v1.GetThreadRequest
+	13, // 61: inbie.v1.MailService.SuggestSearch:input_type -> inbie.v1.SuggestSearchRequest
+	16, // 62: inbie.v1.MailService.GetUnreadCounts:input_type -> inbie.v1.GetUnreadCountsRequest
+	20, // 63: inbie.v1.MailService.ListReceivedAddresses:input_type -> inbie.v1.ListReceivedAddressesRequest
+	27, // 64: inbie.v1.MailService.ListMailboxes:input_type -> inbie.v1.ListMailboxesRequest
+	42, // 65: inbie.v1.MailService.GetAttachment:input_type -> inbie.v1.GetAttachmentRequest
+	23, // 66: inbie.v1.MailService.SetSeen:input_type -> inbie.v1.SetSeenRequest
+	25, // 67: inbie.v1.MailService.SetFlagged:input_type -> inbie.v1.SetFlaggedRequest
+	30, // 68: inbie.v1.MailService.Archive:input_type -> inbie.v1.ArchiveRequest
+	32, // 69: inbie.v1.MailService.Delete:input_type -> inbie.v1.DeleteRequest
+	36, // 70: inbie.v1.MailService.Move:input_type -> inbie.v1.MoveRequest
+	38, // 71: inbie.v1.MailService.SetJunk:input_type -> inbie.v1.SetJunkRequest
+	40, // 72: inbie.v1.MailService.Undo:input_type -> inbie.v1.UndoRequest
+	44, // 73: inbie.v1.MailService.Send:input_type -> inbie.v1.SendRequest
+	47, // 74: inbie.v1.MailService.CancelSend:input_type -> inbie.v1.CancelSendRequest
+	49, // 75: inbie.v1.MailService.SaveDraft:input_type -> inbie.v1.SaveDraftRequest
+	51, // 76: inbie.v1.MailService.GetDraft:input_type -> inbie.v1.GetDraftRequest
+	53, // 77: inbie.v1.MailService.DeleteDraft:input_type -> inbie.v1.DeleteDraftRequest
+	57, // 78: inbie.v1.MailService.AllowRemoteContent:input_type -> inbie.v1.AllowRemoteContentRequest
+	59, // 79: inbie.v1.MailService.TrustSender:input_type -> inbie.v1.TrustSenderRequest
+	61, // 80: inbie.v1.MailService.ListTrustedSenders:input_type -> inbie.v1.ListTrustedSendersRequest
+	63, // 81: inbie.v1.MailService.RemoveTrustedSender:input_type -> inbie.v1.RemoveTrustedSenderRequest
+	5,  // 82: inbie.v1.MailService.ListThreads:output_type -> inbie.v1.ListThreadsResponse
+	9,  // 83: inbie.v1.MailService.GetThread:output_type -> inbie.v1.GetThreadResponse
+	14, // 84: inbie.v1.MailService.SuggestSearch:output_type -> inbie.v1.SuggestSearchResponse
+	17, // 85: inbie.v1.MailService.GetUnreadCounts:output_type -> inbie.v1.GetUnreadCountsResponse
+	21, // 86: inbie.v1.MailService.ListReceivedAddresses:output_type -> inbie.v1.ListReceivedAddressesResponse
+	28, // 87: inbie.v1.MailService.ListMailboxes:output_type -> inbie.v1.ListMailboxesResponse
+	43, // 88: inbie.v1.MailService.GetAttachment:output_type -> inbie.v1.GetAttachmentResponse
+	24, // 89: inbie.v1.MailService.SetSeen:output_type -> inbie.v1.SetSeenResponse
+	26, // 90: inbie.v1.MailService.SetFlagged:output_type -> inbie.v1.SetFlaggedResponse
+	31, // 91: inbie.v1.MailService.Archive:output_type -> inbie.v1.ArchiveResponse
+	33, // 92: inbie.v1.MailService.Delete:output_type -> inbie.v1.DeleteResponse
+	37, // 93: inbie.v1.MailService.Move:output_type -> inbie.v1.MoveResponse
+	39, // 94: inbie.v1.MailService.SetJunk:output_type -> inbie.v1.SetJunkResponse
+	41, // 95: inbie.v1.MailService.Undo:output_type -> inbie.v1.UndoResponse
+	46, // 96: inbie.v1.MailService.Send:output_type -> inbie.v1.SendResponse
+	48, // 97: inbie.v1.MailService.CancelSend:output_type -> inbie.v1.CancelSendResponse
+	50, // 98: inbie.v1.MailService.SaveDraft:output_type -> inbie.v1.SaveDraftResponse
+	52, // 99: inbie.v1.MailService.GetDraft:output_type -> inbie.v1.GetDraftResponse
+	54, // 100: inbie.v1.MailService.DeleteDraft:output_type -> inbie.v1.DeleteDraftResponse
+	58, // 101: inbie.v1.MailService.AllowRemoteContent:output_type -> inbie.v1.AllowRemoteContentResponse
+	60, // 102: inbie.v1.MailService.TrustSender:output_type -> inbie.v1.TrustSenderResponse
+	62, // 103: inbie.v1.MailService.ListTrustedSenders:output_type -> inbie.v1.ListTrustedSendersResponse
+	64, // 104: inbie.v1.MailService.RemoveTrustedSender:output_type -> inbie.v1.RemoveTrustedSenderResponse
+	82, // [82:105] is the sub-list for method output_type
+	59, // [59:82] is the sub-list for method input_type
+	59, // [59:59] is the sub-list for extension type_name
+	59, // [59:59] is the sub-list for extension extendee
+	0,  // [0:59] is the sub-list for field type_name
 }
 
 func init() { file_inbie_v1_mail_proto_init() }
@@ -4210,7 +4669,7 @@ func file_inbie_v1_mail_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_inbie_v1_mail_proto_rawDesc), len(file_inbie_v1_mail_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   56,
+			NumMessages:   65,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

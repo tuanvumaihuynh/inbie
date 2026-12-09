@@ -56,7 +56,6 @@ func TestLoginKeychainQueries(t *testing.T) {
 		attr{key: "kSecReturnData", value: true},
 		attr{key: "kSecMatchLimit", value: constant("kSecMatchLimitOne")},
 	), k.readQuery("7"))
-	assert.Equal(t, []attr{{key: "kSecValueData", value: []byte("new")}}, passwordUpdate("new"))
 }
 
 func TestDataProtectionKeychainQueries(t *testing.T) {

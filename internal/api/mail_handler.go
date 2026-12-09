@@ -416,6 +416,54 @@ func (h mailHandler) DeleteDraft(ctx context.Context, req *inbiev1.DeleteDraftRe
 	return &inbiev1.DeleteDraftResponse{}, nil
 }
 
+func (h mailHandler) AllowRemoteContent(ctx context.Context, req *inbiev1.AllowRemoteContentRequest) (*inbiev1.AllowRemoteContentResponse, error) {
+	id, err := messageIDFromProto(req.GetMessageId())
+	if err != nil {
+		return nil, err
+	}
+
+	if err := h.mailService.AllowRemoteContent(ctx, id); err != nil {
+		return nil, serviceError(ctx, h.logger, "allow remote content", err)
+	}
+
+	return &inbiev1.AllowRemoteContentResponse{}, nil
+}
+
+func (h mailHandler) TrustSender(ctx context.Context, req *inbiev1.TrustSenderRequest) (*inbiev1.TrustSenderResponse, error) {
+	res, err := h.mailService.TrustSender(ctx, req.GetSender())
+	if err != nil {
+		return nil, serviceError(ctx, h.logger, "trust sender", err)
+	}
+
+	return &inbiev1.TrustSenderResponse{Sender: trustedSenderToProto(res)}, nil
+}
+
+func (h mailHandler) ListTrustedSenders(ctx context.Context, _ *inbiev1.ListTrustedSendersRequest) (*inbiev1.ListTrustedSendersResponse, error) {
+	res, err := h.mailService.ListTrustedSenders(ctx)
+	if err != nil {
+		return nil, serviceError(ctx, h.logger, "list trusted senders", err)
+	}
+
+	senders := make([]*inbiev1.TrustedSender, len(res))
+	for i, sender := range res {
+		senders[i] = trustedSenderToProto(sender)
+	}
+
+	return &inbiev1.ListTrustedSendersResponse{Senders: senders}, nil
+}
+
+func (h mailHandler) RemoveTrustedSender(ctx context.Context, req *inbiev1.RemoveTrustedSenderRequest) (*inbiev1.RemoveTrustedSenderResponse, error) {
+	if err := h.mailService.RemoveTrustedSender(ctx, req.GetSender()); err != nil {
+		return nil, serviceError(ctx, h.logger, "remove trusted sender", err)
+	}
+
+	return &inbiev1.RemoveTrustedSenderResponse{}, nil
+}
+
+func trustedSenderToProto(sender domain.TrustedSender) *inbiev1.TrustedSender {
+	return &inbiev1.TrustedSender{Sender: sender.Sender, TrustedAt: timestamppb.New(sender.TrustedAt)}
+}
+
 // optionalMessageIDFromProto reads a message ID that may be empty, which is nil.
 func optionalMessageIDFromProto(id string) (*domain.MessageID, error) {
 	if id == "" {
@@ -696,18 +744,20 @@ func threadSummaryToProto(t domain.ThreadSummary) *inbiev1.ThreadSummary {
 func messageToProto(m domain.ThreadMessage) *inbiev1.Message {
 	msg := m.Message
 	res := &inbiev1.Message{
-		Id:             strconv.FormatInt(int64(msg.ID), 10),
-		ThreadId:       strconv.FormatInt(int64(msg.ThreadID), 10),
-		AccountId:      strconv.FormatInt(int64(msg.AccountID), 10),
-		Subject:        msg.Subject,
-		ReceivedAt:     timestamppb.New(msg.ReceivedAt),
-		Unread:         !msg.Flags.Seen,
-		Flagged:        msg.Flags.Flagged,
-		HasAttachments: msg.HasAttachments,
-		Answered:       msg.Flags.Answered,
-		MailboxRole:    mailboxRoleToProto(m.Roles.Shown()),
-		Trashed:        m.Roles.Trashed(),
-		Junk:           m.Roles.Junk(),
+		Id:                   strconv.FormatInt(int64(msg.ID), 10),
+		ThreadId:             strconv.FormatInt(int64(msg.ThreadID), 10),
+		AccountId:            strconv.FormatInt(int64(msg.AccountID), 10),
+		Subject:              msg.Subject,
+		ReceivedAt:           timestamppb.New(msg.ReceivedAt),
+		Unread:               !msg.Flags.Seen,
+		Flagged:              msg.Flags.Flagged,
+		HasAttachments:       msg.HasAttachments,
+		Answered:             msg.Flags.Answered,
+		MailboxRole:          mailboxRoleToProto(m.Roles.Shown()),
+		Trashed:              m.Roles.Trashed(),
+		Junk:                 m.Roles.Junk(),
+		RemoteContentAllowed: m.RemoteContentAllowed,
+		SenderTrusted:        m.SenderTrusted,
 	}
 
 	if msg.SentAt != nil {
@@ -727,6 +777,10 @@ func messageToProto(m domain.ThreadMessage) *inbiev1.Message {
 		case domain.AddressKindDeliveredTo:
 			res.DeliveredTo = addressToProto(a)
 		}
+	}
+
+	if len(res.From) > 0 {
+		res.SenderTrustDomain = domain.SenderTrustDomain(res.From[0].GetEmail())
 	}
 
 	if m.Body != nil {

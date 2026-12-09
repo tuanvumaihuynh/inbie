@@ -30,7 +30,11 @@ public enum SettingsPane: String, Sendable, CaseIterable, Identifiable {
                 ["Add Account", "Remove Account", "Status", "Incoming Mail", "Outgoing Mail", "User Name", "Password"]
             case .spaces:
                 ["New Space", "Delete Space", "Color", "Symbol", "Addresses & Wildcards", "Alias", "Wildcard"]
-            case .reading: ["Message font", "Size", "Fixed-width font", "Use fixed-width font for plain-text mail"]
+            case .reading:
+                [
+                    "Message font", "Size", "Fixed-width font", "Use fixed-width font for plain-text mail",
+                    "Remote Content", "Load remote images", "Load images in Spam", "Trusted senders",
+                ]
             }
         return [title] + rows
     }

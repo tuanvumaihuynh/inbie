@@ -2,6 +2,7 @@ package domain
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"time"
 )
@@ -293,6 +294,46 @@ type DeliveredToFilter struct {
 	Addresses []string
 	Domains   []string
 	Except    []string
+}
+
+// Covers reports whether the filter covers the lowercased address.
+func (f DeliveredToFilter) Covers(address string) bool {
+	if slices.Contains(f.Addresses, address) {
+		return true
+	}
+
+	at := strings.LastIndexByte(address, '@')
+
+	return at >= 0 && slices.Contains(f.Domains, address[at+1:]) && !slices.Contains(f.Except, address)
+}
+
+// Union returns the filter that covers every address f or other covers. An address
+// one filter leaves out of its domains stays out only when neither filter covers it.
+func (f DeliveredToFilter) Union(other DeliveredToFilter) DeliveredToFilter {
+	res := DeliveredToFilter{
+		Addresses: union(f.Addresses, other.Addresses),
+		Domains:   union(f.Domains, other.Domains),
+	}
+
+	for _, address := range union(f.Except, other.Except) {
+		if !f.Covers(address) && !other.Covers(address) {
+			res.Except = append(res.Except, address)
+		}
+	}
+
+	return res
+}
+
+// union returns the items of a and b, without repeats, in their first order.
+func union(a, b []string) []string {
+	var res []string
+	for _, s := range slices.Concat(a, b) {
+		if !slices.Contains(res, s) {
+			res = append(res, s)
+		}
+	}
+
+	return res
 }
 
 // ReceivedAddress is an address mail was received at: how many messages came to it, and

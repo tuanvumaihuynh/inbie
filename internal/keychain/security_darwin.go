@@ -38,7 +38,6 @@ type security struct {
 
 	secItemAdd                func(attrs cfRef, result *cfRef) int32
 	secItemCopyMatching       func(query cfRef, result *cfRef) int32
-	secItemUpdate             func(query, attrs cfRef) int32
 	secItemDelete             func(query cfRef) int32
 	secCopyErrorMessageString func(status int32, reserved uintptr) cfRef
 
@@ -85,7 +84,6 @@ var loadSecurity = sync.OnceValues(func() (*security, error) {
 		{coreFoundation, "CFDictionaryGetValue", &s.cfDictionaryGetValue},
 		{framework, "SecItemAdd", &s.secItemAdd},
 		{framework, "SecItemCopyMatching", &s.secItemCopyMatching},
-		{framework, "SecItemUpdate", &s.secItemUpdate},
 		{framework, "SecItemDelete", &s.secItemDelete},
 		{framework, "SecCopyErrorMessageString", &s.secCopyErrorMessageString},
 	}
@@ -261,18 +259,6 @@ func (s *security) withDictionary(attrs []attr, f func(dict cfRef) int32) error 
 func (s *security) add(attrs []attr) error {
 	return s.withDictionary(attrs, func(dict cfRef) int32 {
 		return s.secItemAdd(dict, nil)
-	})
-}
-
-func (s *security) update(query, update []attr) error {
-	updateDict, err := s.dictionary(update)
-	if err != nil {
-		return fmt.Errorf("build update: %w", err)
-	}
-	defer s.cfRelease(updateDict)
-
-	return s.withDictionary(query, func(dict cfRef) int32 {
-		return s.secItemUpdate(dict, updateDict)
 	})
 }
 

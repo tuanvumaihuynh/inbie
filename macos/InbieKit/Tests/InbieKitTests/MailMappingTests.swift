@@ -193,6 +193,26 @@ struct MailMappingTests {
         #expect(message.isSeen)
     }
 
+    @Test
+    func readsWhetherRemoteContentLoads() {
+        let plain = messageFromProto(.with { $0.from = [.with { $0.email = "news@shop.example" }] })
+        #expect(!plain.allowsRemoteContent)
+        #expect(!plain.isFromTrustedSender)
+        #expect(plain.senderTrustDomain.isEmpty)
+
+        let trusted = messageFromProto(
+            .with {
+                $0.from = [.with { $0.email = "news@inspire.pinterest.com" }]
+                $0.remoteContentAllowed = true
+                $0.senderTrusted = true
+                $0.senderTrustDomain = "pinterest.com"
+            }
+        )
+        #expect(trusted.allowsRemoteContent)
+        #expect(trusted.isFromTrustedSender)
+        #expect(trusted.senderTrustDomain == "pinterest.com")
+    }
+
     @Test(arguments: [
         (Inbie_V1_MailboxRole.inbox, false, MailboxRole.inbox),
         (.archive, false, .archive),
@@ -381,6 +401,24 @@ struct MailMappingTests {
                     routes: [Route(pattern: "*@app.test"), Route(pattern: "me@example.com")]
                 )
         )
+    }
+
+    @Test
+    func readsAndWritesWhereASpaceIs() {
+        let inner = spaceFromProto(
+            .with {
+                $0.id = "dev"
+                $0.color = "green"
+                $0.parentID = "runcoil"
+            })
+        let top = spaceFromProto(.with { $0.id = "runcoil" })
+
+        #expect(inner.parentID == "runcoil")
+        #expect(top.parentID == nil)
+        #expect(spaceToProto(inner).parentID == "runcoil")
+        #expect(spaceToProto(top).parentID.isEmpty)
+        let new = NewSpace(name: "Dev", color: .green, symbol: "", routes: [], parentID: "runcoil")
+        #expect(spaceToProto(new, id: "dev").parentID == "runcoil")
     }
 
     @Test(arguments: ["blue", "purple", "pink", "red", "orange", "yellow", "green", "teal", "indigo", "gray"])

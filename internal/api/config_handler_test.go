@@ -28,7 +28,7 @@ func (f failingConfigService) PutSpace(context.Context, config.Space) error {
 	return f.err
 }
 
-func (f failingConfigService) DeleteSpace(context.Context, string) error {
+func (f failingConfigService) DeleteSpace(context.Context, config.DeleteSpaceParams) error {
 	return f.err
 }
 

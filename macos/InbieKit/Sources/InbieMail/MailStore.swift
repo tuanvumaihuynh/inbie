@@ -72,8 +72,9 @@ public protocol MailStore: Sendable {
     /// Replaces the Space that has the ID. Throws `MailStoreError.rejected` with the core's words for
     /// a Space it refuses.
     func updateSpace(_ space: Space) async throws -> Space
-    /// Mail in the Space stays in All Inboxes; nothing is deleted from the accounts.
-    func deleteSpace(id: Space.ID) async throws
+    /// Mail in the Space stays in All Inboxes; nothing is deleted from the accounts. The Spaces inside
+    /// it are deleted too with `deletingInner`, and otherwise move to the top level.
+    func deleteSpace(id: Space.ID, deletingInner: Bool) async throws
 
     /// The message waits in the outbox until it leaves.
     func send(_ message: OutgoingMessage) async throws -> OutboxMessage
@@ -87,6 +88,18 @@ public protocol MailStore: Sendable {
     func draft(id: Draft.ID) async throws -> Draft
     /// Deletes the draft here and on the server.
     func deleteDraft(id: Draft.ID) async throws
+
+    // MARK: Remote content
+
+    /// The message loads its remote images from now on, in Spam too.
+    func allowRemoteContent(inMessage id: Message.ID) async throws
+    /// Trusts an address, or a domain with its subdomains, so its mail loads remote images when only
+    /// trusted senders do. Throws `MailStoreError.rejected` for something that is neither.
+    func trustSender(_ sender: String) async throws -> TrustedSender
+    /// The trusted addresses and domains, sorted.
+    func trustedSenders() async throws -> [TrustedSender]
+    /// Stops trusting an address or a domain; one that is not trusted is left as it is.
+    func removeTrustedSender(_ sender: TrustedSender.ID) async throws
 
     /// Every message the outbox holds: first as it is now, then after each change.
     func outbox() -> AsyncStream<[OutboxMessage]>

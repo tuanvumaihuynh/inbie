@@ -64,6 +64,17 @@ const (
 	MailServiceGetDraftProcedure = "/inbie.v1.MailService/GetDraft"
 	// MailServiceDeleteDraftProcedure is the procedure name of the MailService's DeleteDraft RPC.
 	MailServiceDeleteDraftProcedure = "/inbie.v1.MailService/DeleteDraft"
+	// MailServiceAllowRemoteContentProcedure is the procedure name of the MailService's
+	// AllowRemoteContent RPC.
+	MailServiceAllowRemoteContentProcedure = "/inbie.v1.MailService/AllowRemoteContent"
+	// MailServiceTrustSenderProcedure is the procedure name of the MailService's TrustSender RPC.
+	MailServiceTrustSenderProcedure = "/inbie.v1.MailService/TrustSender"
+	// MailServiceListTrustedSendersProcedure is the procedure name of the MailService's
+	// ListTrustedSenders RPC.
+	MailServiceListTrustedSendersProcedure = "/inbie.v1.MailService/ListTrustedSenders"
+	// MailServiceRemoveTrustedSenderProcedure is the procedure name of the MailService's
+	// RemoveTrustedSender RPC.
+	MailServiceRemoveTrustedSenderProcedure = "/inbie.v1.MailService/RemoveTrustedSender"
 )
 
 var (
@@ -200,6 +211,34 @@ var (
 			Procedure:  MailServiceDeleteDraftProcedure,
 		}
 	})
+	mailServiceAllowRemoteContentSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_inbie_v1_mail_proto.Services().ByName("MailService").Methods().ByName("AllowRemoteContent"),
+			Procedure:  MailServiceAllowRemoteContentProcedure,
+		}
+	})
+	mailServiceTrustSenderSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_inbie_v1_mail_proto.Services().ByName("MailService").Methods().ByName("TrustSender"),
+			Procedure:  MailServiceTrustSenderProcedure,
+		}
+	})
+	mailServiceListTrustedSendersSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_inbie_v1_mail_proto.Services().ByName("MailService").Methods().ByName("ListTrustedSenders"),
+			Procedure:  MailServiceListTrustedSendersProcedure,
+		}
+	})
+	mailServiceRemoveTrustedSenderSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_inbie_v1_mail_proto.Services().ByName("MailService").Methods().ByName("RemoveTrustedSender"),
+			Procedure:  MailServiceRemoveTrustedSenderProcedure,
+		}
+	})
 )
 
 // MailServiceClient is a client for the inbie.v1.MailService service.
@@ -267,6 +306,19 @@ type MailServiceClient interface {
 	GetDraft(context.Context, *v1.GetDraftRequest) (*v1.GetDraftResponse, error)
 	// DeleteDraft deletes a draft here and on the server.
 	DeleteDraft(context.Context, *v1.DeleteDraftRequest) (*v1.DeleteDraftResponse, error)
+	// AllowRemoteContent keeps that a message loads its remote content from now on, in
+	// Spam too. An unknown message fails with NOT_FOUND.
+	AllowRemoteContent(context.Context, *v1.AllowRemoteContentRequest) (*v1.AllowRemoteContentResponse, error)
+	// TrustSender trusts an address, or a domain with its subdomains, so its mail loads
+	// remote content when the app loads it only from trusted senders. A domain is kept as
+	// its registrable domain, so mail.example.co.uk trusts example.co.uk. Trusting one
+	// again changes nothing. A sender that is neither fails with INVALID_ARGUMENT.
+	TrustSender(context.Context, *v1.TrustSenderRequest) (*v1.TrustSenderResponse, error)
+	// ListTrustedSenders returns the trusted addresses and domains, sorted.
+	ListTrustedSenders(context.Context, *v1.ListTrustedSendersRequest) (*v1.ListTrustedSendersResponse, error)
+	// RemoveTrustedSender stops trusting an address or a domain. One that is not trusted
+	// fails with NOT_FOUND.
+	RemoveTrustedSender(context.Context, *v1.RemoveTrustedSenderRequest) (*v1.RemoveTrustedSenderResponse, error)
 }
 
 // NewMailServiceClient constructs a client for the inbie.v1.MailService service. Multiple service
@@ -361,6 +413,19 @@ type MailServiceHandler interface {
 	GetDraft(context.Context, *v1.GetDraftRequest) (*v1.GetDraftResponse, error)
 	// DeleteDraft deletes a draft here and on the server.
 	DeleteDraft(context.Context, *v1.DeleteDraftRequest) (*v1.DeleteDraftResponse, error)
+	// AllowRemoteContent keeps that a message loads its remote content from now on, in
+	// Spam too. An unknown message fails with NOT_FOUND.
+	AllowRemoteContent(context.Context, *v1.AllowRemoteContentRequest) (*v1.AllowRemoteContentResponse, error)
+	// TrustSender trusts an address, or a domain with its subdomains, so its mail loads
+	// remote content when the app loads it only from trusted senders. A domain is kept as
+	// its registrable domain, so mail.example.co.uk trusts example.co.uk. Trusting one
+	// again changes nothing. A sender that is neither fails with INVALID_ARGUMENT.
+	TrustSender(context.Context, *v1.TrustSenderRequest) (*v1.TrustSenderResponse, error)
+	// ListTrustedSenders returns the trusted addresses and domains, sorted.
+	ListTrustedSenders(context.Context, *v1.ListTrustedSendersRequest) (*v1.ListTrustedSendersResponse, error)
+	// RemoveTrustedSender stops trusting an address or a domain. One that is not trusted
+	// fails with NOT_FOUND.
+	RemoveTrustedSender(context.Context, *v1.RemoveTrustedSenderRequest) (*v1.RemoveTrustedSenderResponse, error)
 }
 
 // RegisterMailServiceHandler registers svc as the inbie.v1.MailService implementation on server.
@@ -386,6 +451,10 @@ func RegisterMailServiceHandler(server *connect.Server, svc MailServiceHandler) 
 		connect.Method{Spec: mailServiceSaveDraftSpec(), Handler: adapter.saveDraft},
 		connect.Method{Spec: mailServiceGetDraftSpec(), Handler: adapter.getDraft},
 		connect.Method{Spec: mailServiceDeleteDraftSpec(), Handler: adapter.deleteDraft},
+		connect.Method{Spec: mailServiceAllowRemoteContentSpec(), Handler: adapter.allowRemoteContent},
+		connect.Method{Spec: mailServiceTrustSenderSpec(), Handler: adapter.trustSender},
+		connect.Method{Spec: mailServiceListTrustedSendersSpec(), Handler: adapter.listTrustedSenders},
+		connect.Method{Spec: mailServiceRemoveTrustedSenderSpec(), Handler: adapter.removeTrustedSender},
 	)
 }
 
@@ -482,6 +551,22 @@ func (UnimplementedMailServiceHandler) GetDraft(context.Context, *v1.GetDraftReq
 
 func (UnimplementedMailServiceHandler) DeleteDraft(context.Context, *v1.DeleteDraftRequest) (*v1.DeleteDraftResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.DeleteDraft is not implemented")
+}
+
+func (UnimplementedMailServiceHandler) AllowRemoteContent(context.Context, *v1.AllowRemoteContentRequest) (*v1.AllowRemoteContentResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.AllowRemoteContent is not implemented")
+}
+
+func (UnimplementedMailServiceHandler) TrustSender(context.Context, *v1.TrustSenderRequest) (*v1.TrustSenderResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.TrustSender is not implemented")
+}
+
+func (UnimplementedMailServiceHandler) ListTrustedSenders(context.Context, *v1.ListTrustedSendersRequest) (*v1.ListTrustedSendersResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.ListTrustedSenders is not implemented")
+}
+
+func (UnimplementedMailServiceHandler) RemoveTrustedSender(context.Context, *v1.RemoveTrustedSenderRequest) (*v1.RemoveTrustedSenderResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "inbie.v1.MailService.RemoveTrustedSender is not implemented")
 }
 
 type mailServiceClient struct {
@@ -635,6 +720,38 @@ func (c *mailServiceClient) GetDraft(ctx context.Context, req *v1.GetDraftReques
 func (c *mailServiceClient) DeleteDraft(ctx context.Context, req *v1.DeleteDraftRequest) (*v1.DeleteDraftResponse, error) {
 	var res v1.DeleteDraftResponse
 	if err := c.client.CallUnary(ctx, mailServiceDeleteDraftSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *mailServiceClient) AllowRemoteContent(ctx context.Context, req *v1.AllowRemoteContentRequest) (*v1.AllowRemoteContentResponse, error) {
+	var res v1.AllowRemoteContentResponse
+	if err := c.client.CallUnary(ctx, mailServiceAllowRemoteContentSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *mailServiceClient) TrustSender(ctx context.Context, req *v1.TrustSenderRequest) (*v1.TrustSenderResponse, error) {
+	var res v1.TrustSenderResponse
+	if err := c.client.CallUnary(ctx, mailServiceTrustSenderSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *mailServiceClient) ListTrustedSenders(ctx context.Context, req *v1.ListTrustedSendersRequest) (*v1.ListTrustedSendersResponse, error) {
+	var res v1.ListTrustedSendersResponse
+	if err := c.client.CallUnary(ctx, mailServiceListTrustedSendersSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *mailServiceClient) RemoveTrustedSender(ctx context.Context, req *v1.RemoveTrustedSenderRequest) (*v1.RemoveTrustedSenderResponse, error) {
+	var res v1.RemoveTrustedSenderResponse
+	if err := c.client.CallUnary(ctx, mailServiceRemoveTrustedSenderSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -860,6 +977,54 @@ func (h mailServiceHandler) deleteDraft(ctx context.Context, _ connect.Spec, str
 		return err
 	}
 	res, err := h.svc.DeleteDraft(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h mailServiceHandler) allowRemoteContent(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.AllowRemoteContentRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.AllowRemoteContent(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h mailServiceHandler) trustSender(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.TrustSenderRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.TrustSender(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h mailServiceHandler) listTrustedSenders(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListTrustedSendersRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListTrustedSenders(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h mailServiceHandler) removeTrustedSender(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RemoveTrustedSenderRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RemoveTrustedSender(ctx, &req)
 	if err != nil {
 		return err
 	}

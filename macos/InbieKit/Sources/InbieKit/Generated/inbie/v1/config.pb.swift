@@ -48,7 +48,14 @@ public nonisolated struct Inbie_V1_Space: Sendable {
 
   public var symbol: String = String()
 
+  /// The addresses and *@domain patterns whose mail the Space holds. A Space that holds
+  /// other Spaces may have none.
   public var aliases: [String] = []
+
+  /// The ID of the top-level Space this Space is inside; empty at the top level. A Space
+  /// shows its own mail and the mail of every Space inside it. Spaces nest one level
+  /// deep, so a Space that holds Spaces has no parent.
+  public var parentID: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -216,7 +223,54 @@ public nonisolated struct Inbie_V1_DeleteSpaceRequest: Sendable {
 
   public var id: String = String()
 
+  public var inner: Inbie_V1_DeleteSpaceRequest.Inner = .unspecified
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  /// What happens to the Spaces inside the deleted Space.
+  public nonisolated enum Inner: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+
+    /// Same as INNER_MOVE_TO_TOP.
+    case unspecified // = 0
+
+    /// Move them to the top level.
+    case moveToTop // = 1
+
+    /// Delete them too.
+    case delete // = 2
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .unspecified
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .unspecified
+      case 1: self = .moveToTop
+      case 2: self = .delete
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .unspecified: return 0
+      case .moveToTop: return 1
+      case .delete: return 2
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [Inbie_V1_DeleteSpaceRequest.Inner] = [
+      .unspecified,
+      .moveToTop,
+      .delete,
+    ]
+
+  }
 
   public init() {}
 }
@@ -383,7 +437,7 @@ nonisolated extension Inbie_V1_Config: SwiftProtobuf.Message, SwiftProtobuf._Mes
 
 nonisolated extension Inbie_V1_Space: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Space"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}color\0\u{1}symbol\0\u{1}aliases\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}color\0\u{1}symbol\0\u{1}aliases\0\u{3}parent_id\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -395,6 +449,7 @@ nonisolated extension Inbie_V1_Space: SwiftProtobuf.Message, SwiftProtobuf._Mess
       case 2: try { try decoder.decodeSingularStringField(value: &self.color) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.symbol) }()
       case 4: try { try decoder.decodeRepeatedStringField(value: &self.aliases) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.parentID) }()
       default: break
       }
     }
@@ -413,6 +468,9 @@ nonisolated extension Inbie_V1_Space: SwiftProtobuf.Message, SwiftProtobuf._Mess
     if !self.aliases.isEmpty {
       try visitor.visitRepeatedStringField(value: self.aliases, fieldNumber: 4)
     }
+    if !self.parentID.isEmpty {
+      try visitor.visitSingularStringField(value: self.parentID, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -421,6 +479,7 @@ nonisolated extension Inbie_V1_Space: SwiftProtobuf.Message, SwiftProtobuf._Mess
     if lhs.color != rhs.color {return false}
     if lhs.symbol != rhs.symbol {return false}
     if lhs.aliases != rhs.aliases {return false}
+    if lhs.parentID != rhs.parentID {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -668,7 +727,7 @@ nonisolated extension Inbie_V1_PutSpaceResponse: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension Inbie_V1_DeleteSpaceRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeleteSpaceRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}inner\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -677,6 +736,7 @@ nonisolated extension Inbie_V1_DeleteSpaceRequest: SwiftProtobuf.Message, SwiftP
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.inner) }()
       default: break
       }
     }
@@ -686,14 +746,22 @@ nonisolated extension Inbie_V1_DeleteSpaceRequest: SwiftProtobuf.Message, SwiftP
     if !self.id.isEmpty {
       try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
     }
+    if self.inner != .unspecified {
+      try visitor.visitSingularEnumField(value: self.inner, fieldNumber: 2)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Inbie_V1_DeleteSpaceRequest, rhs: Inbie_V1_DeleteSpaceRequest) -> Bool {
     if lhs.id != rhs.id {return false}
+    if lhs.inner != rhs.inner {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
+}
+
+nonisolated extension Inbie_V1_DeleteSpaceRequest.Inner: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0INNER_UNSPECIFIED\0\u{1}INNER_MOVE_TO_TOP\0\u{1}INNER_DELETE\0")
 }
 
 nonisolated extension Inbie_V1_DeleteSpaceResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

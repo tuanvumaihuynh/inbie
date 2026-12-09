@@ -99,6 +99,15 @@ type OutboxStore interface {
 	DeleteWaitingOutboxMessage(ctx context.Context, id domain.OutboxID) error
 }
 
+// RemoteContentStore keeps the senders whose mail loads remote content, and the
+// messages whose remote content the person loaded.
+type RemoteContentStore interface {
+	AllowRemoteContent(ctx context.Context, id domain.MessageID, at time.Time) error
+	TrustSender(ctx context.Context, sender domain.TrustedSender) error
+	ListTrustedSenders(ctx context.Context) ([]domain.TrustedSender, error)
+	DeleteTrustedSender(ctx context.Context, sender string) error
+}
+
 // ConfigService gives the settings of config.toml, such as the send delay and the
 // Spaces.
 type ConfigService interface {
@@ -122,14 +131,15 @@ type SyncService interface {
 
 // Service lists, opens, searches, changes and sends the mail.
 type Service struct {
-	logger        *slog.Logger
-	searchStore   SearchStore
-	messageStore  MessageStore
-	mailboxStore  MailboxStore
-	accountStore  AccountStore
-	outboxStore   OutboxStore
-	configService ConfigService
-	syncService   SyncService
+	logger             *slog.Logger
+	searchStore        SearchStore
+	messageStore       MessageStore
+	mailboxStore       MailboxStore
+	accountStore       AccountStore
+	outboxStore        OutboxStore
+	remoteContentStore RemoteContentStore
+	configService      ConfigService
+	syncService        SyncService
 	// location is the time zone of the days in after: and before:, and of the dates a
 	// reply quotes.
 	location *time.Location
@@ -147,20 +157,22 @@ func New(
 	mailboxStore MailboxStore,
 	accountStore AccountStore,
 	outboxStore OutboxStore,
+	remoteContentStore RemoteContentStore,
 	configService ConfigService,
 	syncService SyncService,
 ) *Service {
 	return &Service{
-		logger:        logger,
-		searchStore:   searchStore,
-		messageStore:  messageStore,
-		mailboxStore:  mailboxStore,
-		accountStore:  accountStore,
-		outboxStore:   outboxStore,
-		configService: configService,
-		syncService:   syncService,
-		location:      time.Local,
-		now:           time.Now,
+		logger:             logger,
+		searchStore:        searchStore,
+		messageStore:       messageStore,
+		mailboxStore:       mailboxStore,
+		accountStore:       accountStore,
+		outboxStore:        outboxStore,
+		remoteContentStore: remoteContentStore,
+		configService:      configService,
+		syncService:        syncService,
+		location:           time.Local,
+		now:                time.Now,
 	}
 }
 

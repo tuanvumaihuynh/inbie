@@ -37,12 +37,27 @@ func (c Config) SendDelayOrDefault() time.Duration {
 	return time.Duration(*c.SendDelay) * time.Second
 }
 
-// Space groups the mail sent to its aliases. ID is the key of its table.
+// Space groups the mail sent to its aliases. ID is the key of its table. A Space with
+// a Parent is inside that Space, which then also shows its mail; Spaces nest one level
+// deep.
 type Space struct {
 	ID      string   `toml:"-"`
 	Color   string   `toml:"color"`
 	Symbol  string   `toml:"symbol"`
 	Aliases []string `toml:"aliases"`
+	Parent  string   `toml:"parent"`
+}
+
+// InnerSpaces returns the IDs of the Spaces inside the Space with id, sorted.
+func (c Config) InnerSpaces(id string) []string {
+	var ids []string
+	for _, innerID := range slices.Sorted(maps.Keys(c.Spaces)) {
+		if c.Spaces[innerID].Parent == id {
+			ids = append(ids, innerID)
+		}
+	}
+
+	return ids
 }
 
 // SpaceOf returns the ID of the Space that holds mail received at address: the Space
@@ -80,13 +95,24 @@ func (c Config) SpaceOf(address string) (string, bool) {
 }
 
 // SpaceFilter returns what selects the mail of the Space with id: its addresses, and its
-// *@domain domains without the addresses another Space names. It returns false when
-// there is no such Space.
+// *@domain domains without the addresses another Space names, joined with the mail of
+// each Space inside it. It returns false when there is no such Space.
 func (c Config) SpaceFilter(id string) (domain.DeliveredToFilter, bool) {
-	space, ok := c.Spaces[id]
-	if !ok {
+	if _, ok := c.Spaces[id]; !ok {
 		return domain.DeliveredToFilter{}, false
 	}
+
+	filter := c.ownFilter(id)
+	for _, innerID := range c.InnerSpaces(id) {
+		filter = filter.Union(c.ownFilter(innerID))
+	}
+
+	return filter, true
+}
+
+// ownFilter returns what selects the mail the aliases of the Space with id cover.
+func (c Config) ownFilter(id string) domain.DeliveredToFilter {
+	space := c.Spaces[id]
 
 	var filter domain.DeliveredToFilter
 	for _, alias := range space.Aliases {
@@ -113,7 +139,7 @@ func (c Config) SpaceFilter(id string) (domain.DeliveredToFilter, bool) {
 		}
 	}
 
-	return filter, true
+	return filter
 }
 
 // patternDomain returns the lowercased domain of a *@domain alias, and false for an
@@ -164,6 +190,7 @@ func (s Space) values() []KeyValue {
 		{Key: "color", Value: s.Color},
 		{Key: "symbol", Value: s.Symbol},
 		{Key: "aliases", Value: s.Aliases},
+		{Key: "parent", Value: s.Parent},
 	}
 }
 

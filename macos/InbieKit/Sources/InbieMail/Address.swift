@@ -7,3 +7,13 @@ public struct Address: Sendable, Hashable {
         self.email = email
     }
 }
+
+extension Address {
+    /// The part of the address after the @, lowercased; empty when there is none.
+    public var domain: String {
+        guard let at = email.lastIndex(of: "@") else {
+            return ""
+        }
+        return email[email.index(after: at)...].lowercased()
+    }
+}

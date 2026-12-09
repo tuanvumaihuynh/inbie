@@ -14,7 +14,7 @@ struct SettingsDetail: View {
             case .pane(.core):
                 CoreSettings(model: core)
             case .pane(.reading):
-                ReadingSettings()
+                ReadingSettings(mail: mail)
             case .pane(.accounts), .account:
                 AccountSettings(model: accounts, navigation: navigation)
             case .pane(.spaces), .space:

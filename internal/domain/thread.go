@@ -71,6 +71,11 @@ type ThreadMessage struct {
 	Roles   MessageRoles
 	// Body is nil until the body is fetched.
 	Body *MessageBody
+	// RemoteContentAllowed is set once the person loaded the message's remote content.
+	RemoteContentAllowed bool
+	// SenderTrusted is set when the sender is a trusted address or in a trusted domain,
+	// an address mail was sent to, or an address of the person's own.
+	SenderTrusted bool
 }
 
 // subjectPrefixes are the reply and forward markers BaseSubject takes off.

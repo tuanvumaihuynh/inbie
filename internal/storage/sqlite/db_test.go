@@ -124,7 +124,7 @@ func TestMigrateFreshFile(t *testing.T) {
 	require.Equal(t, []string{
 		"accounts", "draft_removals", "drafts", "goose_db_version", "locations", "mailboxes", "message_addresses", "message_attachments",
 		"message_bodies", "message_gmail_labels", "message_label_roles", "messages", "messages_fts", "outbox",
-		"pending_changes", "threads",
+		"pending_changes", "remote_content_messages", "threads", "trusted_senders",
 	}, tables)
 
 	require.NoError(t, sqlite.Migrate(ctx, db), "a second run applies nothing")

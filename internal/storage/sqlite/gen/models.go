@@ -152,8 +152,19 @@ type PendingChange struct {
 	Version       int64
 }
 
+type RemoteContentMessage struct {
+	MessageRowid int64
+	AllowedAt    sqltype.Time
+}
+
 type Thread struct {
 	ID            int64
 	AccountID     int64
 	GmailThreadID *int64
+}
+
+type TrustedSender struct {
+	ID        int64
+	Sender    string
+	TrustedAt sqltype.Time
 }

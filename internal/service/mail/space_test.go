@@ -25,7 +25,7 @@ var spacesConfig = config.Config{Spaces: map[string]config.Space{
 }}
 
 func newSpaceService(search *fakeSearchStore, messages mail.MessageStore) *mail.Service {
-	return mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), search, messages, &fakeMailboxStore{}, nil, nil, &fakeConfig{cfg: spacesConfig}, &fakeSyncService{})
+	return mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), search, messages, &fakeMailboxStore{}, nil, nil, nil, &fakeConfig{cfg: spacesConfig}, &fakeSyncService{})
 }
 
 func TestListThreadsInASpace(t *testing.T) {
@@ -115,6 +115,65 @@ func TestListReceivedAddresses(t *testing.T) {
 // in All Inboxes.
 func TestSpacesOnTheStore(t *testing.T) {
 	ctx := t.Context()
+	service, create := newStoreSpaceService(t, spacesConfig)
+
+	hello := create(0, "hello@app1.com", false)
+	x := create(1, "x@app2.com", false)
+	me := create(2, "me@app2.com", false)
+	readMe := create(3, "me@app2.com", true)
+	other := create(4, "ana@stint.dev", false)
+
+	list := listIDs(t, service)
+	assert.Equal(t, []domain.MessageID{x, hello}, list(mail.View{SpaceID: "work"}))
+	assert.Equal(t, []domain.MessageID{readMe, me}, list(mail.View{SpaceID: "personal"}))
+	assert.Equal(t, []domain.MessageID{other, readMe, me, x, hello}, list(mail.View{Role: role(domain.MailboxRoleInbox)}))
+
+	counts, err := service.GetUnreadCounts(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 4, counts.AllInboxes)
+	assert.Equal(t, map[string]int{"work": 2, "personal": 1}, counts.Spaces)
+}
+
+// TestNestedSpacesOnTheStore checks that a Space shows its own mail and the mail of the
+// Spaces inside it, and counts a message both match once.
+func TestNestedSpacesOnTheStore(t *testing.T) {
+	ctx := t.Context()
+	service, create := newStoreSpaceService(t, config.Config{Spaces: map[string]config.Space{
+		"runcoil":   {ID: "runcoil", Color: "blue", Aliases: []string{"*@runcoil.com"}},
+		"dev":       {ID: "dev", Color: "green", Aliases: []string{"dev@runcoil.com"}, Parent: "runcoil"},
+		"marketing": {ID: "marketing", Color: "pink", Aliases: []string{"*@growth.io"}, Parent: "runcoil"},
+		"sales":     {ID: "sales", Color: "red", Aliases: []string{"sales@runcoil.com"}},
+		"clients":   {ID: "clients", Color: "teal"},
+		"acme":      {ID: "acme", Color: "gray", Aliases: []string{"acme@stint.dev"}, Parent: "clients"},
+	}})
+
+	hi := create(0, "hi@runcoil.com", false)
+	dev := create(1, "dev@runcoil.com", false)
+	readDev := create(2, "dev@runcoil.com", true)
+	growth := create(3, "ads@growth.io", false)
+	sales := create(4, "sales@runcoil.com", false)
+	acme := create(5, "acme@stint.dev", false)
+
+	list := listIDs(t, service)
+	assert.Equal(t, []domain.MessageID{growth, readDev, dev, hi}, list(mail.View{SpaceID: "runcoil"}), "the union of its own and its inner Spaces' mail")
+	assert.Equal(t, []domain.MessageID{readDev, dev}, list(mail.View{SpaceID: "dev"}))
+	assert.Equal(t, []domain.MessageID{growth}, list(mail.View{SpaceID: "marketing"}))
+	assert.Equal(t, []domain.MessageID{sales}, list(mail.View{SpaceID: "sales"}), "a top-level Space's exact address stays out of the domain")
+	assert.Equal(t, []domain.MessageID{acme}, list(mail.View{SpaceID: "clients"}), "a Space with no aliases shows its inner Spaces' mail")
+	assert.Equal(t, []domain.MessageID{acme, sales, growth, readDev, dev, hi}, list(mail.View{Role: role(domain.MailboxRoleInbox)}))
+
+	counts, err := service.GetUnreadCounts(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 5, counts.AllInboxes)
+	assert.Equal(t, map[string]int{"runcoil": 3, "dev": 1, "marketing": 1, "sales": 1, "clients": 1, "acme": 1}, counts.Spaces)
+}
+
+// newStoreSpaceService returns a mail service on a new database with cfg, and a function
+// that saves an inbox message received at deliveredTo, minutes after a fixed time.
+func newStoreSpaceService(t *testing.T, cfg config.Config) (*mail.Service, func(minutes int, deliveredTo string, seen bool) domain.MessageID) {
+	t.Helper()
+
+	ctx := t.Context()
 	db, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "inbie.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
@@ -146,15 +205,17 @@ func TestSpacesOnTheStore(t *testing.T) {
 
 		return id
 	}
-	hello := create(0, "hello@app1.com", false)
-	x := create(1, "x@app2.com", false)
-	me := create(2, "me@app2.com", false)
-	readMe := create(3, "me@app2.com", true)
-	other := create(4, "ana@stint.dev", false)
+	service := mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), sqlite.NewSearchStore(db), messages, sqlite.NewMailboxStore(db, gen.Queries{}), nil, nil, nil, &fakeConfig{cfg: cfg}, &fakeSyncService{})
 
-	service := mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), sqlite.NewSearchStore(db), messages, sqlite.NewMailboxStore(db, gen.Queries{}), nil, nil, &fakeConfig{cfg: spacesConfig}, &fakeSyncService{})
-	list := func(view mail.View) []domain.MessageID {
-		res, err := service.ListThreads(ctx, mail.ListThreadsParams{View: view})
+	return service, create
+}
+
+// listIDs returns a function that lists the newest message ID of each thread in a view.
+func listIDs(t *testing.T, service *mail.Service) func(view mail.View) []domain.MessageID {
+	t.Helper()
+
+	return func(view mail.View) []domain.MessageID {
+		res, err := service.ListThreads(t.Context(), mail.ListThreadsParams{View: view})
 		require.NoError(t, err)
 
 		ids := make([]domain.MessageID, len(res.Threads))
@@ -164,13 +225,4 @@ func TestSpacesOnTheStore(t *testing.T) {
 
 		return ids
 	}
-
-	assert.Equal(t, []domain.MessageID{x, hello}, list(mail.View{SpaceID: "work"}))
-	assert.Equal(t, []domain.MessageID{readMe, me}, list(mail.View{SpaceID: "personal"}))
-	assert.Equal(t, []domain.MessageID{other, readMe, me, x, hello}, list(mail.View{Role: role(domain.MailboxRoleInbox)}))
-
-	counts, err := service.GetUnreadCounts(ctx)
-	require.NoError(t, err)
-	assert.Equal(t, 4, counts.AllInboxes)
-	assert.Equal(t, map[string]int{"work": 2, "personal": 1}, counts.Spaces)
 }

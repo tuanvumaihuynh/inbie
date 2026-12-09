@@ -1320,8 +1320,8 @@ func (s *MessageStore) ListThreadSummaries(ctx context.Context, ids []domain.Mes
 }
 
 // ListThreadMessages returns the messages of the thread with id, oldest first, each
-// with its addresses and its body when it is stored. It returns domain.ErrThreadNotFound
-// when the thread is gone.
+// with its addresses, its body when it is stored, and whether its remote content may
+// load. It returns domain.ErrThreadNotFound when the thread is gone.
 func (s *MessageStore) ListThreadMessages(ctx context.Context, id domain.ThreadID) ([]domain.ThreadMessage, error) {
 	var messages []domain.ThreadMessage
 	err := s.db.withReadTx(ctx, func(tx *sql.Tx) error {
@@ -1360,7 +1360,7 @@ func (s *MessageStore) ListThreadMessages(ctx context.Context, id domain.ThreadI
 
 		messages = threadMessagesFromRows(rows, addresses, bodies, attachments, roles)
 
-		return nil
+		return setRemoteContent(ctx, s.queries, tx, id, messages)
 	})
 	if err != nil {
 		return nil, err

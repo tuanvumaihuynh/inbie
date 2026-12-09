@@ -44,6 +44,11 @@ var (
 	ErrOutboxMessageSending  = errors.New("outbox message is being sent")
 )
 
+// The outcomes the remote content store reports.
+var (
+	ErrTrustedSenderNotFound = errors.New("trusted sender not found")
+)
+
 // The outcomes the draft store reports.
 var (
 	ErrDraftNotFound = errors.New("draft not found")

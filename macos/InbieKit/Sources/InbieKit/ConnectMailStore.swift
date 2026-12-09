@@ -240,9 +240,9 @@ public actor ConnectMailStore: MailStore {
         return spaceFromProto(updated)
     }
 
-    public func deleteSpace(id: Space.ID) async throws {
+    public func deleteSpace(id: Space.ID, deletingInner: Bool) async throws {
         do {
-            try await client.deleteSpace(id: id)
+            try await client.deleteSpace(id: id, deletingInner: deletingInner)
         } catch let error as ConnectError where error.code == .notFound {
             throw MailStoreError.spaceNotFound(id)
         } catch let error as ConnectError where error.code == .failedPrecondition || error.code == .aborted {
@@ -305,6 +305,34 @@ public actor ConnectMailStore: MailStore {
             try await client.deleteDraft(id: id)
         } catch let error as ConnectError where error.code == .notFound {
             throw MailStoreError.draftNotFound(id)
+        }
+    }
+
+    public func allowRemoteContent(inMessage id: InbieMail.Message.ID) async throws {
+        do {
+            try await client.allowRemoteContent(messageID: id)
+        } catch let error as ConnectError where error.code == .notFound {
+            throw MailStoreError.messageNotFound(id)
+        }
+    }
+
+    public func trustSender(_ sender: String) async throws -> TrustedSender {
+        do {
+            return trustedSenderFromProto(try await client.trustSender(sender))
+        } catch let error as ConnectError where error.code == .invalidArgument {
+            throw MailStoreError.rejected(error.localizedDescription)
+        }
+    }
+
+    public func trustedSenders() async throws -> [TrustedSender] {
+        try await client.trustedSenders().map(trustedSenderFromProto)
+    }
+
+    public func removeTrustedSender(_ sender: TrustedSender.ID) async throws {
+        do {
+            try await client.removeTrustedSender(sender)
+        } catch let error as ConnectError where error.code == .notFound {
+            return
         }
     }
 

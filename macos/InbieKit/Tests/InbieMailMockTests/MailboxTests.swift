@@ -118,10 +118,10 @@ struct MailboxTests {
             try await store.updateSpace(work)
         }
 
-        try await store.deleteSpace(id: "work")
+        try await store.deleteSpace(id: "work", deletingInner: false)
         #expect(try await store.spaces().allSatisfy { $0.id != "work" })
         await #expect(throws: MailStoreError.spaceNotFound("work")) {
-            try await store.deleteSpace(id: "work")
+            try await store.deleteSpace(id: "work", deletingInner: false)
         }
     }
 }

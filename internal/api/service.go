@@ -30,7 +30,7 @@ type ConfigService interface {
 	Current() (config.Config, []config.Problem)
 	Subscribe(ctx context.Context) <-chan config.Loaded
 	PutSpace(ctx context.Context, space config.Space) error
-	DeleteSpace(ctx context.Context, id string) error
+	DeleteSpace(ctx context.Context, params config.DeleteSpaceParams) error
 	PutSplit(ctx context.Context, split config.Split) error
 	DeleteSplit(ctx context.Context, id string) error
 	PutGrant(ctx context.Context, grant config.Grant) error
@@ -69,6 +69,10 @@ type MailService interface {
 	SaveDraft(ctx context.Context, params mail.SaveDraftParams) (mail.Draft, error)
 	GetDraft(ctx context.Context, id domain.MessageID) (mail.Draft, error)
 	DeleteDraft(ctx context.Context, id domain.MessageID) error
+	AllowRemoteContent(ctx context.Context, id domain.MessageID) error
+	TrustSender(ctx context.Context, sender string) (domain.TrustedSender, error)
+	ListTrustedSenders(ctx context.Context) ([]domain.TrustedSender, error)
+	RemoveTrustedSender(ctx context.Context, sender string) error
 }
 
 // SyncService reports how the sync of the accounts goes.

@@ -64,7 +64,7 @@ func TestDraftsReachTheServer(t *testing.T) {
 	waitForPhase(t, sub, sync.PhaseIdle)
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	mailService := mail.New(logger, h.search, h.messages, h.mailboxes, h.accounts, h.outbox, noConfig{}, service)
+	mailService := mail.New(logger, h.search, h.messages, h.mailboxes, h.accounts, h.outbox, nil, noConfig{}, service)
 	ctx := t.Context()
 
 	plan := filepath.Join(t.TempDir(), "plan.txt")
@@ -186,7 +186,7 @@ func TestGmailDraftFoundLateKeepsItsID(t *testing.T) {
 	waitForPhase(t, service.Subscribe(t.Context()), sync.PhaseIdle)
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	mailService := mail.New(logger, h.search, h.messages, h.mailboxes, h.accounts, h.outbox, noConfig{}, service)
+	mailService := mail.New(logger, h.search, h.messages, h.mailboxes, h.accounts, h.outbox, nil, noConfig{}, service)
 	ctx := t.Context()
 
 	answered, ok := h.messageAt(t, "[Gmail]/All Mail", 1)

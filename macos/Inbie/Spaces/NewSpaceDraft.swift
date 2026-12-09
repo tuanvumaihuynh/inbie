@@ -11,6 +11,8 @@ final class NewSpaceDraft: Identifiable {
     }
     var color = SpaceColor.teal
     var symbol = SpaceSymbol.star.rawValue
+    /// The top-level Space the new one goes inside.
+    var parentID: Space.ID?
     /// In the order they were added.
     private(set) var routes: [Route] = [] {
         didSet { problem = nil }
@@ -18,6 +20,10 @@ final class NewSpaceDraft: Identifiable {
     /// Why the store refused the Space, in its words.
     var problem: String?
     var isCreating = false
+
+    init(parentID: Space.ID? = nil) {
+        self.parentID = parentID
+    }
 
     func add(_ route: Route) {
         if !contains(route.pattern) {
@@ -51,7 +57,8 @@ final class NewSpaceDraft: Identifiable {
             name: name.trimmingCharacters(in: .whitespacesAndNewlines),
             color: color,
             symbol: symbol,
-            routes: routes
+            routes: routes,
+            parentID: parentID
         )
     }
 

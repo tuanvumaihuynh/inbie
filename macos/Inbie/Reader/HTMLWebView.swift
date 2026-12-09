@@ -14,7 +14,7 @@ struct HTMLWebView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> MessageWebView {
         let coordinator = context.coordinator
-        let webView = MessageWebView.sandboxed(inlineParts: coordinator.inlineParts)
+        let webView = MessageWebViewPool.shared.take()
         webView.navigationDelegate = coordinator
         webView.widthDidChange = { [weak coordinator, weak webView] in
             if let webView {
@@ -28,12 +28,12 @@ struct HTMLWebView: NSViewRepresentable {
         context.coordinator.heightDidChange = { height = $0 }
         context.coordinator.loadingDidFail = { isUnavailable = true }
         context.coordinator.opensLinks = opensLinks
-        context.coordinator.inlineParts.load = inlinePart
+        webView.inlineParts.load = inlinePart
         context.coordinator.show(document, in: webView)
     }
 
     static func dismantleNSView(_ webView: MessageWebView, coordinator: HTMLWebViewCoordinator) {
         coordinator.cancel()
-        coordinator.inlineParts.cancelAll()
+        MessageWebViewPool.shared.recycle(webView)
     }
 }

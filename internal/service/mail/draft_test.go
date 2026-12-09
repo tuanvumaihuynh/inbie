@@ -72,7 +72,7 @@ func newDraftFixture(t *testing.T) *draftFixture {
 	f.gmail = create("ana@gmail.com", domain.GmailIMAPHost, domain.MailboxRoleAll, domain.MailboxRoleTrash)
 	f.cy = create("cy@stint.dev", "imap.stint.dev")
 
-	f.service = mail.New(discardLogger(), sqlite.NewSearchStore(db), f.messages, f.mailboxes, accounts, f.outbox, f.config, f.sync)
+	f.service = mail.New(discardLogger(), sqlite.NewSearchStore(db), f.messages, f.mailboxes, accounts, f.outbox, nil, f.config, f.sync)
 
 	return f
 }

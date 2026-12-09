@@ -4,6 +4,7 @@ struct HTMLBody: View {
     let markup: String
     let fallbackText: String
     var opensLinks = true
+    var loadsRemoteImages = false
     var inlinePart: InlinePartLoader?
     private let reading = ReadingPreferences()
     @State private var height: CGFloat = 1
@@ -18,7 +19,8 @@ struct HTMLBody: View {
                     markup: markup,
                     font: reading.messageFont,
                     fixedWidthFont: reading.fixedWidthFont,
-                    pointSize: reading.pointSize
+                    pointSize: reading.pointSize,
+                    loadsRemoteImages: loadsRemoteImages
                 ),
                 opensLinks: opensLinks,
                 inlinePart: inlinePart,

@@ -237,8 +237,9 @@ func TestGetThread(t *testing.T) {
 				{Id: "2", Name: "a.pdf", MimeType: "application/pdf", Size: 1200},
 				{Id: "1.2", Name: "logo.png", MimeType: "image/png", Size: 80, ContentId: "logo@x", Inline: true},
 			},
-			HasAttachments: true,
-			Junk:           true,
+			HasAttachments:    true,
+			Junk:              true,
+			SenderTrustDomain: "nordicstudio.co",
 		},
 		{
 			Id:         "71",

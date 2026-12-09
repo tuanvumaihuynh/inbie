@@ -336,8 +336,16 @@ func check(cfg Config, doc *document) []Problem {
 			report("spaces", id, "color", "space %q: color must be one of %s", id, strings.Join(Colors, ", "))
 		}
 
-		if len(space.Aliases) == 0 {
+		// A top-level Space may have no aliases: it holds Spaces, or it is waiting for
+		// them or for an address. A Space inside another receives mail only through its
+		// own aliases.
+		inner := cfg.InnerSpaces(id)
+		if len(space.Aliases) == 0 && space.Parent != "" {
 			report("spaces", id, "aliases", "space %q: aliases must list at least one address", id)
+		}
+
+		if message := checkParent(cfg, id, inner); message != "" {
+			report("spaces", id, "parent", "space %q: %s", id, message)
 		}
 
 		for _, alias := range space.Aliases {
@@ -378,6 +386,39 @@ func check(cfg Config, doc *document) []Problem {
 	}
 
 	return problems
+}
+
+// checkParent returns what is wrong with where the Space with id sits, or an empty
+// string when it is at the top level or inside a top-level Space. inner holds the IDs of
+// the Spaces inside it.
+func checkParent(cfg Config, id string, inner []string) string {
+	parentID := cfg.Spaces[id].Parent
+	if parentID == "" {
+		return ""
+	}
+
+	parent, ok := cfg.Spaces[parentID]
+	switch {
+	case parentID == id:
+		return "a space cannot be inside itself"
+	case !ok:
+		return fmt.Sprintf("there is no space %q to be inside", parentID)
+	case len(inner) > 0:
+		return fmt.Sprintf("it holds %s, so it cannot be inside another space", quoteList(inner))
+	case parent.Parent != "":
+		return fmt.Sprintf("space %q is inside another space; a space can be inside only a top-level space", parentID)
+	default:
+		return ""
+	}
+}
+
+func quoteList(ids []string) string {
+	quoted := make([]string, len(ids))
+	for i, id := range ids {
+		quoted[i] = fmt.Sprintf("%q", id)
+	}
+
+	return strings.Join(quoted, ", ")
 }
 
 var domainPattern = regexp.MustCompile(`(?i)^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)

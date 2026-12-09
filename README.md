@@ -43,8 +43,15 @@ Rules live in `~/.config/inbie/config.toml`. The core reloads the file when it c
 [spaces.work]
 color = "blue"
 symbol = "briefcase"
-aliases = ["hello@app1.com", "billing@app1.com"]
+aliases = ["*@app1.com"]
+
+[spaces.billing]
+color = "green"
+aliases = ["billing@app1.com"]
+parent = "work"
 ```
+
+A Space with a `parent` sits inside that Space, which shows its own mail and the mail of every Space inside it. Spaces nest one level deep, and a Space that holds others may have no `aliases` of its own.
 
 Check a file without the core:
 

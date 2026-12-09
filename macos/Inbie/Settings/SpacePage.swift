@@ -1,8 +1,8 @@
 import InbieMail
 import SwiftUI
 
-/// One Space: its color, symbol and routes, saved as they change, and the button that deletes it. The
-/// name is the Space's ID in `config.toml`, so it can't change here.
+/// One Space: the Space it is inside, its color, symbol and routes, saved as they change, and the
+/// button that deletes it. The name is the Space's ID in `config.toml`, so it can't change here.
 struct SpacePage: View {
     let mail: MailModel
     let space: Space
@@ -27,6 +27,8 @@ struct SpacePage: View {
                     Text(verbatim: space.name)
                         .textSelection(.enabled)
                 }
+                SpaceParentPicker(
+                    spaceID: space.id, name: space.name, spaces: mail.spaces, selection: binding(\.parentID))
                 LabeledContent("Color") {
                     SpaceColorPicker(selection: binding(\.color))
                 }
@@ -56,7 +58,7 @@ struct SpacePage: View {
             Section {
             } footer: {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text("Mail in this Space stays in All Inboxes.")
+                    Text(verbatim: keptNote)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button("Delete Space…", role: .destructive) {
@@ -85,6 +87,13 @@ struct SpacePage: View {
         pending ?? space
     }
 
+    private var keptNote: String {
+        guard let parent = mail.spaces.first(where: { $0.id == shown.parentID }) else {
+            return "Mail in this Space stays in All Inboxes."
+        }
+        return "Mail in this Space stays in All Inboxes and in \(parent.name)."
+    }
+
     private func add(_ route: Route) {
         guard !shown.routes.contains(where: { $0.pattern.caseInsensitiveCompare(route.pattern) == .orderedSame }) else {
             return
@@ -93,8 +102,10 @@ struct SpacePage: View {
     }
 
     private func remove(_ route: Route) {
-        guard shown.routes.count > 1 else {
-            problem = "A Space needs at least one address."
+        // A top-level Space may have no address of its own; a Space inside another
+        // receives mail only through its own.
+        guard shown.routes.count > 1 || shown.parentID == nil else {
+            problem = "A Space inside another needs at least one address."
             return
         }
         save { $0.routes.removeAll { $0 == route } }

@@ -246,7 +246,7 @@ func (f *fakeSyncService) PublishOutbox() {
 }
 
 func newService(search *fakeSearchStore, messages *fakeMessageStore, syncService *fakeSyncService) *mail.Service {
-	return mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), search, messages, &fakeMailboxStore{}, nil, nil, &fakeConfig{}, syncService)
+	return mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), search, messages, &fakeMailboxStore{}, nil, nil, nil, &fakeConfig{}, syncService)
 }
 
 func role(r domain.MailboxRole) *domain.MailboxRole {
@@ -647,7 +647,7 @@ func TestListThreadsOnTheStore(t *testing.T) {
 		}
 	}
 
-	service := mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), sqlite.NewSearchStore(db), messages, sqlite.NewMailboxStore(db, gen.Queries{}), nil, nil, nil, &fakeSyncService{})
+	service := mail.New(slog.New(slog.NewTextHandler(io.Discard, nil)), sqlite.NewSearchStore(db), messages, sqlite.NewMailboxStore(db, gen.Queries{}), nil, nil, nil, nil, &fakeSyncService{})
 	for _, tt := range []struct {
 		query string
 		want  map[domain.ThreadID]domain.MessageID
