@@ -14,11 +14,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await self?.mail.reload()
         }
     }
+    private(set) lazy var notifier = MailNotifier(mail: mail)
     private var isQuitting = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model.start()
         accounts.start()
+        notifier.start()
         MessageWebViewPool.shared.warmUp()
     }
 

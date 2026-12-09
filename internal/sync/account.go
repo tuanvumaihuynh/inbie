@@ -794,13 +794,22 @@ func (a *accountSync) syncUIDs(ctx context.Context, client IMAPClient, mb *domai
 		}
 	}
 
+	// Mail found after the mailbox's first sync came in while Inbie ran.
+	arrives := mb.SyncedAt != nil && a.holdsInbox(mb)
+
 	// New mail goes oldest first, so the saved UIDNEXT never passes mail not stored yet.
 	for batch := range slices.Chunk(newUIDs, a.s.cfg.HeaderBatchSize) {
-		err := a.saveBatch(ctx, client, mb, batch, func(next *domain.Mailbox) {
+		saved, err := a.saveBatch(ctx, client, mb, batch, func(next *domain.Mailbox) {
 			next.UIDNext = int64(batch[len(batch)-1]) + 1
 		})
 		if err != nil {
 			return false, err
+		}
+
+		if arrives {
+			if err := a.publishArrivals(ctx, mb, saved); err != nil {
+				return false, err
+			}
 		}
 	}
 
@@ -812,7 +821,7 @@ func (a *accountSync) syncUIDs(ctx context.Context, client IMAPClient, mb *domai
 	slices.Reverse(oldUIDs)
 	limit := min(len(oldUIDs), firstSyncBatchesPerPass*a.s.cfg.HeaderBatchSize)
 	for batch := range slices.Chunk(oldUIDs[:limit], a.s.cfg.HeaderBatchSize) {
-		err := a.saveBatch(ctx, client, mb, batch, func(next *domain.Mailbox) {
+		_, err := a.saveBatch(ctx, client, mb, batch, func(next *domain.Mailbox) {
 			oldest := int64(batch[len(batch)-1])
 			next.OldestSyncedUID = &oldest
 		})
@@ -868,11 +877,11 @@ func (a *accountSync) syncUIDs(ctx context.Context, client IMAPClient, mb *domai
 }
 
 // saveBatch fetches the headers of uids and stores them with the mailbox's state after
-// update, in one transaction.
-func (a *accountSync) saveBatch(ctx context.Context, client IMAPClient, mb *domain.Mailbox, uids []uint32, update func(*domain.Mailbox)) error {
+// update, in one transaction. It returns the messages it fetched.
+func (a *accountSync) saveBatch(ctx context.Context, client IMAPClient, mb *domain.Mailbox, uids []uint32, update func(*domain.Mailbox)) ([]domain.LocatedMessage, error) {
 	headers, err := client.FetchHeaders(ctx, uids)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	messages := make([]domain.LocatedMessage, 0, len(headers))
@@ -884,7 +893,7 @@ func (a *accountSync) saveBatch(ctx context.Context, client IMAPClient, mb *doma
 	update(&next)
 	threads, err := a.s.messageStore.SaveMailboxMessages(ctx, next, messages)
 	if err != nil {
-		return fmt.Errorf("save messages: %w", err)
+		return nil, fmt.Errorf("save messages: %w", err)
 	}
 
 	*mb = next
@@ -894,6 +903,76 @@ func (a *accountSync) saveBatch(ctx context.Context, client IMAPClient, mb *doma
 	a.counts[mb.ID] = c
 	a.s.publishThreads(threads)
 	a.reportHeaders()
+
+	return messages, nil
+}
+
+// holdsInbox reports whether new mail in mb can be inbox mail: the inbox, or All Mail
+// on Gmail, where the inbox is a label.
+func (a *accountSync) holdsInbox(mb *domain.Mailbox) bool {
+	if mb.Role == nil {
+		return false
+	}
+
+	if a.gmail {
+		return *mb.Role == domain.MailboxRoleAll
+	}
+
+	return *mb.Role == domain.MailboxRoleInbox
+}
+
+// publishArrivals tells the subscribers about the unread inbox mail among messages,
+// which just came into mb.
+func (a *accountSync) publishArrivals(ctx context.Context, mb *domain.Mailbox, messages []domain.LocatedMessage) error {
+	var arrived []domain.LocatedMessage
+	for _, m := range messages {
+		if m.Message.Flags.Seen {
+			continue
+		}
+
+		// On Gmail, All Mail also holds mail that skipped the inbox or was sent.
+		if a.gmail && !slices.Contains(m.Message.LabelRoles, domain.MailboxRoleInbox) {
+			continue
+		}
+
+		arrived = append(arrived, m)
+	}
+
+	if len(arrived) == 0 {
+		return nil
+	}
+
+	uids := make([]int64, len(arrived))
+	for i, m := range arrived {
+		uids[i] = m.UID
+	}
+
+	threads, err := a.s.messageStore.ListThreadIDsByUIDs(ctx, mb.ID, uids)
+	if err != nil {
+		return fmt.Errorf("list arrived threads: %w", err)
+	}
+
+	arrivals := make([]domain.Arrival, 0, len(arrived))
+	for _, m := range arrived {
+		threadID, ok := threads[m.UID]
+		if !ok {
+			continue
+		}
+
+		arrival := domain.Arrival{AccountID: a.account.ID, ThreadID: threadID, Subject: m.Message.Subject}
+		for _, address := range m.Message.Addresses {
+			switch {
+			case address.Kind == domain.AddressKindFrom && arrival.From.Email == "":
+				arrival.From = address
+			case address.Kind == domain.AddressKindDeliveredTo && arrival.DeliveredTo == "":
+				arrival.DeliveredTo = address.Email
+			}
+		}
+
+		arrivals = append(arrivals, arrival)
+	}
+
+	a.s.publishArrivals(arrivals)
 
 	return nil
 }

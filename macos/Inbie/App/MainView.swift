@@ -4,6 +4,7 @@ struct MainView: View {
     @Bindable var model: MailModel
     @FocusState private var isSidebarFocused: Bool
     @Environment(\.undoManager) private var undoManager
+    private let notifications = NotificationPreferences()
 
     var body: some View {
         NavigationSplitView {
@@ -31,6 +32,9 @@ struct MainView: View {
         .onChange(of: undoManager, initial: true) {
             model.undoManager = undoManager
         }
+        .onChange(of: dockBadge, initial: true) {
+            NSApp.dockTile.badgeLabel = dockBadge
+        }
         .onChange(of: model.menuContent, initial: true) {
             MenuState.shared.update(model.menuContent)
         }
@@ -43,5 +47,14 @@ struct MainView: View {
         .task(id: model.query) {
             await model.reload()
         }
+    }
+
+    /// The Dock icon's badge, as Mail shows it: the unread mail in the inboxes, none at zero.
+    private var dockBadge: String? {
+        let unread = model.unreadCounts.allInboxes
+        guard notifications.dockBadge == .unreadInAllInboxes, unread > 0 else {
+            return nil
+        }
+        return unread.formatted()
     }
 }

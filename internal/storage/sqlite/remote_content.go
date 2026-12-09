@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -135,15 +136,35 @@ func setRemoteContent(ctx context.Context, queries gen.Queries, tx *sql.Tx, thre
 		allowedIDs[domain.MessageID(id)] = true
 	}
 
+	chosen := make(map[string]bool, len(trustedRows))
+	for _, row := range trustedRows {
+		chosen[row.Sender] = true
+	}
+
 	for i := range messages {
 		m := &messages[i]
 		m.RemoteContentAllowed = allowedIDs[m.Message.ID]
-		if email := senderEmail(m.Message); email != "" {
+		email := senderEmail(m.Message)
+		switch {
+		case email == "":
+		case !m.Roles.Sent() && sentToSender(m.Message, email):
+			// Mail "from" an address it was sent to, which you did not send, is the
+			// usual forgery of your own address: only a sender you chose counts.
+			m.SenderTrusted = domain.TrustsSender(chosen, email)
+		default:
 			m.SenderTrusted = domain.TrustsSender(trusted, email)
 		}
 	}
 
 	return nil
+}
+
+// sentToSender reports whether message was sent to email, its sender: To, Cc, Bcc, or
+// the address it was received at.
+func sentToSender(message domain.Message, email string) bool {
+	return slices.ContainsFunc(message.Addresses, func(a domain.Address) bool {
+		return a.Kind != domain.AddressKindFrom && a.Email == email
+	})
 }
 
 // senderEmail returns the first From address of message, lowercase as stored, or an

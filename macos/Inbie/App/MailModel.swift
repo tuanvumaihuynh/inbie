@@ -69,6 +69,8 @@ final class MailModel {
     /// The attachments being read or that failed, by reference.
     var attachmentLoads: [AttachmentReference: AttachmentLoad] = [:]
 
+    /// Called with each thread the person opens.
+    @ObservationIgnored var threadOpened: ((MailThread.ID) -> Void)?
     /// The main window's, so Edit > Undo takes back mail actions.
     @ObservationIgnored weak var undoManager: UndoManager?
 
@@ -122,6 +124,7 @@ final class MailModel {
         let isNewSelection = id != openedThreadID
         openedThreadID = id
         keepsOpenedThread = true
+        threadOpened?(id)
         guard isNewSelection || rows.contains(where: { $0.id == id && $0.hasUnread }) else {
             return
         }
@@ -133,6 +136,18 @@ final class MailModel {
         enqueue { [self] in
             await markSeen(id)
         }
+    }
+
+    /// Opens a thread the person asked for outside the list, such as from a notification. A thread
+    /// the list does not show opens in All Inboxes, with the filters off.
+    func reveal(_ id: MailThread.ID) {
+        if !rows.contains(where: { $0.id == id }) {
+            sidebarSelection = .allInboxes
+            labelID = nil
+            unreadOnly = false
+            searchText = ""
+        }
+        open(id)
     }
 
     var query: ThreadQuery {

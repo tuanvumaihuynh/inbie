@@ -98,9 +98,11 @@ func TestTrustSender(t *testing.T) {
 
 	news := f.receive(t, "news@mail.shop.example", 0)
 	lena := f.receive(t, "lena@nordicstudio.co", 1)
-	own := f.receive(t, "me@stint.dev", 2)
-	assert.Equal(t, map[domain.MessageID][2]bool{news: {}, lena: {}, own: {false, true}}, f.remoteContent(t),
-		"only the account's own address is trusted at first")
+	// Mail to the account "from" its own address, which it did not send, is how the
+	// address is forged, so it is not trusted.
+	forged := f.receive(t, "me@stint.dev", 2)
+	assert.Equal(t, map[domain.MessageID][2]bool{news: {}, lena: {}, forged: {}}, f.remoteContent(t),
+		"no sender is trusted at first")
 
 	sender, err := f.service.TrustSender(ctx, " @Mail.Shop.Example ")
 	require.NoError(t, err)
@@ -109,7 +111,7 @@ func TestTrustSender(t *testing.T) {
 	_, err = f.service.TrustSender(ctx, "Lena@NordicStudio.co")
 	require.NoError(t, err)
 
-	assert.Equal(t, map[domain.MessageID][2]bool{news: {false, true}, lena: {false, true}, own: {false, true}}, f.remoteContent(t))
+	assert.Equal(t, map[domain.MessageID][2]bool{news: {false, true}, lena: {false, true}, forged: {}}, f.remoteContent(t))
 
 	senders, err := f.service.ListTrustedSenders(ctx)
 	require.NoError(t, err)

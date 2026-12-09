@@ -12,7 +12,8 @@ struct ChangeFeed {
         case .disconnected:
             phases = [:]
             return false
-        case .outboxChanged, .accountStatusChanged:
+        case .outboxChanged, .accountStatusChanged, .messagesArrived:
+            // Arrived mail's threads also come in a threadsChanged.
             return false
         }
     }

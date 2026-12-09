@@ -350,6 +350,20 @@ public actor ConnectMailStore: MailStore {
         }
     }
 
+    public nonisolated func arrivals() -> AsyncStream<[ArrivedMessage]> {
+        AsyncStream { continuation in
+            let task = Task {
+                for await event in client.events() {
+                    if case .messagesArrived(let messages) = event {
+                        continuation.yield(messages.map(arrivedMessageFromProto))
+                    }
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
     public nonisolated func changes() -> AsyncStream<Void> {
         // Changes that come while the app still reloads ask for one more reload, not one each.
         AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in

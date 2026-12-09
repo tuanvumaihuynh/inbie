@@ -173,6 +173,58 @@ func (q *Queries) LocationListByThread(ctx context.Context, db DBTX, threadID in
 	return items, nil
 }
 
+const locationListThreadIDsByUIDs = `-- name: LocationListThreadIDsByUIDs :many
+SELECT l.uid, m.thread_id
+FROM locations l
+JOIN messages m ON m.rowid = l.message_rowid
+WHERE l.mailbox_id = ?1
+  AND l.uid IN (/*SLICE:uids*/?)
+`
+
+type LocationListThreadIDsByUIDsParams struct {
+	MailboxID int64
+	Uids      []int64
+}
+
+type LocationListThreadIDsByUIDsRow struct {
+	Uid      int64
+	ThreadID int64
+}
+
+func (q *Queries) LocationListThreadIDsByUIDs(ctx context.Context, db DBTX, arg LocationListThreadIDsByUIDsParams) ([]LocationListThreadIDsByUIDsRow, error) {
+	query := locationListThreadIDsByUIDs
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.MailboxID)
+	if len(arg.Uids) > 0 {
+		for _, v := range arg.Uids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:uids*/?", strings.Repeat(",?", len(arg.Uids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:uids*/?", "NULL", 1)
+	}
+	rows, err := db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LocationListThreadIDsByUIDsRow{}
+	for rows.Next() {
+		var i LocationListThreadIDsByUIDsRow
+		if err := rows.Scan(&i.Uid, &i.ThreadID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const locationListUIDsByMailbox = `-- name: LocationListUIDsByMailbox :many
 SELECT uid
 FROM locations

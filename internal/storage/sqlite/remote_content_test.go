@@ -55,6 +55,18 @@ func TestListThreadMessagesRemoteContent(t *testing.T) {
 	address := from("trusted address", "lena@nordicstudio.co", 2)
 	subdomain := from("trusted domain", "team@mail.stint.app", 3)
 	own := from("own address", "me@stint.dev", 4)
+	ownToOther := f.testMessage("own address to someone else", testTime(12))
+	ownToOther.Addresses = []domain.Address{
+		{Kind: domain.AddressKindFrom, Email: "me@stint.dev"},
+		{Kind: domain.AddressKindTo, Email: "list@lists.example"},
+	}
+	ownElsewhere := f.createMessage(t, ownToOther)
+	forgedAlias := f.testMessage("forged alias", testTime(13))
+	forgedAlias.Addresses = []domain.Address{
+		{Kind: domain.AddressKindFrom, Email: "hi@alias.example"},
+		{Kind: domain.AddressKindDeliveredTo, Email: "hi@alias.example"},
+	}
+	forgedAliasID := f.createMessage(t, forgedAlias)
 	gmailSent := from("sent to on gmail", "dee@partner.example", 5)
 	folderSent := from("sent to in a folder", "kai@partner.example", 6)
 	alias := from("sent from an alias", "hi@alias.example", 7)
@@ -104,7 +116,9 @@ func TestListThreadMessagesRemoteContent(t *testing.T) {
 		{name: "a message whose content was loaded", id: allowed, allowed: true},
 		{name: "a trusted address", id: address, trusted: true},
 		{name: "a subdomain of a trusted domain", id: subdomain, trusted: true},
-		{name: "the account's own address", id: own, trusted: true},
+		{name: "the account's own address, sent to itself but not sent by you", id: own},
+		{name: "the account's own address to someone else", id: ownElsewhere, trusted: true},
+		{name: "an alias you send from, received at itself", id: forgedAliasID},
 		{name: "an address Gmail mail was sent to", id: gmailSent, trusted: true},
 		{name: "an address mail in the Sent folder was sent to", id: folderSent, trusted: true},
 		{name: "an address mail was sent from", id: alias, trusted: true},

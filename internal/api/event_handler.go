@@ -117,6 +117,24 @@ func syncEventsToProto(events inbiesync.Events) []*inbiev1.StreamEventsResponse 
 		})
 	}
 
+	if len(events.Arrivals) > 0 {
+		arrived := &inbiev1.MessagesArrived{Messages: make([]*inbiev1.ArrivedMessage, len(events.Arrivals))}
+		for i, a := range events.Arrivals {
+			arrived.Messages[i] = &inbiev1.ArrivedMessage{
+				AccountId:   strconv.FormatInt(int64(a.AccountID), 10),
+				ThreadId:    strconv.FormatInt(int64(a.ThreadID), 10),
+				Subject:     a.Subject,
+				FromName:    a.From.Name,
+				FromEmail:   a.From.Email,
+				DeliveredTo: a.DeliveredTo,
+			}
+		}
+
+		responses = append(responses, &inbiev1.StreamEventsResponse{
+			Event: &inbiev1.StreamEventsResponse_MessagesArrived{MessagesArrived: arrived},
+		})
+	}
+
 	return responses
 }
 

@@ -4,6 +4,10 @@ import SwiftUI
 struct ThreadList: View {
     @Bindable var model: MailModel
     @FocusState private var isFocused: Bool
+    /// The height of a row as it lays itself out. Every row has the same height.
+    @State private var rowHeight: CGFloat = 0
+    /// What an inset list adds above and below a row's content.
+    private static let rowInsets: CGFloat = 8
 
     var body: some View {
         let dates = MailDateText()
@@ -22,6 +26,11 @@ struct ThreadList: View {
                         )
                     )
                     .contentShape(.rect)
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height
+                    } action: { height in
+                        rowHeight = max(rowHeight, height)
+                    }
                     .onDrag {
                         model.dragProvider(for: summary)
                     }
@@ -37,6 +46,10 @@ struct ThreadList: View {
                 }
             }
             .listStyle(.inset)
+            // The list sizes a row it inserts above others, such as new mail, too short for it,
+            // and does not measure it again, so the subject and preview were cut off. Rows are
+            // never shorter than one laid out on its own.
+            .environment(\.defaultMinListRowHeight, rowHeight > 0 ? rowHeight + Self.rowInsets : 0)
             .contextMenu(forSelectionType: MailThread.ID.self) { ids in
                 if let target = ids.first.flatMap(model.target(for:)) {
                     ThreadContextMenu(model: model, target: target)
