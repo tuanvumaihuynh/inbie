@@ -336,8 +336,11 @@ func check(cfg Config, doc *document) []Problem {
 			report("spaces", id, "color", "space %q: color must be one of %s", id, strings.Join(Colors, ", "))
 		}
 
+		// A top-level Space may have no aliases: it holds Spaces, or it is waiting for
+		// them or for an address. A Space inside another receives mail only through its
+		// own aliases.
 		inner := cfg.InnerSpaces(id)
-		if len(space.Aliases) == 0 && len(inner) == 0 {
+		if len(space.Aliases) == 0 && space.Parent != "" {
 			report("spaces", id, "aliases", "space %q: aliases must list at least one address", id)
 		}
 

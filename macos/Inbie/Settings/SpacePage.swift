@@ -102,9 +102,10 @@ struct SpacePage: View {
     }
 
     private func remove(_ route: Route) {
-        // A Space that holds Spaces shows their mail, so it needs no address of its own.
-        guard shown.routes.count > 1 || !Space.inner(of: space.id, among: mail.spaces).isEmpty else {
-            problem = "A Space needs at least one address."
+        // A top-level Space may have no address of its own; a Space inside another
+        // receives mail only through its own.
+        guard shown.routes.count > 1 || shown.parentID == nil else {
+            problem = "A Space inside another needs at least one address."
             return
         }
         save { $0.routes.removeAll { $0 == route } }

@@ -372,6 +372,34 @@ func TestNestedSpacesOverTheAPI(t *testing.T) {
 	require.Empty(t, res.GetConfig().GetSpaces())
 }
 
+func TestDeletingTheLastInnerSpaceKeepsAnEmptyOuterSpace(t *testing.T) {
+	core := startCore(t, configFile)
+	client := inbiev1connect.NewConfigServiceClient(core.client)
+
+	_, err := client.PutSpace(context.Background(), &inbiev1.PutSpaceRequest{
+		Space: &inbiev1.Space{Id: "runcoil", Color: "blue"},
+	})
+	require.NoError(t, err)
+
+	_, err = client.PutSpace(context.Background(), &inbiev1.PutSpaceRequest{
+		Space: &inbiev1.Space{Id: "dev", Color: "green", Aliases: []string{"dev@runcoil.com"}, ParentId: "runcoil"},
+	})
+	require.NoError(t, err)
+
+	_, err = client.DeleteSpace(context.Background(), &inbiev1.DeleteSpaceRequest{Id: "dev"})
+	require.NoError(t, err)
+
+	res, err := client.GetConfig(context.Background(), &inbiev1.GetConfigRequest{})
+	require.NoError(t, err)
+
+	var ids []string
+	for _, space := range res.GetConfig().GetSpaces() {
+		ids = append(ids, space.GetId())
+	}
+	require.Contains(t, ids, "runcoil")
+	require.NotContains(t, ids, "dev")
+}
+
 // receiveStart reads the events a stream starts with, the config and then the outbox, and
 // returns the config.
 func receiveStart(t *testing.T, stream inbiev1connect.EventServiceStreamEventsClientStream) *inbiev1.StreamEventsResponse {

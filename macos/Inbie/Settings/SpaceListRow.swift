@@ -49,6 +49,6 @@ struct SpaceListRow: View {
         if innerCount > 0 {
             parts.append(innerCount == 1 ? "1 Space inside" : "\(innerCount) Spaces inside")
         }
-        return parts.joined(separator: " · ")
+        return parts.isEmpty ? "No addresses" : parts.joined(separator: " · ")
     }
 }

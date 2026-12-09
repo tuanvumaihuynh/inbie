@@ -69,11 +69,10 @@ func TestLoadReportsProblemsWithLines(t *testing.T) {
 			want: []config.Problem{{Severity: config.SeverityError, Line: 2, Column: 1, Message: "unknown key splits.feeds.id"}},
 		},
 		{
-			name: "bad color and missing aliases",
+			name: "bad color",
 			data: "[spaces.work]\ncolor = \"mauve\"\n",
 			want: []config.Problem{
 				{Severity: config.SeverityError, Line: 2, Column: 1, Message: `space "work": color must be one of blue, purple, pink, red, orange, yellow, green, teal, indigo, gray`},
-				{Severity: config.SeverityError, Line: 1, Column: 9, Message: `space "work": aliases must list at least one address`},
 			},
 		},
 		{
@@ -305,9 +304,13 @@ func TestLoadChecksNesting(t *testing.T) {
 			data: "[spaces.runcoil]\ncolor = \"blue\"\n\n[spaces.dev]\ncolor = \"green\"\naliases = [\"dev@runcoil.com\"]\nparent = \"runcoil\"\n",
 		},
 		{
-			name: "a space without aliases or inner spaces",
+			name: "a top-level space without aliases or inner spaces",
 			data: "[spaces.runcoil]\ncolor = \"blue\"\n",
-			want: `space "runcoil": aliases must list at least one address`,
+		},
+		{
+			name: "an inner space without aliases",
+			data: "[spaces.runcoil]\ncolor = \"blue\"\n\n[spaces.dev]\ncolor = \"green\"\nparent = \"runcoil\"\n",
+			want: `space "dev": aliases must list at least one address`,
 		},
 		{
 			name: "a missing parent",
