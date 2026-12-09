@@ -14,6 +14,8 @@ targets:
     info:
       path: Inbie/Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # Mail still links many images over plain http, as Apple Mail loads them. The
         # exception covers only the message web views; the app's own requests keep ATS.
         NSAppTransportSecurity:
