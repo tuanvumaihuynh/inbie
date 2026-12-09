@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"path/filepath"
+	"slices"
 	gosync "sync"
 	"testing"
 	"time"
@@ -749,4 +750,50 @@ func TestServerSearchAfterStop(t *testing.T) {
 	stop()
 
 	service.SearchServer(sync.SearchServerParams{Filter: domain.SearchFilter{Words: []string{"x"}}})
+}
+
+func TestNewInboxMailArrives(t *testing.T) {
+	h := newHarness(t, []goimap.ListData{{Mailbox: "INBOX", Delim: '/'}})
+	appendMessages(t, h.server, "INBOX", 0, 2)
+
+	cfg := testConfig(t)
+	cfg.PollInterval = time.Hour
+	service, _ := h.start(t, t.Context(), cfg, h.messages)
+	sub := service.Subscribe(t.Context())
+
+	// What the first sync finds is not news.
+	var arrivals []domain.Arrival
+	deadline := time.After(waitFor)
+	for idle := false; !idle; {
+		select {
+		case <-sub.Ready():
+			events := sub.Take()
+			arrivals = append(arrivals, events.Arrivals...)
+			idle = slices.ContainsFunc(events.Progress, func(p sync.Progress) bool { return p.Phase == sync.PhaseIdle })
+		case <-deadline:
+			t.Fatal("the first sync did not finish")
+		}
+	}
+
+	require.Empty(t, arrivals)
+
+	appendMessages(t, h.server, "INBOX", 2, 3)
+	deadline = time.After(waitFor)
+	for len(arrivals) == 0 {
+		select {
+		case <-sub.Ready():
+			arrivals = append(arrivals, sub.Take().Arrivals...)
+		case <-deadline:
+			t.Fatal("no arrival for new mail")
+		}
+	}
+
+	require.Len(t, arrivals, 1)
+	m, ok := h.messageAt(t, "INBOX", 3)
+	require.True(t, ok)
+	require.Equal(t, h.account.ID, arrivals[0].AccountID)
+	require.Equal(t, m.ThreadID, arrivals[0].ThreadID)
+	require.Equal(t, "Message 2", arrivals[0].Subject)
+	require.Equal(t, "sender2@stint.dev", arrivals[0].From.Email)
+	require.Equal(t, "Sender 2", arrivals[0].From.Name)
 }

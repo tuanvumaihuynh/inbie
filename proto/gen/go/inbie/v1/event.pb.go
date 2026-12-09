@@ -82,7 +82,7 @@ func (x SyncProgress_Phase) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SyncProgress_Phase.Descriptor instead.
 func (SyncProgress_Phase) EnumDescriptor() ([]byte, []int) {
-	return file_inbie_v1_event_proto_rawDescGZIP(), []int{2, 0}
+	return file_inbie_v1_event_proto_rawDescGZIP(), []int{4, 0}
 }
 
 type StreamEventsRequest struct {
@@ -130,6 +130,7 @@ type StreamEventsResponse struct {
 	//	*StreamEventsResponse_ThreadsChanged
 	//	*StreamEventsResponse_OutboxChanged
 	//	*StreamEventsResponse_AccountStatusChanged
+	//	*StreamEventsResponse_MessagesArrived
 	Event         isStreamEventsResponse_Event `protobuf_oneof:"event"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -217,6 +218,15 @@ func (x *StreamEventsResponse) GetAccountStatusChanged() *AccountStatusChanged {
 	return nil
 }
 
+func (x *StreamEventsResponse) GetMessagesArrived() *MessagesArrived {
+	if x != nil {
+		if x, ok := x.Event.(*StreamEventsResponse_MessagesArrived); ok {
+			return x.MessagesArrived
+		}
+	}
+	return nil
+}
+
 type isStreamEventsResponse_Event interface {
 	isStreamEventsResponse_Event()
 }
@@ -241,6 +251,10 @@ type StreamEventsResponse_AccountStatusChanged struct {
 	AccountStatusChanged *AccountStatusChanged `protobuf:"bytes,5,opt,name=account_status_changed,json=accountStatusChanged,proto3,oneof"`
 }
 
+type StreamEventsResponse_MessagesArrived struct {
+	MessagesArrived *MessagesArrived `protobuf:"bytes,6,opt,name=messages_arrived,json=messagesArrived,proto3,oneof"`
+}
+
 func (*StreamEventsResponse_ConfigLoaded) isStreamEventsResponse_Event() {}
 
 func (*StreamEventsResponse_SyncProgress) isStreamEventsResponse_Event() {}
@@ -250,6 +264,142 @@ func (*StreamEventsResponse_ThreadsChanged) isStreamEventsResponse_Event() {}
 func (*StreamEventsResponse_OutboxChanged) isStreamEventsResponse_Event() {}
 
 func (*StreamEventsResponse_AccountStatusChanged) isStreamEventsResponse_Event() {}
+
+func (*StreamEventsResponse_MessagesArrived) isStreamEventsResponse_Event() {}
+
+// MessagesArrived names mail that came into an inbox while the core ran and is still
+// unread, so the app can tell the person. Mail an account's first sync finds does not
+// arrive. The threads it names also come in a ThreadsChanged.
+type MessagesArrived struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Messages      []*ArrivedMessage      `protobuf:"bytes,1,rep,name=messages,proto3" json:"messages,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MessagesArrived) Reset() {
+	*x = MessagesArrived{}
+	mi := &file_inbie_v1_event_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MessagesArrived) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MessagesArrived) ProtoMessage() {}
+
+func (x *MessagesArrived) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_event_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MessagesArrived.ProtoReflect.Descriptor instead.
+func (*MessagesArrived) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_event_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *MessagesArrived) GetMessages() []*ArrivedMessage {
+	if x != nil {
+		return x.Messages
+	}
+	return nil
+}
+
+type ArrivedMessage struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Decimal integers.
+	AccountId string `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	ThreadId  string `protobuf:"bytes,2,opt,name=thread_id,json=threadId,proto3" json:"thread_id,omitempty"`
+	Subject   string `protobuf:"bytes,3,opt,name=subject,proto3" json:"subject,omitempty"`
+	// The first sender; empty when the mail names none.
+	FromName  string `protobuf:"bytes,4,opt,name=from_name,json=fromName,proto3" json:"from_name,omitempty"`
+	FromEmail string `protobuf:"bytes,5,opt,name=from_email,json=fromEmail,proto3" json:"from_email,omitempty"`
+	// The address the mail was received at, lowercased; empty when the headers do not say.
+	DeliveredTo   string `protobuf:"bytes,6,opt,name=delivered_to,json=deliveredTo,proto3" json:"delivered_to,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArrivedMessage) Reset() {
+	*x = ArrivedMessage{}
+	mi := &file_inbie_v1_event_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArrivedMessage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArrivedMessage) ProtoMessage() {}
+
+func (x *ArrivedMessage) ProtoReflect() protoreflect.Message {
+	mi := &file_inbie_v1_event_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArrivedMessage.ProtoReflect.Descriptor instead.
+func (*ArrivedMessage) Descriptor() ([]byte, []int) {
+	return file_inbie_v1_event_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ArrivedMessage) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *ArrivedMessage) GetThreadId() string {
+	if x != nil {
+		return x.ThreadId
+	}
+	return ""
+}
+
+func (x *ArrivedMessage) GetSubject() string {
+	if x != nil {
+		return x.Subject
+	}
+	return ""
+}
+
+func (x *ArrivedMessage) GetFromName() string {
+	if x != nil {
+		return x.FromName
+	}
+	return ""
+}
+
+func (x *ArrivedMessage) GetFromEmail() string {
+	if x != nil {
+		return x.FromEmail
+	}
+	return ""
+}
+
+func (x *ArrivedMessage) GetDeliveredTo() string {
+	if x != nil {
+		return x.DeliveredTo
+	}
+	return ""
+}
 
 // SyncProgress is how far the sync of one account has come.
 type SyncProgress struct {
@@ -267,7 +417,7 @@ type SyncProgress struct {
 
 func (x *SyncProgress) Reset() {
 	*x = SyncProgress{}
-	mi := &file_inbie_v1_event_proto_msgTypes[2]
+	mi := &file_inbie_v1_event_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -279,7 +429,7 @@ func (x *SyncProgress) String() string {
 func (*SyncProgress) ProtoMessage() {}
 
 func (x *SyncProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_event_proto_msgTypes[2]
+	mi := &file_inbie_v1_event_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -292,7 +442,7 @@ func (x *SyncProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncProgress.ProtoReflect.Descriptor instead.
 func (*SyncProgress) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_event_proto_rawDescGZIP(), []int{2}
+	return file_inbie_v1_event_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *SyncProgress) GetAccountId() string {
@@ -345,7 +495,7 @@ type AccountStatusChanged struct {
 
 func (x *AccountStatusChanged) Reset() {
 	*x = AccountStatusChanged{}
-	mi := &file_inbie_v1_event_proto_msgTypes[3]
+	mi := &file_inbie_v1_event_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -357,7 +507,7 @@ func (x *AccountStatusChanged) String() string {
 func (*AccountStatusChanged) ProtoMessage() {}
 
 func (x *AccountStatusChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_event_proto_msgTypes[3]
+	mi := &file_inbie_v1_event_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -370,7 +520,7 @@ func (x *AccountStatusChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountStatusChanged.ProtoReflect.Descriptor instead.
 func (*AccountStatusChanged) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_event_proto_rawDescGZIP(), []int{3}
+	return file_inbie_v1_event_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *AccountStatusChanged) GetAccountId() string {
@@ -407,7 +557,7 @@ type ThreadsChanged struct {
 
 func (x *ThreadsChanged) Reset() {
 	*x = ThreadsChanged{}
-	mi := &file_inbie_v1_event_proto_msgTypes[4]
+	mi := &file_inbie_v1_event_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -419,7 +569,7 @@ func (x *ThreadsChanged) String() string {
 func (*ThreadsChanged) ProtoMessage() {}
 
 func (x *ThreadsChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_event_proto_msgTypes[4]
+	mi := &file_inbie_v1_event_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -432,7 +582,7 @@ func (x *ThreadsChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ThreadsChanged.ProtoReflect.Descriptor instead.
 func (*ThreadsChanged) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_event_proto_rawDescGZIP(), []int{4}
+	return file_inbie_v1_event_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ThreadsChanged) GetThreadIds() []string {
@@ -453,7 +603,7 @@ type OutboxChanged struct {
 
 func (x *OutboxChanged) Reset() {
 	*x = OutboxChanged{}
-	mi := &file_inbie_v1_event_proto_msgTypes[5]
+	mi := &file_inbie_v1_event_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -465,7 +615,7 @@ func (x *OutboxChanged) String() string {
 func (*OutboxChanged) ProtoMessage() {}
 
 func (x *OutboxChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_event_proto_msgTypes[5]
+	mi := &file_inbie_v1_event_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -478,7 +628,7 @@ func (x *OutboxChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutboxChanged.ProtoReflect.Descriptor instead.
 func (*OutboxChanged) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_event_proto_rawDescGZIP(), []int{5}
+	return file_inbie_v1_event_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *OutboxChanged) GetMessages() []*OutboxMessage {
@@ -501,7 +651,7 @@ type ConfigLoaded struct {
 
 func (x *ConfigLoaded) Reset() {
 	*x = ConfigLoaded{}
-	mi := &file_inbie_v1_event_proto_msgTypes[6]
+	mi := &file_inbie_v1_event_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -513,7 +663,7 @@ func (x *ConfigLoaded) String() string {
 func (*ConfigLoaded) ProtoMessage() {}
 
 func (x *ConfigLoaded) ProtoReflect() protoreflect.Message {
-	mi := &file_inbie_v1_event_proto_msgTypes[6]
+	mi := &file_inbie_v1_event_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -526,7 +676,7 @@ func (x *ConfigLoaded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigLoaded.ProtoReflect.Descriptor instead.
 func (*ConfigLoaded) Descriptor() ([]byte, []int) {
-	return file_inbie_v1_event_proto_rawDescGZIP(), []int{6}
+	return file_inbie_v1_event_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ConfigLoaded) GetPath() string {
@@ -555,14 +705,26 @@ var File_inbie_v1_event_proto protoreflect.FileDescriptor
 const file_inbie_v1_event_proto_rawDesc = "" +
 	"\n" +
 	"\x14inbie/v1/event.proto\x12\binbie.v1\x1a\x16inbie/v1/account.proto\x1a\x15inbie/v1/config.proto\x1a\x13inbie/v1/mail.proto\"\x15\n" +
-	"\x13StreamEventsRequest\"\xfc\x02\n" +
+	"\x13StreamEventsRequest\"\xc4\x03\n" +
 	"\x14StreamEventsResponse\x12=\n" +
 	"\rconfig_loaded\x18\x01 \x01(\v2\x16.inbie.v1.ConfigLoadedH\x00R\fconfigLoaded\x12=\n" +
 	"\rsync_progress\x18\x02 \x01(\v2\x16.inbie.v1.SyncProgressH\x00R\fsyncProgress\x12C\n" +
 	"\x0fthreads_changed\x18\x03 \x01(\v2\x18.inbie.v1.ThreadsChangedH\x00R\x0ethreadsChanged\x12@\n" +
 	"\x0eoutbox_changed\x18\x04 \x01(\v2\x17.inbie.v1.OutboxChangedH\x00R\routboxChanged\x12V\n" +
-	"\x16account_status_changed\x18\x05 \x01(\v2\x1e.inbie.v1.AccountStatusChangedH\x00R\x14accountStatusChangedB\a\n" +
-	"\x05event\"\x9e\x02\n" +
+	"\x16account_status_changed\x18\x05 \x01(\v2\x1e.inbie.v1.AccountStatusChangedH\x00R\x14accountStatusChanged\x12F\n" +
+	"\x10messages_arrived\x18\x06 \x01(\v2\x19.inbie.v1.MessagesArrivedH\x00R\x0fmessagesArrivedB\a\n" +
+	"\x05event\"G\n" +
+	"\x0fMessagesArrived\x124\n" +
+	"\bmessages\x18\x01 \x03(\v2\x18.inbie.v1.ArrivedMessageR\bmessages\"\xc5\x01\n" +
+	"\x0eArrivedMessage\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1b\n" +
+	"\tthread_id\x18\x02 \x01(\tR\bthreadId\x12\x18\n" +
+	"\asubject\x18\x03 \x01(\tR\asubject\x12\x1b\n" +
+	"\tfrom_name\x18\x04 \x01(\tR\bfromName\x12\x1d\n" +
+	"\n" +
+	"from_email\x18\x05 \x01(\tR\tfromEmail\x12!\n" +
+	"\fdelivered_to\x18\x06 \x01(\tR\vdeliveredTo\"\x9e\x02\n" +
 	"\fSyncProgress\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x122\n" +
@@ -610,39 +772,43 @@ func file_inbie_v1_event_proto_rawDescGZIP() []byte {
 }
 
 var file_inbie_v1_event_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_inbie_v1_event_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_inbie_v1_event_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_inbie_v1_event_proto_goTypes = []any{
 	(SyncProgress_Phase)(0),      // 0: inbie.v1.SyncProgress.Phase
 	(*StreamEventsRequest)(nil),  // 1: inbie.v1.StreamEventsRequest
 	(*StreamEventsResponse)(nil), // 2: inbie.v1.StreamEventsResponse
-	(*SyncProgress)(nil),         // 3: inbie.v1.SyncProgress
-	(*AccountStatusChanged)(nil), // 4: inbie.v1.AccountStatusChanged
-	(*ThreadsChanged)(nil),       // 5: inbie.v1.ThreadsChanged
-	(*OutboxChanged)(nil),        // 6: inbie.v1.OutboxChanged
-	(*ConfigLoaded)(nil),         // 7: inbie.v1.ConfigLoaded
-	(AccountStatus)(0),           // 8: inbie.v1.AccountStatus
-	(*OutboxMessage)(nil),        // 9: inbie.v1.OutboxMessage
-	(*Config)(nil),               // 10: inbie.v1.Config
-	(*Problem)(nil),              // 11: inbie.v1.Problem
+	(*MessagesArrived)(nil),      // 3: inbie.v1.MessagesArrived
+	(*ArrivedMessage)(nil),       // 4: inbie.v1.ArrivedMessage
+	(*SyncProgress)(nil),         // 5: inbie.v1.SyncProgress
+	(*AccountStatusChanged)(nil), // 6: inbie.v1.AccountStatusChanged
+	(*ThreadsChanged)(nil),       // 7: inbie.v1.ThreadsChanged
+	(*OutboxChanged)(nil),        // 8: inbie.v1.OutboxChanged
+	(*ConfigLoaded)(nil),         // 9: inbie.v1.ConfigLoaded
+	(AccountStatus)(0),           // 10: inbie.v1.AccountStatus
+	(*OutboxMessage)(nil),        // 11: inbie.v1.OutboxMessage
+	(*Config)(nil),               // 12: inbie.v1.Config
+	(*Problem)(nil),              // 13: inbie.v1.Problem
 }
 var file_inbie_v1_event_proto_depIdxs = []int32{
-	7,  // 0: inbie.v1.StreamEventsResponse.config_loaded:type_name -> inbie.v1.ConfigLoaded
-	3,  // 1: inbie.v1.StreamEventsResponse.sync_progress:type_name -> inbie.v1.SyncProgress
-	5,  // 2: inbie.v1.StreamEventsResponse.threads_changed:type_name -> inbie.v1.ThreadsChanged
-	6,  // 3: inbie.v1.StreamEventsResponse.outbox_changed:type_name -> inbie.v1.OutboxChanged
-	4,  // 4: inbie.v1.StreamEventsResponse.account_status_changed:type_name -> inbie.v1.AccountStatusChanged
-	0,  // 5: inbie.v1.SyncProgress.phase:type_name -> inbie.v1.SyncProgress.Phase
-	8,  // 6: inbie.v1.AccountStatusChanged.status:type_name -> inbie.v1.AccountStatus
-	9,  // 7: inbie.v1.OutboxChanged.messages:type_name -> inbie.v1.OutboxMessage
-	10, // 8: inbie.v1.ConfigLoaded.config:type_name -> inbie.v1.Config
-	11, // 9: inbie.v1.ConfigLoaded.problems:type_name -> inbie.v1.Problem
-	1,  // 10: inbie.v1.EventService.StreamEvents:input_type -> inbie.v1.StreamEventsRequest
-	2,  // 11: inbie.v1.EventService.StreamEvents:output_type -> inbie.v1.StreamEventsResponse
-	11, // [11:12] is the sub-list for method output_type
-	10, // [10:11] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	9,  // 0: inbie.v1.StreamEventsResponse.config_loaded:type_name -> inbie.v1.ConfigLoaded
+	5,  // 1: inbie.v1.StreamEventsResponse.sync_progress:type_name -> inbie.v1.SyncProgress
+	7,  // 2: inbie.v1.StreamEventsResponse.threads_changed:type_name -> inbie.v1.ThreadsChanged
+	8,  // 3: inbie.v1.StreamEventsResponse.outbox_changed:type_name -> inbie.v1.OutboxChanged
+	6,  // 4: inbie.v1.StreamEventsResponse.account_status_changed:type_name -> inbie.v1.AccountStatusChanged
+	3,  // 5: inbie.v1.StreamEventsResponse.messages_arrived:type_name -> inbie.v1.MessagesArrived
+	4,  // 6: inbie.v1.MessagesArrived.messages:type_name -> inbie.v1.ArrivedMessage
+	0,  // 7: inbie.v1.SyncProgress.phase:type_name -> inbie.v1.SyncProgress.Phase
+	10, // 8: inbie.v1.AccountStatusChanged.status:type_name -> inbie.v1.AccountStatus
+	11, // 9: inbie.v1.OutboxChanged.messages:type_name -> inbie.v1.OutboxMessage
+	12, // 10: inbie.v1.ConfigLoaded.config:type_name -> inbie.v1.Config
+	13, // 11: inbie.v1.ConfigLoaded.problems:type_name -> inbie.v1.Problem
+	1,  // 12: inbie.v1.EventService.StreamEvents:input_type -> inbie.v1.StreamEventsRequest
+	2,  // 13: inbie.v1.EventService.StreamEvents:output_type -> inbie.v1.StreamEventsResponse
+	13, // [13:14] is the sub-list for method output_type
+	12, // [12:13] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_inbie_v1_event_proto_init() }
@@ -659,6 +825,7 @@ func file_inbie_v1_event_proto_init() {
 		(*StreamEventsResponse_ThreadsChanged)(nil),
 		(*StreamEventsResponse_OutboxChanged)(nil),
 		(*StreamEventsResponse_AccountStatusChanged)(nil),
+		(*StreamEventsResponse_MessagesArrived)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -666,7 +833,7 @@ func file_inbie_v1_event_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_inbie_v1_event_proto_rawDesc), len(file_inbie_v1_event_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   7,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

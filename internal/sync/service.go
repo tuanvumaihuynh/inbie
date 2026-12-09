@@ -99,6 +99,7 @@ type MessageStore interface {
 	ListMessagesWithoutBody(ctx context.Context, filter domain.MissingBodyFilter) ([]domain.Location, error)
 	ListThreadMessagesWithoutBody(ctx context.Context, threadID domain.ThreadID) ([]domain.Location, error)
 	ListLocationsWithoutBodyByUIDs(ctx context.Context, mailboxID domain.MailboxID, uids []int64) ([]domain.Location, error)
+	ListThreadIDsByUIDs(ctx context.Context, mailboxID domain.MailboxID, uids []int64) (map[int64]domain.ThreadID, error)
 	ListThreadIDsByMessageIDs(ctx context.Context, ids []domain.MessageID) ([]domain.ThreadID, error)
 	ListDraftUploads(ctx context.Context, accountID domain.AccountID, savedBefore time.Time) ([]domain.DraftUpload, error)
 	CompleteDraftUpload(ctx context.Context, uploaded domain.DraftUploaded) ([]domain.ThreadID, error)
@@ -733,6 +734,19 @@ func (s *Service) publishThreads(ids []domain.ThreadID) {
 	}
 }
 
+func (s *Service) publishArrivals(arrivals []domain.Arrival) {
+	if len(arrivals) == 0 {
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for sub := range s.subscriptions {
+		sub.addArrivals(arrivals)
+	}
+}
+
 // Subscription collects sync events for one reader. A reader that falls behind gets the
 // latest progress and status of each account and each changed thread once.
 type Subscription struct {
@@ -742,6 +756,7 @@ type Subscription struct {
 	progress map[domain.AccountID]Progress
 	statuses map[domain.AccountID]domain.AccountStatus
 	threads  map[domain.ThreadID]struct{}
+	arrivals []domain.Arrival
 	outbox   bool
 }
 
@@ -754,6 +769,8 @@ type Events struct {
 	Statuses []domain.AccountStatus
 	// Threads are the IDs of the threads that changed, in order.
 	Threads []domain.ThreadID
+	// Arrivals are the messages that came into an inbox, in the order they came.
+	Arrivals []domain.Arrival
 	// Outbox is set when the outbox changed.
 	Outbox bool
 }
@@ -815,6 +832,8 @@ func (sub *Subscription) Take() Events {
 	}
 
 	slices.Sort(events.Threads)
+	events.Arrivals = sub.arrivals
+	sub.arrivals = nil
 	events.Outbox = sub.outbox
 	clear(sub.progress)
 	clear(sub.statuses)
@@ -843,6 +862,13 @@ func (sub *Subscription) addThreads(ids []domain.ThreadID) {
 	for _, id := range ids {
 		sub.threads[id] = struct{}{}
 	}
+	sub.mu.Unlock()
+	sub.notify()
+}
+
+func (sub *Subscription) addArrivals(arrivals []domain.Arrival) {
+	sub.mu.Lock()
+	sub.arrivals = append(sub.arrivals, arrivals...)
 	sub.mu.Unlock()
 	sub.notify()
 }

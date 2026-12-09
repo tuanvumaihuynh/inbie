@@ -77,6 +77,14 @@ public nonisolated struct Inbie_V1_StreamEventsResponse: Sendable {
     set {event = .accountStatusChanged(newValue)}
   }
 
+  public var messagesArrived: Inbie_V1_MessagesArrived {
+    get {
+      if case .messagesArrived(let v)? = event {return v}
+      return Inbie_V1_MessagesArrived()
+    }
+    set {event = .messagesArrived(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Event: Equatable, Sendable {
@@ -85,8 +93,49 @@ public nonisolated struct Inbie_V1_StreamEventsResponse: Sendable {
     case threadsChanged(Inbie_V1_ThreadsChanged)
     case outboxChanged(Inbie_V1_OutboxChanged)
     case accountStatusChanged(Inbie_V1_AccountStatusChanged)
+    case messagesArrived(Inbie_V1_MessagesArrived)
 
   }
+
+  public init() {}
+}
+
+/// MessagesArrived names mail that came into an inbox while the core ran and is still
+/// unread, so the app can tell the person. Mail an account's first sync finds does not
+/// arrive. The threads it names also come in a ThreadsChanged.
+public nonisolated struct Inbie_V1_MessagesArrived: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var messages: [Inbie_V1_ArrivedMessage] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Inbie_V1_ArrivedMessage: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// Decimal integers.
+  public var accountID: String = String()
+
+  public var threadID: String = String()
+
+  public var subject: String = String()
+
+  /// The first sender; empty when the mail names none.
+  public var fromName: String = String()
+
+  public var fromEmail: String = String()
+
+  /// The address the mail was received at, lowercased; empty when the headers do not say.
+  public var deliveredTo: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 }
@@ -277,7 +326,7 @@ nonisolated extension Inbie_V1_StreamEventsRequest: SwiftProtobuf.Message, Swift
 
 nonisolated extension Inbie_V1_StreamEventsResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".StreamEventsResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}config_loaded\0\u{3}sync_progress\0\u{3}threads_changed\0\u{3}outbox_changed\0\u{3}account_status_changed\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}config_loaded\0\u{3}sync_progress\0\u{3}threads_changed\0\u{3}outbox_changed\0\u{3}account_status_changed\0\u{3}messages_arrived\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -350,6 +399,19 @@ nonisolated extension Inbie_V1_StreamEventsResponse: SwiftProtobuf.Message, Swif
           self.event = .accountStatusChanged(v)
         }
       }()
+      case 6: try {
+        var v: Inbie_V1_MessagesArrived?
+        var hadOneofValue = false
+        if let current = self.event {
+          hadOneofValue = true
+          if case .messagesArrived(let m) = current {v = m; self.event = nil}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.event = .messagesArrived(v)
+        }
+      }()
       default: break
       }
     }
@@ -381,6 +443,10 @@ nonisolated extension Inbie_V1_StreamEventsResponse: SwiftProtobuf.Message, Swif
       guard case .accountStatusChanged(let v)? = self.event else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
     }()
+    case .messagesArrived?: try {
+      guard case .messagesArrived(let v)? = self.event else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+    }()
     case nil: break
     }
     try unknownFields.traverse(visitor: &visitor)
@@ -388,6 +454,91 @@ nonisolated extension Inbie_V1_StreamEventsResponse: SwiftProtobuf.Message, Swif
 
   public static func ==(lhs: Inbie_V1_StreamEventsResponse, rhs: Inbie_V1_StreamEventsResponse) -> Bool {
     if lhs.event != rhs.event {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_MessagesArrived: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".MessagesArrived"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}messages\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.messages) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.messages.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.messages, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_MessagesArrived, rhs: Inbie_V1_MessagesArrived) -> Bool {
+    if lhs.messages != rhs.messages {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Inbie_V1_ArrivedMessage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ArrivedMessage"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}account_id\0\u{3}thread_id\0\u{1}subject\0\u{3}from_name\0\u{3}from_email\0\u{3}delivered_to\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.accountID) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.threadID) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.subject) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.fromName) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.fromEmail) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.deliveredTo) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.accountID.isEmpty {
+      try visitor.visitSingularStringField(value: self.accountID, fieldNumber: 1)
+    }
+    if !self.threadID.isEmpty {
+      try visitor.visitSingularStringField(value: self.threadID, fieldNumber: 2)
+    }
+    if !self.subject.isEmpty {
+      try visitor.visitSingularStringField(value: self.subject, fieldNumber: 3)
+    }
+    if !self.fromName.isEmpty {
+      try visitor.visitSingularStringField(value: self.fromName, fieldNumber: 4)
+    }
+    if !self.fromEmail.isEmpty {
+      try visitor.visitSingularStringField(value: self.fromEmail, fieldNumber: 5)
+    }
+    if !self.deliveredTo.isEmpty {
+      try visitor.visitSingularStringField(value: self.deliveredTo, fieldNumber: 6)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Inbie_V1_ArrivedMessage, rhs: Inbie_V1_ArrivedMessage) -> Bool {
+    if lhs.accountID != rhs.accountID {return false}
+    if lhs.threadID != rhs.threadID {return false}
+    if lhs.subject != rhs.subject {return false}
+    if lhs.fromName != rhs.fromName {return false}
+    if lhs.fromEmail != rhs.fromEmail {return false}
+    if lhs.deliveredTo != rhs.deliveredTo {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

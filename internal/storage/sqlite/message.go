@@ -1449,6 +1449,28 @@ func (s *MessageStore) ListLocationsWithoutBodyByUIDs(ctx context.Context, mailb
 	return locations, nil
 }
 
+// ListThreadIDsByUIDs returns the thread of each of uids the mailbox holds, by UID.
+func (s *MessageStore) ListThreadIDsByUIDs(ctx context.Context, mailboxID domain.MailboxID, uids []int64) (map[int64]domain.ThreadID, error) {
+	threads := make(map[int64]domain.ThreadID, len(uids))
+	if len(uids) == 0 {
+		return threads, nil
+	}
+
+	rows, err := s.queries.LocationListThreadIDsByUIDs(ctx, s.db.reader, gen.LocationListThreadIDsByUIDsParams{
+		MailboxID: int64(mailboxID),
+		Uids:      uids,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list thread ids by uids: %w", err)
+	}
+
+	for _, row := range rows {
+		threads[row.Uid] = domain.ThreadID(row.ThreadID)
+	}
+
+	return threads, nil
+}
+
 // ListThreadIDsByMessageIDs returns the threads of the messages with ids, each once.
 func (s *MessageStore) ListThreadIDsByMessageIDs(ctx context.Context, ids []domain.MessageID) ([]domain.ThreadID, error) {
 	if len(ids) == 0 {

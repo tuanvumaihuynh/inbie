@@ -444,3 +444,10 @@ SELECT EXISTS (SELECT 1 FROM drafts d WHERE d.message_rowid = @rowid)
         WHERE l.message_rowid = @rowid
           AND mb.role = 'drafts'
     ) AS draft;
+
+-- name: LocationListThreadIDsByUIDs :many
+SELECT l.uid, m.thread_id
+FROM locations l
+JOIN messages m ON m.rowid = l.message_rowid
+WHERE l.mailbox_id = @mailbox_id
+  AND l.uid IN (sqlc.slice('uids'));

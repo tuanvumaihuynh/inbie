@@ -24,7 +24,27 @@ message StreamEventsResponse {
     ThreadsChanged threads_changed = 3;
     OutboxChanged outbox_changed = 4;
     AccountStatusChanged account_status_changed = 5;
+    MessagesArrived messages_arrived = 6;
   }
+}
+
+// MessagesArrived names mail that came into an inbox while the core ran and is still
+// unread, so the app can tell the person. Mail an account's first sync finds does not
+// arrive. The threads it names also come in a ThreadsChanged.
+message MessagesArrived {
+  repeated ArrivedMessage messages = 1;
+}
+
+message ArrivedMessage {
+  // Decimal integers.
+  string account_id = 1;
+  string thread_id = 2;
+  string subject = 3;
+  // The first sender; empty when the mail names none.
+  string from_name = 4;
+  string from_email = 5;
+  // The address the mail was received at, lowercased; empty when the headers do not say.
+  string delivered_to = 6;
 }
 
 // SyncProgress is how far the sync of one account has come.
